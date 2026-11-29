@@ -1,13 +1,15 @@
 // src/transform/fourier.cpp — symbolic bilateral Fourier and inverse Fourier transforms.
 #include "keel/core.h"
 #include "keel/math.h"
-#include "keel/cas/transform/fourier.hpp"
+#include "keel/cas/transform/fourier.h"
 
-#include "keel/cas/integrate/ratint.hpp"
-#include "keel/cas/poly/upoly.hpp"
+#include "keel/cas/integrate/ratint.h"
+#include "keel/cas/poly/upoly.h"
 
 #include "keel/array.h"
 #include "keel/string.h"
+
+#include "cas_internal.h"
 
 namespace keel::cas {
 namespace {
@@ -16,7 +18,7 @@ bool checkFourierBudget(Ctx &c, Budget *budget, keel::String &reason)
 {
     if (!budget)
         return true;
-    if (budget->step() && budget->recordArenaBytes(c.nodeCount() * 32))
+    if (budget->step() && budget->record_arena_bytes(c.node_count() * 32))
         return true;
     reason.assign(budget->status() == BudgetStatus::StepExhausted
                  ? "step budget exhausted"
@@ -26,11 +28,11 @@ bool checkFourierBudget(Ctx &c, Budget *budget, keel::String &reason)
 
 bool dependsOn(const Ctx &c, Expr e, Expr var)
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
     if (e == var)
         return true;
-    for (keel::usize i = 0; i < c.childCount(e); ++i) {
+    for (keel::usize i = 0; i < c.child_count(e); ++i) {
         if (dependsOn(c, c.child(e, i), var))
             return true;
     }
@@ -39,11 +41,11 @@ bool dependsOn(const Ctx &c, Expr e, Expr var)
 
 bool mentionsSymbolName(const Ctx &c, Expr e, keel::StringRef name)
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
-    if (c.kind(e) == NodeKind::Symbol && c.symbolName(e) == name)
+    if (c.kind(e) == NodeKind::Symbol && c.symbol_name(e) == name)
         return true;
-    for (keel::usize i = 0; i < c.childCount(e); ++i) {
+    for (keel::usize i = 0; i < c.child_count(e); ++i) {
         if (mentionsSymbolName(c, c.child(e, i), name))
             return true;
     }
@@ -54,7 +56,7 @@ bool mentionsSymbolName(const Ctx &c, Expr e, keel::StringRef name)
 // into real and imaginary parts: e = reOut + I * imOut.
 bool splitComplexI(Ctx &c, Expr e, Expr &reOut, Expr &imOut)
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
     if (!mentionsSymbolName(c, e, "I")) {
         reOut = e;
@@ -68,7 +70,7 @@ bool splitComplexI(Ctx &c, Expr e, Expr &reOut, Expr &imOut)
         imOut = c.zero();
         return true;
     case NodeKind::Symbol:
-        if (c.symbolName(e) == "I") {
+        if (c.symbol_name(e) == "I") {
             reOut = c.zero();
             imOut = c.one();
         } else {
@@ -78,13 +80,13 @@ bool splitComplexI(Ctx &c, Expr e, Expr &reOut, Expr &imOut)
         return true;
     case NodeKind::Add: {
         keel::Array<Expr> reTerms, imTerms;
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             Expr r, m;
             if (!splitComplexI(c, c.child(e, i), r, m))
                 return false;
-            if (!c.isZero(r))
+            if (!c.is_zero(r))
                 reTerms.push_back(r);
-            if (!c.isZero(m))
+            if (!c.is_zero(m))
                 imTerms.push_back(m);
         }
         reOut = reTerms.empty() ? c.zero() : c.simplify(c.add(reTerms));
@@ -94,7 +96,7 @@ bool splitComplexI(Ctx &c, Expr e, Expr &reOut, Expr &imOut)
     case NodeKind::Mul: {
         Expr curRe = c.one();
         Expr curIm = c.zero();
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             Expr r, m;
             if (!splitComplexI(c, c.child(e, i), r, m))
                 return false;
@@ -112,10 +114,10 @@ bool splitComplexI(Ctx &c, Expr e, Expr &reOut, Expr &imOut)
         const Expr base = c.child(e, 0);
         const Expr expNode = c.child(e, 1);
         if (c.kind(expNode) != NodeKind::Number ||
-            !(c.numberValue(expNode).den() == BigInt(1)))
+            !(c.number_value(expNode).den() == BigInt(1)))
             return false;
         keel::i64 k = 0;
-        if (!c.numberValue(expNode).num().fitsInt64(k) || keel::abs(k) > 12)
+        if (!detail::fits_i64_into(c.number_value(expNode).num(), k) || keel::abs(k) > 12)
             return false;
         Expr bRe, bIm;
         if (!splitComplexI(c, base, bRe, bIm))
@@ -139,18 +141,18 @@ bool splitComplexI(Ctx &c, Expr e, Expr &reOut, Expr &imOut)
         }
         const Expr normSq = c.simplify(
             c.add({c.pow(pRe, c.number(2)), c.pow(pIm, c.number(2))}));
-        if (c.isZero(normSq))
+        if (c.is_zero(normSq))
             return false;
         reOut = c.simplify(c.div(pRe, normSq));
         imOut = c.simplify(c.neg(c.div(pIm, normSq)));
         return true;
     }
     case NodeKind::Func: {
-        if (c.funcName(e) == "exp" && c.childCount(e) == 1) {
+        if (c.func_name(e) == "exp" && c.child_count(e) == 1) {
             Expr aRe, aIm;
             if (!splitComplexI(c, c.child(e, 0), aRe, aIm))
                 return false;
-            const Expr mag = c.isZero(aRe) ? c.one() : c.func("exp", aRe);
+            const Expr mag = c.is_zero(aRe) ? c.one() : c.func("exp", aRe);
             reOut = c.simplify(c.mul({mag, c.func("cos", aIm)}));
             imOut = c.simplify(c.mul({mag, c.func("sin", aIm)}));
             return true;
@@ -170,10 +172,10 @@ bool matchLinearInVar(Ctx &c, Expr e, Expr u, Expr &aOut, Expr &bOut)
     if (!dependsOn(c, expd, u))
         return false;
     const Expr rawDa = c.diff(expd, u);
-    if (rawDa.isNull())
+    if (rawDa.is_null())
         return false;
     const Expr da = c.simplify(rawDa);
-    if (dependsOn(c, da, u) || c.isZero(da))
+    if (dependsOn(c, da, u) || c.is_zero(da))
         return false;
     aOut = da;
     bOut = c.simplify(c.subs(expd, u, c.zero()));
@@ -187,23 +189,23 @@ bool matchNegQuadInVar(Ctx &c, Expr e, Expr u, Expr &aOut)
         return false;
     const Expr expd = c.expand(e);
     const Expr b0 = c.simplify(c.subs(expd, u, c.zero()));
-    if (!c.isZero(b0))
+    if (!c.is_zero(b0))
         return false;
     const Expr rawD1 = c.diff(expd, u);
-    if (rawD1.isNull())
+    if (rawD1.is_null())
         return false;
     const Expr d1 = c.simplify(rawD1);
-    if (!c.isZero(c.simplify(c.subs(d1, u, c.zero()))))
+    if (!c.is_zero(c.simplify(c.subs(d1, u, c.zero()))))
         return false;
     const Expr rawD2 = c.diff(d1, u);
-    if (rawD2.isNull())
+    if (rawD2.is_null())
         return false;
     const Expr d2 = c.simplify(rawD2);
     if (dependsOn(c, d2, u))
         return false;
     const Expr a = c.simplify(
         c.mul({c.number(Rational(keel::i64{-1}, BigInt(2))), d2}));
-    if (!c.isAssumedPositive(a))
+    if (!c.is_assumed_positive(a))
         return false;
     aOut = a;
     return true;
@@ -215,10 +217,10 @@ bool matchNegAbsInVar(Ctx &c, Expr e, Expr u, Expr &aOut)
     if (c.kind(e) == NodeKind::Mul) {
         keel::Array<Expr> cFacs;
         bool hasAbsU = false;
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             const Expr ch = c.child(e, i);
             if (!hasAbsU && c.kind(ch) == NodeKind::Func &&
-                c.funcName(ch) == "abs" &&
+                c.func_name(ch) == "abs" &&
                 (c.child(ch, 0) == u || c.child(ch, 0) == c.neg(u))) {
                 hasAbsU = true;
             } else if (!dependsOn(c, ch, u)) {
@@ -230,7 +232,7 @@ bool matchNegAbsInVar(Ctx &c, Expr e, Expr u, Expr &aOut)
         if (hasAbsU) {
             const Expr negCoef = cFacs.empty() ? c.one() : c.mul(cFacs);
             const Expr a = c.simplify(c.neg(negCoef));
-            if (c.isAssumedPositive(a)) {
+            if (c.is_assumed_positive(a)) {
                 aOut = a;
                 return true;
             }
@@ -255,14 +257,14 @@ bool fourierRealSum(Ctx &c, Expr f, Expr u, Expr v, keel::i32 expSign, Budget *b
     const Expr expd = c.expand(f);
     if (c.kind(expd) == NodeKind::Add) {
         keel::Array<Expr> reTerms, imTerms;
-        for (keel::usize i = 0; i < c.childCount(expd); ++i) {
+        for (keel::usize i = 0; i < c.child_count(expd); ++i) {
             Expr r, m;
             if (!fourierRealTerm(c, c.child(expd, i), u, v, expSign, budget, r,
                                  m, reason))
                 return false;
-            if (!c.isZero(r))
+            if (!c.is_zero(r))
                 reTerms.push_back(r);
-            if (!c.isZero(m))
+            if (!c.is_zero(m))
                 imTerms.push_back(m);
         }
         reOut = reTerms.empty() ? c.zero() : c.simplify(c.add(reTerms));
@@ -291,7 +293,7 @@ bool fourierRealTerm(Ctx &c, Expr term, Expr u, Expr v, keel::i32 expSign,
 
     keel::Array<Expr> facs;
     if (c.kind(term) == NodeKind::Mul) {
-        for (keel::usize i = 0; i < c.childCount(term); ++i)
+        for (keel::usize i = 0; i < c.child_count(term); ++i)
             facs.push_back(c.child(term, i));
     } else {
         facs.push_back(term);
@@ -316,14 +318,14 @@ bool fourierRealTerm(Ctx &c, Expr term, Expr u, Expr v, keel::i32 expSign,
     // 2. Dirac impulse: g(u) * dirac(a*u + b) -> (1/|a|) * g(-b/a) * exp(sigma*i*v*(-b/a)).
     for (keel::usize i = 0; i < varFacs.size(); ++i) {
         if (c.kind(varFacs[i]) == NodeKind::Func &&
-            c.childCount(varFacs[i]) == 1 &&
-            c.funcName(varFacs[i]) == "dirac") {
+            c.child_count(varFacs[i]) == 1 &&
+            c.func_name(varFacs[i]) == "dirac") {
             Expr aLin, bLin;
             if (matchLinearInVar(c, c.child(varFacs[i], 0), u, aLin, bLin)) {
                 Expr absA = aLin;
-                if (c.isAssumedNegative(aLin))
+                if (c.is_assumed_negative(aLin))
                     absA = c.neg(aLin);
-                else if (!c.isAssumedPositive(aLin))
+                else if (!c.is_assumed_positive(aLin))
                     absA = c.func("abs", aLin);
                 const Expr u0 = c.simplify(c.neg(c.div(bLin, aLin)));
                 keel::Array<Expr> restFacs;
@@ -336,7 +338,7 @@ bool fourierRealTerm(Ctx &c, Expr term, Expr u, Expr v, keel::i32 expSign,
                         ? c.one()
                         : c.simplify(c.subs(c.mul(restFacs), u, u0));
                 const Expr scale = c.div(gAtU0, absA);
-                if (c.isZero(u0)) {
+                if (c.is_zero(u0)) {
                     scaleResult(scale, c.zero());
                     return true;
                 }
@@ -363,10 +365,10 @@ bool fourierRealTerm(Ctx &c, Expr term, Expr u, Expr v, keel::i32 expSign,
             } else if (c.kind(f) == NodeKind::Pow && c.child(f, 0) == u &&
                        c.child(f, 1) == c.number(-2)) {
                 uInv2Idx = i;
-            } else if (c.kind(f) == NodeKind::Func && c.childCount(f) == 1 &&
-                       c.funcName(f) == "sin") {
+            } else if (c.kind(f) == NodeKind::Func && c.child_count(f) == 1 &&
+                       c.func_name(f) == "sin") {
                 sinIdx = i;
-            } else if (c.kind(f) == NodeKind::Add && c.childCount(f) == 2) {
+            } else if (c.kind(f) == NodeKind::Add && c.child_count(f) == 2) {
                 oneMinusCosIdx = i;
             }
         }
@@ -375,7 +377,7 @@ bool fourierRealTerm(Ctx &c, Expr term, Expr u, Expr v, keel::i32 expSign,
             if (matchLinearInVar(
                     c, c.child(varFacs[keel::as<keel::usize>(sinIdx)], 0), u,
                     aLin, bLin) &&
-                c.isZero(bLin) && c.isAssumedPositive(aLin)) {
+                c.is_zero(bLin) && c.is_assumed_positive(aLin)) {
                 const Expr box = c.mul(
                     {piSym,
                      c.func("heaviside",
@@ -389,15 +391,15 @@ bool fourierRealTerm(Ctx &c, Expr term, Expr u, Expr v, keel::i32 expSign,
                 varFacs[keel::as<keel::usize>(oneMinusCosIdx)];
             const Expr diffFromOne = c.simplify(c.add({c.one(), c.neg(addNode)}));
             if (c.kind(diffFromOne) == NodeKind::Func &&
-                c.childCount(diffFromOne) == 1 &&
-                c.funcName(diffFromOne) == "cos") {
+                c.child_count(diffFromOne) == 1 &&
+                c.func_name(diffFromOne) == "cos") {
                 Expr aLin, bLin;
                 if (matchLinearInVar(c, c.child(diffFromOne, 0), u, aLin,
                                      bLin) &&
-                    c.isZero(bLin)) {
-                    if (c.isAssumedNegative(aLin))
+                    c.is_zero(bLin)) {
+                    if (c.is_assumed_negative(aLin))
                         aLin = c.neg(aLin);
-                    if (c.isAssumedPositive(aLin)) {
+                    if (c.is_assumed_positive(aLin)) {
                         const Expr aMinusAbsV =
                             c.add({aLin, c.neg(c.func("abs", v))});
                         const Expr tri = c.mul(
@@ -411,11 +413,11 @@ bool fourierRealTerm(Ctx &c, Expr term, Expr u, Expr v, keel::i32 expSign,
         }
     }
     if (varFacs.size() == 1 && c.kind(core) == NodeKind::Func &&
-        c.childCount(core) == 1 && c.funcName(core) == "heaviside") {
+        c.child_count(core) == 1 && c.func_name(core) == "heaviside") {
         // heaviside(a - abs(u))
         const Expr hArg = c.child(core, 0);
         const Expr aConst = c.simplify(c.add({hArg, c.func("abs", u)}));
-        if (!dependsOn(c, aConst, u) && c.isAssumedPositive(aConst)) {
+        if (!dependsOn(c, aConst, u) && c.is_assumed_positive(aConst)) {
             const Expr sincVal =
                 c.div(c.mul({two, c.func("sin", c.mul({aConst, v}))}), v);
             scaleResult(sincVal, c.zero());
@@ -428,11 +430,11 @@ bool fourierRealTerm(Ctx &c, Expr term, Expr u, Expr v, keel::i32 expSign,
     //    int sign(u + a) * exp(sigma*i*v*u) du = exp(-sigma*i*a*v) * (2*sigma*i / v)
     //      = (2 * sin(a*v) / v) + I * (2 * sigma * cos(a*v) / v).
     if (varFacs.size() == 1 && c.kind(core) == NodeKind::Func &&
-        c.childCount(core) == 1 && c.funcName(core) == "sign") {
+        c.child_count(core) == 1 && c.func_name(core) == "sign") {
         Expr aLin, bLin;
         if (matchLinearInVar(c, c.child(core, 0), u, aLin, bLin) &&
             aLin == c.one()) {
-            if (c.isZero(bLin)) {
+            if (c.is_zero(bLin)) {
                 scaleResult(c.zero(),
                             c.div(c.number(2 * expSign), v));
                 return true;
@@ -456,13 +458,13 @@ bool fourierRealTerm(Ctx &c, Expr term, Expr u, Expr v, keel::i32 expSign,
     // 5. Trigonometric modulation: g(u) * cos(w0*u) or g(u) * sin(w0*u).
     for (keel::usize i = 0; i < varFacs.size(); ++i) {
         if (c.kind(varFacs[i]) == NodeKind::Func &&
-            c.childCount(varFacs[i]) == 1 &&
-            (c.funcName(varFacs[i]) == "cos" ||
-             c.funcName(varFacs[i]) == "sin")) {
-            const bool isCos = (c.funcName(varFacs[i]) == "cos");
+            c.child_count(varFacs[i]) == 1 &&
+            (c.func_name(varFacs[i]) == "cos" ||
+             c.func_name(varFacs[i]) == "sin")) {
+            const bool isCos = (c.func_name(varFacs[i]) == "cos");
             Expr w0, b0;
             if (matchLinearInVar(c, c.child(varFacs[i], 0), u, w0, b0) &&
-                c.isZero(b0)) {
+                c.is_zero(b0)) {
                 keel::Array<Expr> restFacs;
                 for (keel::usize j = 0; j < varFacs.size(); ++j) {
                     if (j != i)
@@ -509,24 +511,24 @@ bool fourierRealTerm(Ctx &c, Expr term, Expr u, Expr v, keel::i32 expSign,
             if (c.kind(f) == NodeKind::Pow &&
                 c.kind(c.child(f, 1)) == NodeKind::Number) {
                 keel::i64 p = 0;
-                if (c.numberValue(c.child(f, 1)).den() == BigInt(1) &&
-                    c.numberValue(c.child(f, 1)).num().fitsInt64(p)) {
+                if (c.number_value(c.child(f, 1)).den() == BigInt(1) &&
+                    detail::fits_i64_into(c.number_value(c.child(f, 1)).num(), p)) {
                     inner = c.child(f, 0);
                     hPow = keel::as<keel::i32>(p);
                 } else {
                     return false;
                 }
             }
-            if (c.kind(inner) != NodeKind::Func || c.childCount(inner) != 1)
+            if (c.kind(inner) != NodeKind::Func || c.child_count(inner) != 1)
                 return false;
-            const keel::String &fn = c.funcName(inner);
+            const keel::StringRef fn = c.func_name(inner);
             Expr b0;
             if (!matchLinearInVar(c, c.child(inner, 0), u, aVal, b0) ||
-                !c.isZero(b0))
+                !c.is_zero(b0))
                 return false;
-            if (c.isAssumedNegative(aVal))
+            if (c.is_assumed_negative(aVal))
                 aVal = c.neg(aVal);
-            if (!c.isAssumedPositive(aVal))
+            if (!c.is_assumed_positive(aVal))
                 return false;
             if (fn == "sech") {
                 hFn = "sech";
@@ -597,15 +599,15 @@ bool fourierRealTerm(Ctx &c, Expr term, Expr u, Expr v, keel::i32 expSign,
             }
             if (c.kind(fac) == NodeKind::Pow && c.child(fac, 0) == u &&
                 c.kind(c.child(fac, 1)) == NodeKind::Number) {
-                const Rational &re = c.numberValue(c.child(fac, 1));
+                const Rational &re = c.number_value(c.child(fac, 1));
                 keel::i64 k = 0;
-                if (re.den() == BigInt(1) && re.num().fitsInt64(k) && k >= 1 &&
+                if (re.den() == BigInt(1) && detail::fits_i64_into(re.num(), k) && k >= 1 &&
                     k <= 8) {
                     uPow += k;
                     continue;
                 }
             }
-            if (c.kind(fac) == NodeKind::Func && c.funcName(fac) == "exp")
+            if (c.kind(fac) == NodeKind::Func && c.func_name(fac) == "exp")
                 hasExpDecay = true;
             gFacs.push_back(fac);
         }
@@ -616,7 +618,7 @@ bool fourierRealTerm(Ctx &c, Expr term, Expr u, Expr v, keel::i32 expSign,
                 for (keel::i64 k = 0; k < uPow; ++k) {
                     const Expr dr = c.diff(rG, v);
                     const Expr dm = c.diff(mG, v);
-                    if (dr.isNull() || dm.isNull())
+                    if (dr.is_null() || dm.is_null())
                         return false;
                     rG = c.simplify(c.mul({c.number(expSign), dm}));
                     mG = c.simplify(c.mul({c.number(-expSign), dr}));
@@ -638,21 +640,21 @@ bool fourierRealTerm(Ctx &c, Expr term, Expr u, Expr v, keel::i32 expSign,
         keel::i32 heavisideDir = 0; // +1 for heaviside(u), -1 for heaviside(-u)
         bool okExpShape = true;
         for (const Expr &fac : varFacs) {
-            if (c.kind(fac) == NodeKind::Func && c.funcName(fac) == "exp") {
+            if (c.kind(fac) == NodeKind::Func && c.func_name(fac) == "exp") {
                 expArgs.push_back(c.child(fac, 0));
             } else if (c.kind(fac) == NodeKind::Func &&
-                       c.funcName(fac) == "abs" &&
+                       c.func_name(fac) == "abs" &&
                        (c.child(fac, 0) == u || c.child(fac, 0) == c.neg(u))) {
                 absPow += 1;
             } else if (c.kind(fac) == NodeKind::Pow &&
                        c.kind(c.child(fac, 0)) == NodeKind::Func &&
-                       c.funcName(c.child(fac, 0)) == "abs" &&
+                       c.func_name(c.child(fac, 0)) == "abs" &&
                        (c.child(c.child(fac, 0), 0) == u ||
                         c.child(c.child(fac, 0), 0) == c.neg(u)) &&
                        c.kind(c.child(fac, 1)) == NodeKind::Number) {
                 keel::i64 k = 0;
-                if (c.numberValue(c.child(fac, 1)).den() == BigInt(1) &&
-                    c.numberValue(c.child(fac, 1)).num().fitsInt64(k) &&
+                if (c.number_value(c.child(fac, 1)).den() == BigInt(1) &&
+                    detail::fits_i64_into(c.number_value(c.child(fac, 1)).num(), k) &&
                     k >= 1 && k <= 6) {
                     absPow += k;
                 } else {
@@ -660,10 +662,10 @@ bool fourierRealTerm(Ctx &c, Expr term, Expr u, Expr v, keel::i32 expSign,
                     break;
                 }
             } else if (!hasSignU && c.kind(fac) == NodeKind::Func &&
-                       c.funcName(fac) == "sign" && c.child(fac, 0) == u) {
+                       c.func_name(fac) == "sign" && c.child(fac, 0) == u) {
                 hasSignU = true;
             } else if (heavisideDir == 0 && c.kind(fac) == NodeKind::Func &&
-                       c.funcName(fac) == "heaviside") {
+                       c.func_name(fac) == "heaviside") {
                 if (c.child(fac, 0) == u)
                     heavisideDir = +1;
                 else if (c.child(fac, 0) == c.neg(u))
@@ -722,10 +724,10 @@ bool fourierRealTerm(Ctx &c, Expr term, Expr u, Expr v, keel::i32 expSign,
             // 8c. Causal / anti-causal exponential exp(\mp a*u) * heaviside(\pm u)
             Expr aLin, bLin;
             if (absPow == 0 && !hasSignU && heavisideDir != 0 &&
-                matchLinearInVar(c, sumExp, u, aLin, bLin) && c.isZero(bLin)) {
+                matchLinearInVar(c, sumExp, u, aLin, bLin) && c.is_zero(bLin)) {
                 const Expr decayRate =
                     heavisideDir > 0 ? c.simplify(c.neg(aLin)) : aLin;
-                if (c.isAssumedPositive(decayRate)) {
+                if (c.is_assumed_positive(decayRate)) {
                     const Expr denom =
                         c.add({c.pow(decayRate, two), c.pow(v, two)});
                     const Expr r = c.div(decayRate, denom);
@@ -742,14 +744,14 @@ bool fourierRealTerm(Ctx &c, Expr term, Expr u, Expr v, keel::i32 expSign,
     //    upper-half-plane Jordan contour integration.
     {
         UPoly N, D;
-        if (toRational(c, core, u, N, D) && !D.isConst() &&
+        if (detail::to_rational_into(c, core, u, N, D) && !D.is_const() &&
             N.deg() >= D.deg()) {
             UPoly Q, R;
-            UPoly::divMod(N, D, Q, R);
+            UPoly::div_mod(N, D, Q, R);
             if (Q.deg() <= 0) {
                 const Expr decomp = c.add(
-                    {toExpr(c, Q, u),
-                     c.div(toExpr(c, R, u), toExpr(c, D, u))});
+                    {to_expr(c, Q, u),
+                     c.div(to_expr(c, R, u), to_expr(c, D, u))});
                 Expr rSub, mSub;
                 if (fourierRealSum(c, decomp, u, v, expSign, budget, rSub, mSub,
                                    reason)) {
@@ -766,35 +768,35 @@ bool fourierRealTerm(Ctx &c, Expr term, Expr u, Expr v, keel::i32 expSign,
 
         const Expr coreNeg = c.subs(core, u, c.neg(u));
         const bool isEven =
-            c.isZero(c.simplify(c.add({core, c.neg(coreNeg)})));
+            c.is_zero(c.simplify(c.add({core, c.neg(coreNeg)})));
         const bool isOdd =
-            c.isZero(c.simplify(c.add({core, coreNeg})));
+            c.is_zero(c.simplify(c.add({core, coreNeg})));
 
-        const Expr absV = c.isAssumedNonNegative(v)
+        const Expr absV = c.is_assumed_non_negative(v)
                               ? v
-                              : (c.isAssumedNegative(v) ? c.neg(v)
+                              : (c.is_assumed_negative(v) ? c.neg(v)
                                                         : c.func("abs", v));
-        const Expr sgnV = c.isAssumedPositive(v)
+        const Expr sgnV = c.is_assumed_positive(v)
                               ? c.one()
-                              : (c.isAssumedNegative(v) ? c.number(-1)
+                              : (c.is_assumed_negative(v) ? c.number(-1)
                                                         : c.func("sign", v));
 
         if (isEven) {
-            const DefiniteIntegral intCos = definiteIntegrate(
+            const DefiniteIntegral intCos = definite_integrate(
                 c, c.mul({core, c.func("cos", c.mul({vPos, u}))}), u, negInf,
                 posInf, budget);
             c.assume(vPos, AssumeDomain::Any);
-            if (intCos.proved()) {
+            if (intCos.is_proved()) {
                 const Expr r = c.subs(intCos.value, vPos, absV);
                 scaleResult(r, c.zero());
                 return true;
             }
         } else if (isOdd) {
-            const DefiniteIntegral intSin = definiteIntegrate(
+            const DefiniteIntegral intSin = definite_integrate(
                 c, c.mul({core, c.func("sin", c.mul({vPos, u}))}), u, negInf,
                 posInf, budget);
             c.assume(vPos, AssumeDomain::Any);
-            if (intSin.proved()) {
+            if (intSin.is_proved()) {
                 const Expr sVal = c.subs(intSin.value, vPos, absV);
                 const Expr m =
                     c.mul({c.number(expSign), sgnV, sVal});
@@ -802,14 +804,14 @@ bool fourierRealTerm(Ctx &c, Expr term, Expr u, Expr v, keel::i32 expSign,
                 return true;
             }
         } else {
-            const DefiniteIntegral intCos = definiteIntegrate(
+            const DefiniteIntegral intCos = definite_integrate(
                 c, c.mul({core, c.func("cos", c.mul({vPos, u}))}), u, negInf,
                 posInf, budget);
-            const DefiniteIntegral intSin = definiteIntegrate(
+            const DefiniteIntegral intSin = definite_integrate(
                 c, c.mul({core, c.func("sin", c.mul({vPos, u}))}), u, negInf,
                 posInf, budget);
             c.assume(vPos, AssumeDomain::Any);
-            if (intCos.proved() && intSin.proved()) {
+            if (intCos.is_proved() && intSin.is_proved()) {
                 const Expr r = c.subs(intCos.value, vPos, absV);
                 const Expr m = c.mul({c.number(expSign), sgnV,
                                       c.subs(intSin.value, vPos, absV)});
@@ -836,11 +838,11 @@ bool fourierComplexExpr(Ctx &c, Expr f, Expr u, Expr v, keel::i32 expSign,
     }
     Expr r1 = c.zero(), m1 = c.zero();
     Expr r2 = c.zero(), m2 = c.zero();
-    if (!c.isZero(fRe)) {
+    if (!c.is_zero(fRe)) {
         if (!fourierRealSum(c, fRe, u, v, expSign, budget, r1, m1, reason))
             return false;
     }
-    if (!c.isZero(fIm)) {
+    if (!c.is_zero(fIm)) {
         if (!fourierRealSum(c, fIm, u, v, expSign, budget, r2, m2, reason))
             return false;
     }
@@ -855,7 +857,7 @@ bool fourierComplexExpr(Ctx &c, Expr f, Expr u, Expr v, keel::i32 expSign,
 Expr canonicalizeHeavisideExp(Ctx &c, Expr e, Expr t)
 {
     auto stripSignT = [&](Expr term, Expr &baseOut) -> bool {
-        if (c.kind(term) == NodeKind::Func && c.funcName(term) == "sign" &&
+        if (c.kind(term) == NodeKind::Func && c.func_name(term) == "sign" &&
             c.child(term, 0) == t) {
             baseOut = c.one();
             return true;
@@ -864,10 +866,10 @@ Expr canonicalizeHeavisideExp(Ctx &c, Expr e, Expr t)
             return false;
         keel::Array<Expr> others;
         bool found = false;
-        for (keel::usize i = 0; i < c.childCount(term); ++i) {
+        for (keel::usize i = 0; i < c.child_count(term); ++i) {
             const Expr ch = c.child(term, i);
             if (!found && c.kind(ch) == NodeKind::Func &&
-                c.funcName(ch) == "sign" && c.child(ch, 0) == t) {
+                c.func_name(ch) == "sign" && c.child(ch, 0) == t) {
                 found = true;
             } else {
                 others.push_back(ch);
@@ -884,7 +886,7 @@ Expr canonicalizeHeavisideExp(Ctx &c, Expr e, Expr t)
         return e;
 
     keel::Array<Expr> terms;
-    for (keel::usize i = 0; i < c.childCount(expd); ++i)
+    for (keel::usize i = 0; i < c.child_count(expd); ++i)
         terms.push_back(c.child(expd, i));
 
     const Expr absT = c.func("abs", t);
@@ -922,7 +924,7 @@ Expr canonicalizeHeavisideExp(Ctx &c, Expr e, Expr t)
 // so round-trip certification matches boxcar/sinc representations identically.
 Expr normalizeBoxcarForCert(Ctx &c, Expr e, Expr w)
 {
-    if (e.isNull())
+    if (e.is_null())
         return Expr();
     switch (c.kind(e)) {
     case NodeKind::Number:
@@ -930,11 +932,11 @@ Expr normalizeBoxcarForCert(Ctx &c, Expr e, Expr w)
     case NodeKind::RootOf:
         return e;
     case NodeKind::Func: {
-        if (c.childCount(e) == 1) {
+        if (c.child_count(e) == 1) {
             const Expr arg = normalizeBoxcarForCert(c, c.child(e, 0), w);
-            if (c.funcName(e) == "heaviside") {
+            if (c.func_name(e) == "heaviside") {
                 const Expr aConst = c.simplify(c.add({arg, c.func("abs", w)}));
-                if (!dependsOn(c, aConst, w) && c.isAssumedPositive(aConst)) {
+                if (!dependsOn(c, aConst, w) && c.is_assumed_positive(aConst)) {
                     return c.mul(
                         {c.number(Rational(1, BigInt(2))),
                          c.add({c.func("sign", c.add({w, aConst})),
@@ -942,13 +944,13 @@ Expr normalizeBoxcarForCert(Ctx &c, Expr e, Expr w)
                                              c.add({w, c.neg(aConst)})))})});
                 }
             }
-            return c.func(c.funcName(e), arg);
+            return c.func(c.func_name(e), arg);
         }
         keel::Array<Expr> args;
-        args.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        args.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             args.push_back(normalizeBoxcarForCert(c, c.child(e, i), w));
-        return c.func(c.funcName(e), args);
+        return c.func(c.func_name(e), args);
     }
     case NodeKind::Pow:
         return c.pow(normalizeBoxcarForCert(c, c.child(e, 0), w),
@@ -956,8 +958,8 @@ Expr normalizeBoxcarForCert(Ctx &c, Expr e, Expr w)
     case NodeKind::Add:
     case NodeKind::Mul: {
         keel::Array<Expr> ch;
-        ch.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        ch.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             ch.push_back(normalizeBoxcarForCert(c, c.child(e, i), w));
         return c.kind(e) == NodeKind::Add ? c.add(ch) : c.mul(ch);
     }
@@ -969,16 +971,16 @@ bool certifyInverseFourier(Ctx &c, Expr fCand, Expr targetF, Expr w, Expr t,
                            Budget *budget)
 {
     const FourierResult fwd = fourier(c, fCand, t, w, budget);
-    if (!fwd.proved())
+    if (!fwd.is_proved())
         return false;
-    const Expr normGot = normalizeBoxcarForCert(c, fwd.F, w);
+    const Expr normGot = normalizeBoxcarForCert(c, fwd.expr, w);
     const Expr normTarget = normalizeBoxcarForCert(c, targetF, w);
     Expr r1, m1, r2, m2;
     if (!splitComplexI(c, normGot, r1, m1) ||
         !splitComplexI(c, normTarget, r2, m2))
         return false;
-    return c.isZero(c.simplify(c.add({r1, c.neg(r2)}))) &&
-           c.isZero(c.simplify(c.add({m1, c.neg(m2)})));
+    return c.is_zero(c.simplify(c.add({r1, c.neg(r2)}))) &&
+           c.is_zero(c.simplify(c.add({m1, c.neg(m2)})));
 }
 
 } // namespace
@@ -986,7 +988,7 @@ bool certifyInverseFourier(Ctx &c, Expr fCand, Expr targetF, Expr w, Expr t,
 FourierResult fourier(Ctx &c, Expr f, Expr t, Expr w, Budget *budget)
 {
     FourierResult out;
-    if (f.isNull() || t.isNull() || w.isNull() ||
+    if (f.is_null() || t.is_null() || w.is_null() ||
         c.kind(t) != NodeKind::Symbol) {
         out.reason.assign("invalid input arguments");
         return out;
@@ -994,12 +996,12 @@ FourierResult fourier(Ctx &c, Expr f, Expr t, Expr w, Budget *budget)
     Expr re, im;
     if (!fourierComplexExpr(c, f, t, w, -1, budget, re, im, out.reason))
         return out;
-    if (c.isZero(im)) {
-        out.F = re;
-    } else if (c.isZero(re)) {
-        out.F = c.simplify(c.mul({c.symbol("I"), im}));
+    if (c.is_zero(im)) {
+        out.expr = re;
+    } else if (c.is_zero(re)) {
+        out.expr = c.simplify(c.mul({c.symbol("I"), im}));
     } else {
-        out.F = c.simplify(c.add({re, c.mul({c.symbol("I"), im})}));
+        out.expr = c.simplify(c.add({re, c.mul({c.symbol("I"), im})}));
     }
     out.status = FourierResult::Status::ProvedSymbolic;
     return out;
@@ -1008,7 +1010,7 @@ FourierResult fourier(Ctx &c, Expr f, Expr t, Expr w, Budget *budget)
 FourierResult ifourier(Ctx &c, Expr F, Expr w, Expr t, Budget *budget)
 {
     FourierResult out;
-    if (F.isNull() || w.isNull() || t.isNull() ||
+    if (F.is_null() || w.is_null() || t.is_null() ||
         c.kind(w) != NodeKind::Symbol) {
         out.reason.assign("invalid input arguments");
         return out;
@@ -1018,26 +1020,26 @@ FourierResult ifourier(Ctx &c, Expr F, Expr w, Expr t, Budget *budget)
     {
         keel::Array<Expr> facs;
         if (c.kind(F) == NodeKind::Mul) {
-            for (keel::usize i = 0; i < c.childCount(F); ++i)
+            for (keel::usize i = 0; i < c.child_count(F); ++i)
                 facs.push_back(c.child(F, i));
         } else {
             facs.push_back(F);
         }
         keel::Array<Expr> constFacs;
         Expr poleBase;
-        keel::i64 poleOrder = 0;
+        keel::i64 pole_order = 0;
         bool okPole = true;
         for (const Expr &fac : facs) {
             if (!dependsOn(c, fac, w) && !mentionsSymbolName(c, fac, "I")) {
                 constFacs.push_back(fac);
-            } else if (poleOrder == 0 && c.kind(fac) == NodeKind::Pow &&
+            } else if (pole_order == 0 && c.kind(fac) == NodeKind::Pow &&
                        c.kind(c.child(fac, 1)) == NodeKind::Number) {
                 keel::i64 k = 0;
-                if (c.numberValue(c.child(fac, 1)).den() == BigInt(1) &&
-                    c.numberValue(c.child(fac, 1)).num().fitsInt64(k) &&
+                if (c.number_value(c.child(fac, 1)).den() == BigInt(1) &&
+                    detail::fits_i64_into(c.number_value(c.child(fac, 1)).num(), k) &&
                     k <= -1 && k >= -8) {
                     poleBase = c.child(fac, 0);
-                    poleOrder = -k;
+                    pole_order = -k;
                 } else {
                     okPole = false;
                     break;
@@ -1047,24 +1049,24 @@ FourierResult ifourier(Ctx &c, Expr F, Expr w, Expr t, Budget *budget)
                 break;
             }
         }
-        if (okPole && poleOrder >= 1) {
+        if (okPole && pole_order >= 1) {
             Expr bRe, bIm;
             if (splitComplexI(c, poleBase, bRe, bIm) && !dependsOn(c, bRe, w) &&
-                c.isAssumedPositive(bRe) && bIm == w) {
+                c.is_assumed_positive(bRe) && bIm == w) {
                 BigInt fact(1);
-                for (keel::i64 i = 2; i < poleOrder; ++i)
+                for (keel::i64 i = 2; i < pole_order; ++i)
                     fact = fact * BigInt(i);
                 const Expr cCoef =
                     constFacs.empty() ? c.one() : c.mul(constFacs);
                 const Expr tPow =
-                    (poleOrder == 1) ? c.one()
-                                     : c.pow(t, c.number(poleOrder - 1));
+                    (pole_order == 1) ? c.one()
+                                     : c.pow(t, c.number(pole_order - 1));
                 const Expr fCand = c.simplify(c.mul(
                     {cCoef, c.number(Rational(BigInt(1), fact)), tPow,
                      c.func("exp", c.neg(c.mul({bRe, t}))),
                      c.func("heaviside", t)}));
                 if (certifyInverseFourier(c, fCand, F, w, t, budget)) {
-                    out.F = fCand;
+                    out.expr = fCand;
                     out.status = FourierResult::Status::ProvedSymbolic;
                     return out;
                 }
@@ -1078,9 +1080,9 @@ FourierResult ifourier(Ctx &c, Expr F, Expr w, Expr t, Budget *budget)
     const Expr invTwoPi =
         c.div(c.one(), c.mul({c.number(2), c.symbol("pi")}));
     Expr fCand;
-    if (c.isZero(im)) {
+    if (c.is_zero(im)) {
         fCand = c.simplify(c.mul({invTwoPi, re}));
-    } else if (c.isZero(re)) {
+    } else if (c.is_zero(re)) {
         fCand = c.simplify(c.mul({invTwoPi, c.symbol("I"), im}));
     } else {
         fCand = c.simplify(
@@ -1092,7 +1094,7 @@ FourierResult ifourier(Ctx &c, Expr F, Expr w, Expr t, Budget *budget)
         out.reason.assign("inverse Fourier round-trip certificate failed");
         return out;
     }
-    out.F = fCand;
+    out.expr = fCand;
     out.status = FourierResult::Status::ProvedSymbolic;
     return out;
 }

@@ -5,7 +5,7 @@
 //      substitutions, round-trips, commutation with print->parse;
 //   3. boundary: whole-tree match, atom targets, from == to.
 #include <keel/core.h>
-#include <keel/cas/core/expr.hpp>
+#include "keel/cas/core/expr.h"
 #include "test_parse_helper.hpp"
 
 #include <gtest/gtest.h>
@@ -14,6 +14,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include "cas_internal.h"
 
 namespace {
 
@@ -60,14 +61,14 @@ TEST(SubsVector, ExactForms)
 TEST(SubsVector, PrintedForms)
 {
     Ctx c;
-    EXPECT_EQ(c.toString(c.subs(parseExpr(c, "x^2 + y"), parseExpr(c, "x"),
+    EXPECT_EQ(c.to_string(c.subs(parseExpr(c, "x^2 + y"), parseExpr(c, "x"),
                                 parseExpr(c, "2"))),
               "4 + y");
-    EXPECT_EQ(c.toString(c.subs(parseExpr(c, "x^2"), parseExpr(c, "2"),
+    EXPECT_EQ(c.to_string(c.subs(parseExpr(c, "x^2"), parseExpr(c, "2"),
                                 parseExpr(c, "3"))),
               "x^3");
     EXPECT_EQ(
-        c.toString(c.subs(parseExpr(c, "sin(x)*cos(x)"),
+        c.to_string(c.subs(parseExpr(c, "sin(x)*cos(x)"),
                           parseExpr(c, "sin(x)"), parseExpr(c, "u"))),
         "u*cos(x)"); // Symbol sorts before Func
 }
@@ -136,7 +137,7 @@ TEST(SubsProperty, PrintParseSurvival)
             c.pow(x, c.number(keel::i64{2}))}),
             c.func("sin", x)});
         const Expr s = c.subs(e, x, c.number(keel::i64{7}));
-        const std::string printed(c.toString(s).as_ref());
+        const std::string printed(c.to_string(s).as_ref());
         EXPECT_EQ(parseExpr(c, printed), s);
     }
 }
@@ -153,7 +154,7 @@ TEST(SubsBoundary, AtomsAndWholeTree)
                      c.number(keel::i64{2}), c.number(keel::i64{3})),
               c.mul({c.number(keel::i64{3}), x}));
     // RootOf is an atom: matched whole, never descended into.
-    const Expr root = c.rootOf({Rational(keel::i64{-2}), Rational(),
+    const Expr root = c.root_of({Rational(keel::i64{-2}), Rational(),
                                 Rational(keel::i64{1})}, 0);
     EXPECT_EQ(c.subs(c.mul({root, x}), root, x), c.mul({x, x}));
     // Numeric-base folding: 1^2 collapses through the constructors.

@@ -5,8 +5,8 @@
 #include "corpus_runner.hpp"
 
 #include "test_parse_helper.hpp"
-#include <keel/cas/integrate/ratint.hpp>
-#include <keel/cas/rubi/rules.hpp>
+#include "keel/cas/integrate/ratint.h"
+#include "keel/cas/rubi/rules.h"
 
 #include <algorithm>
 #include <cmath>
@@ -119,57 +119,63 @@ TaskOutcome runTask(const CorpusTask &t)
     o.id = t.id.clone();
     keel::cas::Ctx ctx;
     const keel::u64 startNs = keel::monotonic_ns();
-    try {
-        const keel::cas::Expr f = keel::cas::parseExpr(ctx, t.expr);
-        const keel::cas::Expr var = ctx.symbol(t.var);
-        bool proved = false;
-        keel::cas::Expr F;
-        keel::String reason;
-        if (t.op == "rubi") {
-            // The C2 rule engine: certified rule application of the
-            // committed slice.
-            F = keel::cas::rubi::rubiApply(
-                keel::cas::rubi::sliceTables(), ctx, f, var);
-            proved = !F.isNull();
-            if (!proved)
-                reason.assign("no certified rule application");
-        } else if (t.op == "cascade") {
-            keel::cas::RationalIntegral r =
-                keel::cas::integrate(ctx, f, var);
-            proved = r.proved();
-            F = r.F;
-            reason = keel::move(r.reason);
-        } else {
-            keel::cas::RationalIntegral r =
-                keel::cas::integrateRational(ctx, f, var);
-            proved = r.proved();
-            F = r.F;
-            reason = keel::move(r.reason);
-        }
+    auto parsed = keel::cas::parse_expr(ctx, t.expr);
+    if (parsed.is_err()) {
         const keel::u64 stopNs = keel::monotonic_ns();
         o.micros = (stopNs >= startNs) ? (stopNs - startNs) / 1000ULL : 0ULL;
-        if (proved) {
-            o.status = TaskStatus::Proved;
-            o.answerNodes = ctx.nodeCount();
-            o.answerLeaves = ctx.leafCount(F);
-            if (!t.ref.empty()) {
-                const keel::cas::Expr refExpr =
-                    keel::cas::parseExpr(ctx, t.ref);
-                o.refLeaves = ctx.leafCount(refExpr);
+        o.status = TaskStatus::ParseError;
+        o.detail.assign(parsed.error().message.as_ref());
+        return o;
+    }
+    const keel::cas::Expr f = parsed.value();
+    const keel::cas::Expr var = ctx.symbol(t.var);
+    bool proved = false;
+    keel::cas::Expr F;
+    keel::String reason;
+    if (t.op == "rubi") {
+        auto rr = keel::cas::rubi::rubi_apply(
+            keel::cas::rubi::slice_tables(), ctx, f, var);
+        if (rr.is_ok()) {
+            F = rr.value();
+            proved = !F.is_null();
+        }
+        if (!proved)
+            reason.assign("no certified rule application");
+    } else if (t.op == "cascade") {
+        keel::cas::RationalIntegral r =
+            keel::cas::integrate(ctx, f, var);
+        proved = r.is_proved();
+        F = r.antideriv;
+        reason = keel::move(r.reason);
+    } else {
+        keel::cas::RationalIntegral r =
+            keel::cas::integrate_rational(ctx, f, var);
+        proved = r.is_proved();
+        F = r.antideriv;
+        reason = keel::move(r.reason);
+    }
+    const keel::u64 stopNs = keel::monotonic_ns();
+    o.micros = (stopNs >= startNs) ? (stopNs - startNs) / 1000ULL : 0ULL;
+    if (proved) {
+        o.status = TaskStatus::Proved;
+        o.answerNodes = ctx.node_count();
+        o.answerLeaves = ctx.leaf_count(F);
+        if (!t.ref.empty()) {
+            auto refParsed = keel::cas::parse_expr(ctx, t.ref);
+            if (refParsed.is_ok()) {
+                o.refLeaves = ctx.leaf_count(refParsed.value());
                 if (o.refLeaves > 0) {
                     o.leafRatio = static_cast<double>(o.answerLeaves) /
                                   static_cast<double>(o.refLeaves);
                 }
+            } else {
+                o.status = TaskStatus::ParseError;
+                o.detail.assign(refParsed.error().message.as_ref());
             }
-        } else {
-            o.status = TaskStatus::Unevaluated;
-            o.detail = reason.empty() ? keel::String::from("declined") : keel::move(reason);
         }
-    } catch (const keel::cas::ParseError &e) {
-        const keel::u64 stopNs = keel::monotonic_ns();
-        o.micros = (stopNs >= startNs) ? (stopNs - startNs) / 1000ULL : 0ULL;
-        o.status = TaskStatus::ParseError;
-        o.detail.assign(e.what());
+    } else {
+        o.status = TaskStatus::Unevaluated;
+        o.detail = reason.empty() ? keel::String::from("declined") : keel::move(reason);
     }
     return o;
 }

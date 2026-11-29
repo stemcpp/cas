@@ -1,34 +1,35 @@
 #include <keel/core.h>
-#include <keel/cas/transform/fourier.hpp>
+#include "keel/cas/transform/fourier.h"
 
 #include "test_parse_helper.hpp"
-#include <keel/cas/core/simplify.hpp>
-#include <keel/cas/linalg/symmatrix.hpp>
+#include "keel/cas/core/simplify.h"
+#include "keel/cas/linalg/symmatrix.h"
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
 #include <random>
 #include <vector>
+#include "cas_internal.h"
 
-namespace numkit::cas {
+namespace keel::cas {
 
 using namespace keel::cas;
 namespace {
 
 bool equivExpr(Ctx &c, Expr a, Expr b)
 {
-    if (a.isNull() || b.isNull())
-        return a.isNull() && b.isNull();
+    if (a.is_null() || b.is_null())
+        return a.is_null() && b.is_null();
     const Expr d = c.add({a, c.neg(b)});
-    if (c.isZero(d))
+    if (c.is_zero(d))
         return true;
-    if (c.isZero(simplifyRationalExpr(c, d)))
+    if (c.is_zero(simplify_rational_expr(c, d)))
         return true;
     const Expr sd = c.simplify(d);
-    if (c.isZero(sd))
+    if (c.is_zero(sd))
         return true;
-    return c.isZero(simplifyRationalExpr(c, sd));
+    return c.is_zero(simplify_rational_expr(c, sd));
 }
 
 // ============================================================================
@@ -95,10 +96,10 @@ TEST(FourierTest, ForwardFourierFixedVectors)
         const Expr f = parseExpr(c, tc.f);
         const Expr want = parseExpr(c, tc.expected);
         const FourierResult r = fourier(c, f, t, w);
-        ASSERT_TRUE(r.proved()) << "f = " << tc.f << ": " << r.reason.c_str();
-        EXPECT_TRUE(equivExpr(c, r.F, want))
-            << "f = " << tc.f << "\n  got:  " << c.toString(r.F).c_str()
-            << "\n  want: " << c.toString(want).c_str();
+        ASSERT_TRUE(r.is_proved()) << "f = " << tc.f << ": " << r.reason.c_str();
+        EXPECT_TRUE(equivExpr(c, r.expr, want))
+            << "f = " << tc.f << "\n  got:  " << c.to_string(r.expr).c_str()
+            << "\n  want: " << c.to_string(want).c_str();
     }
 }
 
@@ -136,10 +137,10 @@ TEST(FourierTest, InverseFourierFixedVectors)
         const Expr F = parseExpr(c, tc.F);
         const Expr want = parseExpr(c, tc.expected);
         const FourierResult r = ifourier(c, F, w, t);
-        ASSERT_TRUE(r.proved()) << "F = " << tc.F << ": " << r.reason.c_str();
-        EXPECT_TRUE(equivExpr(c, r.F, want))
-            << "F = " << tc.F << "\n  got:  " << c.toString(r.F).c_str()
-            << "\n  want: " << c.toString(want).c_str();
+        ASSERT_TRUE(r.is_proved()) << "F = " << tc.F << ": " << r.reason.c_str();
+        EXPECT_TRUE(equivExpr(c, r.expr, want))
+            << "F = " << tc.F << "\n  got:  " << c.to_string(r.expr).c_str()
+            << "\n  want: " << c.to_string(want).c_str();
     }
 }
 
@@ -181,20 +182,20 @@ TEST(FourierTest, LinearityAndRoundTripProperty)
         const FourierResult rComb = fourier(c, comb, t, w);
         const FourierResult r1 = fourier(c, f1, t, w);
         const FourierResult r2 = fourier(c, f2, t, w);
-        ASSERT_TRUE(rComb.proved());
-        ASSERT_TRUE(r1.proved());
-        ASSERT_TRUE(r2.proved());
+        ASSERT_TRUE(rComb.is_proved());
+        ASSERT_TRUE(r1.is_proved());
+        ASSERT_TRUE(r2.is_proved());
 
         const Expr linWant =
-            c.add({c.mul({c.number(c1), r1.F}), c.mul({c.number(c2), r2.F})});
-        EXPECT_TRUE(equivExpr(c, rComb.F, linWant));
+            c.add({c.mul({c.number(c1), r1.expr}), c.mul({c.number(c2), r2.expr})});
+        EXPECT_TRUE(equivExpr(c, rComb.expr, linWant));
 
-        const FourierResult inv = ifourier(c, rComb.F, w, t);
-        ASSERT_TRUE(inv.proved()) << "F = " << c.toString(rComb.F).c_str() << ": "
+        const FourierResult inv = ifourier(c, rComb.expr, w, t);
+        ASSERT_TRUE(inv.is_proved()) << "F = " << c.to_string(rComb.expr).c_str() << ": "
                                   << inv.reason.c_str();
-        EXPECT_TRUE(equivExpr(c, inv.F, comb))
-            << "round-trip failed for " << c.toString(comb).c_str()
-            << "\n  got: " << c.toString(inv.F).c_str();
+        EXPECT_TRUE(equivExpr(c, inv.expr, comb))
+            << "round-trip failed for " << c.to_string(comb).c_str()
+            << "\n  got: " << c.to_string(inv.expr).c_str();
     }
 }
 
@@ -210,22 +211,22 @@ TEST(FourierTest, BoundaryAndInvalidInputs)
 
     // Zero function
     const FourierResult rZero = fourier(c, c.zero(), t, w);
-    ASSERT_TRUE(rZero.proved());
-    EXPECT_TRUE(c.isZero(rZero.F));
+    ASSERT_TRUE(rZero.is_proved());
+    EXPECT_TRUE(c.is_zero(rZero.expr));
 
     const FourierResult iZero = ifourier(c, c.zero(), w, t);
-    ASSERT_TRUE(iZero.proved());
-    EXPECT_TRUE(c.isZero(iZero.F));
+    ASSERT_TRUE(iZero.is_proved());
+    EXPECT_TRUE(c.is_zero(iZero.expr));
 
     // Null or non-symbol transform variable
-    EXPECT_FALSE(fourier(c, Expr(), t, w).proved());
-    EXPECT_FALSE(fourier(c, t, c.one(), w).proved());
-    EXPECT_FALSE(ifourier(c, w, c.one(), t).proved());
+    EXPECT_FALSE(fourier(c, Expr(), t, w).is_proved());
+    EXPECT_FALSE(fourier(c, t, c.one(), w).is_proved());
+    EXPECT_FALSE(ifourier(c, w, c.one(), t).is_proved());
 
     // Divergent exponential exp(t^2) is honestly Unevaluated
     const FourierResult rDiv = fourier(c, parseExpr(c, "exp(t^2)"), t, w);
-    EXPECT_FALSE(rDiv.proved());
+    EXPECT_FALSE(rDiv.is_proved());
 }
 
 } // namespace
-} // namespace numkit::cas
+} // namespace keel::cas

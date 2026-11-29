@@ -16,29 +16,26 @@ void check(bool cond, const char* expr, keel::i32 line) {
 #define CHECK(cond) check((cond), #cond, __LINE__)
 
 keel::cas::Expr mustParse(keel::cas::Ctx& c, keel::StringRef src) {
-    keel::cas::Expr e;
-    keel::cas::ParseErrorInfo err;
-    const bool ok = keel::cas::tryParseExpr(c, src, e, &err);
-    CHECK(ok);
-    return e;
+    auto r = keel::cas::parse_expr(c, src);
+    CHECK(r.is_ok());
+    return r.is_ok() ? r.value() : keel::cas::Expr{};
 }
 
 void test_parser_and_diff() {
     keel::cas::Ctx c;
-    keel::cas::Expr e;
-    keel::cas::ParseErrorInfo err;
-    CHECK(keel::cas::tryParseExpr(c, "x^3 + 2*x - 5", e, &err));
+    auto e_res = keel::cas::parse_expr(c, "x^3 + 2*x - 5");
+    CHECK(e_res.is_ok());
+    const keel::cas::Expr e = e_res.value();
     const keel::cas::Expr x = c.symbol("x");
     const keel::cas::Expr de = keel::cas::simplify(c, c.diff(e, x));
-    keel::cas::Expr expected;
-    CHECK(keel::cas::tryParseExpr(c, "3*x^2 + 2", expected));
+    const keel::cas::Expr expected = mustParse(c, "3*x^2 + 2");
     CHECK(keel::cas::simplify(c, c.add({de, c.neg(expected)})) == c.zero());
 
-    // Malformed input returns false cleanly without throwing.
-    keel::cas::Expr bad;
-    CHECK(!keel::cas::tryParseExpr(c, "x + * 2", bad, &err));
-    CHECK(err.pos == 4);
-    CHECK(!err.message.empty());
+    // Malformed input returns ParseError cleanly without throwing.
+    auto bad = keel::cas::parse_expr(c, "x + * 2");
+    CHECK(bad.is_err());
+    CHECK(bad.error().pos == 4);
+    CHECK(!bad.error().message.empty());
 }
 
 void test_simplify_and_integrate() {
@@ -46,16 +43,15 @@ void test_simplify_and_integrate() {
     const keel::cas::Expr x = c.symbol("x");
 
     // sin(x)^2 + cos(x)^2 == 1
-    keel::cas::Expr trig;
-    CHECK(keel::cas::tryParseExpr(c, "sin(x)^2 + cos(x)^2", trig));
+    const keel::cas::Expr trig = mustParse(c, "sin(x)^2 + cos(x)^2");
     CHECK(keel::cas::simplify(c, trig) == c.one());
 
     // integrate(1 / (x^2 + 1), x) -> atan(x)
-    keel::cas::Expr f;
-    CHECK(keel::cas::tryParseExpr(c, "1 / (x^2 + 1)", f));
+    const keel::cas::Expr f = mustParse(c, "1 / (x^2 + 1)");
     const keel::cas::RationalIntegral res = keel::cas::integrate(c, f, x);
-    CHECK(res.proved());
-    const keel::cas::Expr diff_check = keel::cas::simplify(c, c.add({c.diff(res.F, x), c.neg(f)}));
+    CHECK(res.is_proved());
+    const keel::cas::Expr diff_check =
+        keel::cas::simplify(c, c.add({c.diff(res.antideriv, x), c.neg(f)}));
     CHECK(diff_check == c.zero());
 }
 
@@ -65,21 +61,18 @@ void test_ode_and_laplace() {
     const keel::cas::Expr y = c.symbol("y");
 
     // y' = 2*x -> y = x^2 + C1
-    keel::cas::Expr rhs;
-    CHECK(keel::cas::tryParseExpr(c, "2*x", rhs));
+    const keel::cas::Expr rhs = mustParse(c, "2*x");
     const keel::cas::OdeResult ode = keel::cas::dsolve1(c, rhs, x, y);
-    CHECK(ode.proved());
+    CHECK(ode.is_proved());
 
     // Laplace{exp(-2*t)}(s) = 1 / (s + 2)
     const keel::cas::Expr t = c.symbol("t");
     const keel::cas::Expr s = c.symbol("s");
-    keel::cas::Expr ft;
-    CHECK(keel::cas::tryParseExpr(c, "exp(-2*t)", ft));
+    const keel::cas::Expr ft = mustParse(c, "exp(-2*t)");
     const keel::cas::LaplaceResult L = keel::cas::laplace(c, ft, t, s);
-    CHECK(L.proved());
-    keel::cas::Expr wantL;
-    CHECK(keel::cas::tryParseExpr(c, "1 / (s + 2)", wantL));
-    CHECK(keel::cas::simplify(c, c.add({L.F, c.neg(wantL)})) == c.zero());
+    CHECK(L.is_proved());
+    const keel::cas::Expr wantL = mustParse(c, "1 / (s + 2)");
+    CHECK(keel::cas::simplify(c, c.add({L.expr, c.neg(wantL)})) == c.zero());
 }
 
 void test_hardening_regressions() {
@@ -95,13 +88,13 @@ void test_hardening_regressions() {
     {
         const Expr term1 = mustParse(c, "(-1)^k / (2*k + 2)^2");
         const SymSumResult s1 = symsum(c, term1, k, c.zero(), infSym);
-        CHECK(s1.proved());
+        CHECK(s1.is_proved());
         const Expr want1 = mustParse(c, "pi^2 / 48");
         CHECK(simplify(c, c.add({s1.value, c.neg(want1)})) == c.zero());
 
         const Expr term2 = mustParse(c, "(-1)^k / (2 * (k + 1)^2)");
         const SymSumResult s2 = symsum(c, term2, k, c.zero(), infSym);
-        CHECK(s2.proved());
+        CHECK(s2.is_proved());
         const Expr want2 = mustParse(c, "pi^2 / 24");
         CHECK(simplify(c, c.add({s2.value, c.neg(want2)})) == c.zero());
     }
@@ -110,139 +103,134 @@ void test_hardening_regressions() {
     {
         const Expr gRatio = mustParse(c, "gamma(0) / gamma(1)");
         const Expr sg1 = simplify(c, gRatio);
-        CHECK(!sg1.isNull());
+        CHECK(!sg1.is_null());
         const Expr gRefl = mustParse(c, "gamma(0) * gamma(0)");
         const Expr sg2 = simplify(c, gRefl);
-        CHECK(!sg2.isNull());
+        CHECK(!sg2.is_null());
     }
 
     // 3. Parser hardening: division by zero, 0^-1, deep nesting, huge decimal fraction.
     {
-        Expr out;
-        ParseErrorInfo err;
-        CHECK(!tryParseExpr(c, "1 / 0", out, &err));
-        CHECK(!err.message.empty());
-        CHECK(!tryParseExpr(c, "0^(-1)", out, &err));
-        CHECK(!err.message.empty());
+        auto e1 = parse_expr(c, "1 / 0");
+        CHECK(e1.is_err() && !e1.error().message.empty());
+        auto e2 = parse_expr(c, "0^(-1)");
+        CHECK(e2.is_err() && !e2.error().message.empty());
 
         keel::String deep;
         for (keel::i32 i = 0; i < 300; ++i) deep.push_back('(');
         deep.push_back('x');
         for (keel::i32 i = 0; i < 300; ++i) deep.push_back(')');
-        CHECK(!tryParseExpr(c, deep, out, &err));
-        CHECK(!err.message.empty());
+        auto e3 = parse_expr(c, deep);
+        CHECK(e3.is_err() && !e3.error().message.empty());
 
         keel::String longFrac("0.");
         for (keel::i32 i = 0; i < 80; ++i) longFrac.push_back('0');
-        CHECK(!tryParseExpr(c, longFrac, out, &err));
-        CHECK(!err.message.empty());
+        auto e4 = parse_expr(c, longFrac);
+        CHECK(e4.is_err() && !e4.error().message.empty());
     }
 
-    // 4. Null-safety and bounded expand / evalExact.
+    // 4. Null-safety and bounded expand / eval_exact.
     {
-        CHECK(!c.isZero(Expr{}));
-        CHECK(c.expand(Expr{}).isNull());
-        CHECK(c.subs(Expr{}, x, c.one()).isNull());
+        CHECK(!c.is_zero(Expr{}));
+        CHECK(c.expand(Expr{}).is_null());
+        CHECK(c.subs(Expr{}, x, c.one()).is_null());
 
         const Expr binom20 = c.expand(mustParse(c, "(x + 1)^20"));
-        Rational v20;
         const keel::Pair<keel::StringRef, Rational> at1[] = {{"x", Rational(keel::i64{1})}};
-        CHECK(c.evalExact(binom20, at1, v20));
-        CHECK(v20 == Rational(keel::i64{1048576}));
+        const auto v20 = c.eval_exact(binom20, at1);
+        CHECK(v20.is_ok());
+        CHECK(v20.value() == Rational(keel::i64{1048576}));
 
         // Huge exponent in expand stays bounded without OOM.
         const Expr binom100 = c.expand(mustParse(c, "(x + 1)^100"));
-        CHECK(!binom100.isNull());
+        CHECK(!binom100.is_null());
 
-        // Huge exponent in evalExact does not hang or OOM.
-        Rational hugeOut;
-        CHECK(!c.evalExact(mustParse(c, "2^1000000"), {}, hugeOut));
-        Rational negOnePow;
-        CHECK(c.evalExact(mustParse(c, "(-1)^1000001"), {}, negOnePow));
-        CHECK(negOnePow == Rational(keel::i64{-1}));
+        // Huge exponent in eval_exact does not hang or OOM.
+        CHECK(c.eval_exact(mustParse(c, "2^1000000"), {}).is_err());
+        const auto negOnePow = c.eval_exact(mustParse(c, "(-1)^1000001"), {});
+        CHECK(negOnePow.is_ok());
+        CHECK(negOnePow.value() == Rational(keel::i64{-1}));
     }
 
     // 5. 0-arg Func nodes must never cause OOB access across core/transform/solver.
     {
         const Expr f0 = c.func("custom0", keel::Array<Expr>{});
-        CHECK(c.diff(f0, x).isNull());
-        CHECK(!simplify(c, f0).isNull());
-        Rational rOut;
-        CHECK(!c.evalExact(f0, {}, rOut));
-        keel::f64 dOut = 0.0;
-        CHECK(!c.evalDouble(f0, {}, dOut));
-        CHECK(!c.isAssumedPositive(f0));
-        CHECK(!c.isAssumedNegative(f0));
-        CHECK(!c.isAssumedNonNegative(f0));
-        CHECK(!c.isAssumedReal(f0));
-        CHECK(taylor(c, f0, x, c.zero(), 2) == f0);
+        CHECK(c.diff(f0, x).is_null());
+        CHECK(!simplify(c, f0).is_null());
+        CHECK(c.eval_exact(f0, {}).is_err());
+        CHECK(c.eval_f64(f0, {}).is_err());
+        CHECK(!c.is_assumed_positive(f0));
+        CHECK(!c.is_assumed_negative(f0));
+        CHECK(!c.is_assumed_non_negative(f0));
+        CHECK(!c.is_assumed_real(f0));
+        const auto t0 = taylor(c, f0, x, c.zero(), 2);
+        CHECK(t0.is_ok() && t0.value() == f0);
         const LimitResult l0 = limit(c, f0, x, c.zero());
-        CHECK(l0.proved() || !l0.proved());
+        CHECK(l0.is_proved() || !l0.is_proved());
         const Expr t = c.symbol("t");
         const Expr s = c.symbol("s");
         const Expr w = c.symbol("w");
         const Expr n = c.symbol("n");
         const Expr z = c.symbol("z");
         const LaplaceResult lap0 = laplace(c, f0, t, s);
-        CHECK(lap0.proved()); // constant wrt t -> f0 / s
+        CHECK(lap0.is_proved()); // constant wrt t -> f0 / s
         const FourierResult fou0 = fourier(c, f0, t, w);
-        CHECK(fou0.proved()); // constant wrt t -> 2*pi*f0*dirac(w)
+        CHECK(fou0.is_proved()); // constant wrt t -> 2*pi*f0*dirac(w)
         const ZTransResult zt0 = ztrans(c, f0, n, z);
-        CHECK(zt0.proved());  // constant wrt n -> f0*z/(z-1)
-        const keel::Array<Expr> roots0 = solveSymbolic(c, f0, x);
+        CHECK(zt0.is_proved());  // constant wrt n -> f0*z/(z-1)
+        const keel::Array<Expr> roots0 = solve_symbolic(c, f0, x);
         CHECK(roots0.empty());
     }
 
-    // 6. evalDouble float-to-int UB and 0/0 edge-case guards.
+    // 6. eval_f64 float-to-int UB and 0/0 edge-case guards.
     {
-        keel::f64 v = 0.0;
-        CHECK(c.evalDouble(mustParse(c, "airyAi(0)"), {}, v));
-        CHECK(keel::abs(v - 0.35502805388781723926) < 1e-12);
-        CHECK(c.evalDouble(mustParse(c, "airyAiPrime(0)"), {}, v));
-        CHECK(keel::abs(v + 0.25881940379280679840) < 1e-12);
-        CHECK(c.evalDouble(mustParse(c, "acot(0)"), {}, v));
-        CHECK(keel::abs(v - 0.5 * keel::kPi) < 1e-12);
+        auto v1 = c.eval_f64(mustParse(c, "airyAi(0)"), {});
+        CHECK(v1.is_ok() && keel::abs(v1.value() - 0.35502805388781723926) < 1e-12);
+        auto v2 = c.eval_f64(mustParse(c, "airyAiPrime(0)"), {});
+        CHECK(v2.is_ok() && keel::abs(v2.value() + 0.25881940379280679840) < 1e-12);
+        auto v3 = c.eval_f64(mustParse(c, "acot(0)"), {});
+        CHECK(v3.is_ok() && keel::abs(v3.value() - 0.5 * keel::kPi) < 1e-12);
 
         const keel::Pair<keel::StringRef, keel::f64> huge[] = {{"x", 1e20}};
         const keel::Pair<keel::StringRef, keel::f64> negHuge[] = {{"x", -1e20}};
-        CHECK(!c.evalDouble(mustParse(c, "besselj(x, 1)"), huge, v));
-        CHECK(!c.evalDouble(mustParse(c, "bessely(x, 1)"), huge, v));
-        CHECK(!c.evalDouble(mustParse(c, "besseli(x, 1)"), huge, v));
-        CHECK(!c.evalDouble(mustParse(c, "besselk(x, 1)"), huge, v));
-        CHECK(!c.evalDouble(mustParse(c, "legendreP(x, 1/2)"), huge, v));
-        CHECK(!c.evalDouble(mustParse(c, "zeta(x)"), negHuge, v));
-        CHECK(!c.evalDouble(mustParse(c, "polylog(x, 1/2)"), negHuge, v));
-        CHECK(!c.evalDouble(mustParse(c, "bernoulliB(x)"), huge, v));
-        CHECK(!c.evalDouble(mustParse(c, "bernoulliB(x, 1/2)"), huge, v));
-        CHECK(!c.evalDouble(mustParse(c, "stirlingS2(5, x)"), huge, v));
-        CHECK(!c.evalDouble(mustParse(c, "hypergeom1F1(x, 1, 1)"), negHuge, v));
+        CHECK(c.eval_f64(mustParse(c, "besselj(x, 1)"), huge).is_err());
+        CHECK(c.eval_f64(mustParse(c, "bessely(x, 1)"), huge).is_err());
+        CHECK(c.eval_f64(mustParse(c, "besseli(x, 1)"), huge).is_err());
+        CHECK(c.eval_f64(mustParse(c, "besselk(x, 1)"), huge).is_err());
+        CHECK(c.eval_f64(mustParse(c, "legendreP(x, 1/2)"), huge).is_err());
+        CHECK(c.eval_f64(mustParse(c, "zeta(x)"), negHuge).is_err());
+        CHECK(c.eval_f64(mustParse(c, "polylog(x, 1/2)"), negHuge).is_err());
+        CHECK(c.eval_f64(mustParse(c, "bernoulliB(x)"), huge).is_err());
+        CHECK(c.eval_f64(mustParse(c, "bernoulliB(x, 1/2)"), huge).is_err());
+        CHECK(c.eval_f64(mustParse(c, "stirlingS2(5, x)"), huge).is_err());
+        CHECK(c.eval_f64(mustParse(c, "hypergeom1F1(x, 1, 1)"), negHuge).is_err());
     }
 
     // 7. Sturm refineRoot degenerate targetWidth and zero poly.
     {
         UPoly p({Rational(keel::i64{-2}), Rational(keel::i64{0}), Rational(keel::i64{1})});
-        const keel::Array<RootInterval> ivs = isolateRealRoots(p);
+        const keel::Array<RootInterval> ivs = isolate_real_roots(p);
         CHECK(ivs.size() == 2);
-        const RootInterval r0 = refineRoot(p, ivs[0], Rational(keel::i64{0}));
+        const RootInterval r0 = refine_root(p, ivs[0], Rational(keel::i64{0}));
         CHECK(r0.lo == ivs[0].lo && r0.hi == ivs[0].hi);
-        const RootInterval rNeg = refineRoot(p, ivs[0], Rational(keel::i64{-1}));
+        const RootInterval rNeg = refine_root(p, ivs[0], Rational(keel::i64{-1}));
         CHECK(rNeg.lo == ivs[0].lo && rNeg.hi == ivs[0].hi);
     }
 
     // 8. Multivariate factorization with high multiplicities (common^(2*mult) fix).
     {
         const Expr poly = c.expand(mustParse(c, "(x + y)^4 * (x - y)^2"));
-        const FactorMultiResult fm = factorMulti(c, poly, {x, y});
-        CHECK(fm.proved());
+        const FactorMultiResult fm = factor_multi(c, poly, {x, y});
+        CHECK(fm.is_proved());
         CHECK(c.expand(c.add({fm.expr, c.neg(poly)})) == c.zero());
     }
 
     // 9. Hypergeometric diff zero-denominator guard and log(0) limit guard.
     {
-        CHECK(c.diff(mustParse(c, "hypergeom2F1(1, 2, 0, x)"), x).isNull());
-        CHECK(c.diff(mustParse(c, "hypergeom1F1(1, 0, x)"), x).isNull());
+        CHECK(c.diff(mustParse(c, "hypergeom2F1(1, 2, 0, x)"), x).is_null());
+        CHECK(c.diff(mustParse(c, "hypergeom1F1(1, 0, x)"), x).is_null());
         const LimitResult lLog0 = limit(c, mustParse(c, "log(x) - log(0)"), x, c.zero());
-        CHECK(!lLog0.proved());
+        CHECK(!lLog0.is_proved());
     }
 
     // 10. Parametric ilaplace huge half-integer power guard and rational integration.
@@ -251,11 +239,11 @@ void test_hardening_regressions() {
         const Expr t = c.symbol("t");
         const LaplaceResult hugeIlap =
             ilaplace(c, mustParse(c, "s^(-100001/2)"), s, t);
-        CHECK(!hugeIlap.proved());
+        CHECK(!hugeIlap.is_proved());
 
         const Expr fRat = mustParse(c, "1 / (x^4 + 1)");
         const RationalIntegral rInt = integrate(c, fRat, x);
-        CHECK(rInt.proved());
+        CHECK(rInt.is_proved());
     }
 }
 
@@ -275,15 +263,14 @@ void dump_reference() {
     auto emitNum = [&](const char* key, const char* exprStr,
                        keel::ArrayRef<keel::Pair<keel::StringRef, keel::f64>> vals = {}) {
         const Expr e = mustParse(c, exprStr);
-        keel::f64 val = 0.0;
-        const bool ok = c.evalDouble(e, vals, val);
-        CHECK(ok);
-        keel::println("{}={:.17g}", key, val);
+        const auto val = c.eval_f64(e, vals);
+        CHECK(val.is_ok());
+        keel::println("{}={:.17g}", key, val.is_ok() ? val.value() : 0.0);
     };
 
     auto emitExpr = [&](const char* key, Expr e) {
-        CHECK(!e.isNull());
-        keel::println("{}={}", key, c.toString(e));
+        CHECK(!e.is_null());
+        keel::println("{}={}", key, c.to_string(e));
     };
 
     // --- 1. Special function numeric evaluations (evalDouble) ---
@@ -350,158 +337,170 @@ void dump_reference() {
     emitExpr("SYM_SIMP_GAMMA", simplify(c, mustParse(c, "gamma(x + 3) / gamma(x)")));
 
     // --- 3. Series, limits, residues, symsum, Pade ---
-    emitExpr("SYM_TAYLOR_SINC", taylor(c, mustParse(c, "sin(x) / x"), x, c.zero(), 6));
-    emitExpr("SYM_LAURENT_1", laurent(c, mustParse(c, "1 / (x * (x - 1))"), x, c.zero(), 3));
+    const auto tay1 = taylor(c, mustParse(c, "sin(x) / x"), x, c.zero(), 6);
+    CHECK(tay1.is_ok());
+    emitExpr("SYM_TAYLOR_SINC", tay1.value());
+    const auto lau1 = laurent(c, mustParse(c, "1 / (x * (x - 1))"), x, c.zero(), 3);
+    CHECK(lau1.is_ok());
+    emitExpr("SYM_LAURENT_1", lau1.value());
 
     const LimitResult lim1 = limit(c, mustParse(c, "(sin(x) - x) / x^3"), x, c.zero());
-    CHECK(lim1.proved());
+    CHECK(lim1.is_proved());
     emitExpr("SYM_LIM_1", lim1.value);
 
-    const LimitResult lim2 = limitOneSided(c, mustParse(c, "x * log(x)"), x, c.zero(), +1);
-    CHECK(lim2.proved());
+    const LimitResult lim2 = limit_one_sided(c, mustParse(c, "x * log(x)"), x, c.zero(), +1);
+    CHECK(lim2.is_proved());
     emitExpr("SYM_LIM_2", lim2.value);
 
-    const LimitResult lim3 = limitAtInfinity(c, mustParse(c, "(1 + 2/x)^x"), x, +1);
-    CHECK(lim3.proved());
+    const LimitResult lim3 = limit_at_infinity(c, mustParse(c, "(1 + 2/x)^x"), x, +1);
+    CHECK(lim3.is_proved());
     emitExpr("SYM_LIM_3", lim3.value);
 
-    emitExpr("SYM_RES_1", residue(c, mustParse(c, "1 / ((z - 1)^2 * (z + 1))"), z, c.one()));
+    const auto res1 = residue(c, mustParse(c, "1 / ((z - 1)^2 * (z + 1))"), z, c.one());
+    CHECK(res1.is_ok());
+    emitExpr("SYM_RES_1", res1.value());
 
     const SymSumResult sum1 = symsum(c, mustParse(c, "k^3"), k, c.one(), n);
-    CHECK(sum1.proved());
+    CHECK(sum1.is_proved());
     emitExpr("SYM_SUM_CUBES", sum1.value);
 
     const SymSumResult sum2 = symsum(c, mustParse(c, "(-1)^k / (2*k + 2)^2"), k, c.zero(), infSym);
-    CHECK(sum2.proved());
+    CHECK(sum2.is_proved());
     emitExpr("SYM_SUM_ALT2", sum2.value);
 
     const SymSumResult sum3 = symsum(c, mustParse(c, "1 / k^4"), k, c.one(), infSym);
-    CHECK(sum3.proved());
+    CHECK(sum3.is_proved());
     emitExpr("SYM_SUM_ZETA4", sum3.value);
 
     const SymSumResult sum4 = symsum(c, mustParse(c, "(-1)^k / (2*k + 1)"), k, c.zero(), infSym);
-    CHECK(sum4.proved());
+    CHECK(sum4.is_proved());
     emitExpr("SYM_SUM_LEIBNIZ", sum4.value);
 
     const PadeResult pad1 = pade(c, mustParse(c, "exp(x)"), x, c.zero(), 2, 2);
-    CHECK(pad1.proved());
+    CHECK(pad1.is_proved());
     emitExpr("SYM_PADE_EXP22", pad1.value);
 
     // --- 4. Indefinite and definite integration ---
     const RationalIntegral int1 = integrate(c, mustParse(c, "1 / (x^3 + 1)"), x);
-    CHECK(int1.proved());
-    emitExpr("SYM_INT_RAT1", int1.F);
+    CHECK(int1.is_proved());
+    emitExpr("SYM_INT_RAT1", int1.antideriv);
 
     const RationalIntegral int2 = integrate(c, mustParse(c, "x^2 * exp(-x)"), x);
-    CHECK(int2.proved());
-    emitExpr("SYM_INT_X2EXP", int2.F);
+    CHECK(int2.is_proved());
+    emitExpr("SYM_INT_X2EXP", int2.antideriv);
 
     const RationalIntegral int3 = integrate(c, mustParse(c, "1 / (x^4 + 1)"), x);
-    CHECK(int3.proved());
-    emitExpr("SYM_INT_X4P1", int3.F);
+    CHECK(int3.is_proved());
+    emitExpr("SYM_INT_X4P1", int3.antideriv);
 
     const RationalIntegral int4 = integrate(c, mustParse(c, "sin(x)^3"), x);
-    CHECK(int4.proved());
-    emitExpr("SYM_INT_SIN3", int4.F);
+    CHECK(int4.is_proved());
+    emitExpr("SYM_INT_SIN3", int4.antideriv);
 
-    const DefiniteIntegral dint1 = definiteIntegrate(c, mustParse(c, "x^2 * exp(x)"), x, c.zero(), c.one());
-    CHECK(dint1.proved());
+    const DefiniteIntegral dint1 = definite_integrate(c, mustParse(c, "x^2 * exp(x)"), x, c.zero(), c.one());
+    CHECK(dint1.is_proved());
     emitExpr("SYM_DINT_1", dint1.value);
 
-    const DefiniteIntegral dint2 = definiteIntegrate(c, mustParse(c, "exp(-3*x)"), x, c.zero(), infSym);
-    CHECK(dint2.proved());
+    const DefiniteIntegral dint2 = definite_integrate(c, mustParse(c, "exp(-3*x)"), x, c.zero(), infSym);
+    CHECK(dint2.is_proved());
     emitExpr("SYM_DINT_2", dint2.value);
 
-    const DefiniteIntegral dint3 = definiteIntegrate(c, mustParse(c, "sin(x)^2"), x, c.zero(), c.symbol("pi"));
-    CHECK(dint3.proved());
+    const DefiniteIntegral dint3 = definite_integrate(c, mustParse(c, "sin(x)^2"), x, c.zero(), c.symbol("pi"));
+    CHECK(dint3.is_proved());
     emitExpr("SYM_DINT_3", dint3.value);
 
-    const DefiniteIntegral dint4 = definiteIntegrate(c, mustParse(c, "1 / (x^2 + 4)"), x, c.zero(), infSym);
-    CHECK(dint4.proved());
+    const DefiniteIntegral dint4 = definite_integrate(c, mustParse(c, "1 / (x^2 + 4)"), x, c.zero(), infSym);
+    CHECK(dint4.is_proved());
     emitExpr("SYM_DINT_4", dint4.value);
 
     // --- 5. Symbolic solving & polynomial algebra ---
-    const keel::Array<Expr> roots = solveSymbolic(c, mustParse(c, "x^3 - 6*x^2 + 11*x - 6"), x);
+    const keel::Array<Expr> roots = solve_symbolic(c, mustParse(c, "x^3 - 6*x^2 + 11*x - 6"), x);
     CHECK(roots.size() == 3);
     emitExpr("SYM_ROOT_0", roots[0]);
     emitExpr("SYM_ROOT_1", roots[1]);
     emitExpr("SYM_ROOT_2", roots[2]);
 
-    const FactorMultiResult fm1 = factorMulti(c, mustParse(c, "x^4 - y^4"), {x, y});
-    CHECK(fm1.proved());
+    const FactorMultiResult fm1 = factor_multi(c, mustParse(c, "x^4 - y^4"), {x, y});
+    CHECK(fm1.is_proved());
     emitExpr("SYM_FACTORMULTI_1", fm1.expr);
 
-    const GroebnerResult gb = groebnerBasis(
+    const GroebnerResult gb = groebner_basis(
         c, {mustParse(c, "x^2 - y"), mustParse(c, "x*y - 1")}, {x, y}, MonomialOrder::Lex);
-    CHECK(gb.proved());
+    CHECK(gb.is_proved());
     CHECK(gb.basis.size() == 2);
     emitExpr("SYM_GB_0", gb.basis[0]);
     emitExpr("SYM_GB_1", gb.basis[1]);
 
     // --- 6. Symbolic matrices ---
     SymMatrix A(2, 2, {c.number(keel::i64{2}), x, c.number(keel::i64{1}), c.number(keel::i64{3})});
-    emitExpr("SYM_MAT_DET", simplify(c, det(c, A)));
-    const SymMatrix Ainv = inv(c, A);
-    CHECK(!Ainv.empty());
+    const auto detA = det(c, A);
+    CHECK(detA.is_ok());
+    emitExpr("SYM_MAT_DET", simplify(c, detA.value()));
+    const auto Ainv_res = inv(c, A);
+    CHECK(Ainv_res.is_ok());
+    const SymMatrix& Ainv = Ainv_res.value();
     emitExpr("SYM_MAT_INV00", simplify(c, Ainv(0, 0)));
     emitExpr("SYM_MAT_INV01", simplify(c, Ainv(0, 1)));
-    emitExpr("SYM_MAT_CHARPOLY", simplify(c, charpoly(c, A, s)));
+    const auto cpA = charpoly(c, A, s);
+    CHECK(cpA.is_ok());
+    emitExpr("SYM_MAT_CHARPOLY", simplify(c, cpA.value()));
 
     SymMatrix J(2, 2, {c.zero(), c.one(), c.number(keel::i64{-1}), c.zero()});
-    const SymMatrix expJ = matrixExp(c, J, t);
-    CHECK(!expJ.empty());
+    const auto expJ_res = matrix_exp(c, J, t);
+    CHECK(expJ_res.is_ok());
+    const SymMatrix& expJ = expJ_res.value();
     emitExpr("SYM_MATEXP_00", simplify(c, expJ(0, 0)));
     emitExpr("SYM_MATEXP_01", simplify(c, expJ(0, 1)));
 
     // --- 7. ODEs ---
-    const OdeResult ode1 = dsolve1IVP(c, mustParse(c, "-2*y + exp(-x)"), x, y, c.zero(), c.one());
-    CHECK(ode1.proved());
+    const OdeResult ode1 = dsolve1_ivp(c, mustParse(c, "-2*y + exp(-x)"), x, y, c.zero(), c.one());
+    CHECK(ode1.is_proved());
     emitExpr("SYM_ODE1_IVP", simplify(c, ode1.y));
 
-    const OdeResult ode2 = dsolve2LinearIVP(
+    const OdeResult ode2 = dsolve2_linear_ivp(
         c, c.one(), c.zero(), c.number(keel::i64{4}), c.zero(), x, c.zero(), c.one(), c.number(keel::i64{2}));
-    CHECK(ode2.proved());
+    CHECK(ode2.is_proved());
     emitExpr("SYM_ODE2_OSC", simplify(c, ode2.y));
 
-    const OdeResult ode3 = dsolve2LinearIVP(
+    const OdeResult ode3 = dsolve2_linear_ivp(
         c, c.one(), c.number(keel::i64{2}), c.number(keel::i64{5}), c.zero(), x, c.zero(), c.one(), c.zero());
-    CHECK(ode3.proved());
+    CHECK(ode3.is_proved());
     emitExpr("SYM_ODE2_DAMPED", simplify(c, ode3.y));
 
     // --- 8. Integral & discrete transforms + recurrences ---
     const LaplaceResult lap1 = laplace(c, mustParse(c, "t^2 * exp(-3*t)"), t, s);
-    CHECK(lap1.proved());
-    emitExpr("SYM_LAPLACE_1", simplify(c, lap1.F));
+    CHECK(lap1.is_proved());
+    emitExpr("SYM_LAPLACE_1", simplify(c, lap1.expr));
 
     const LaplaceResult lap2 = laplace(c, mustParse(c, "sin(2*t) * exp(-t)"), t, s);
-    CHECK(lap2.proved());
-    emitExpr("SYM_LAPLACE_2", simplify(c, lap2.F));
+    CHECK(lap2.is_proved());
+    emitExpr("SYM_LAPLACE_2", simplify(c, lap2.expr));
 
     const LaplaceResult ilap1 = ilaplace(c, mustParse(c, "(2*s + 3) / (s^2 + 4*s + 13)"), s, t);
-    CHECK(ilap1.proved());
-    emitExpr("SYM_ILAPLACE_1", simplify(c, ilap1.F));
+    CHECK(ilap1.is_proved());
+    emitExpr("SYM_ILAPLACE_1", simplify(c, ilap1.expr));
 
     c.assume("a", AssumeDomain::Positive);
     const FourierResult fou1 = fourier(c, mustParse(c, "exp(-2 * t^2)"), t, w);
-    CHECK(fou1.proved());
-    emitExpr("SYM_FOURIER_GAUSS", simplify(c, fou1.F));
+    CHECK(fou1.is_proved());
+    emitExpr("SYM_FOURIER_GAUSS", simplify(c, fou1.expr));
 
     const FourierResult fou2 = fourier(c, mustParse(c, "exp(-3 * abs(t))"), t, w);
-    CHECK(fou2.proved());
-    emitExpr("SYM_FOURIER_EXP", simplify(c, fou2.F));
+    CHECK(fou2.is_proved());
+    emitExpr("SYM_FOURIER_EXP", simplify(c, fou2.expr));
 
     const ZTransResult zt1 = ztrans(c, mustParse(c, "n * 2^n"), n, z);
-    CHECK(zt1.proved());
-    emitExpr("SYM_ZTRANS_1", simplify(c, zt1.F));
+    CHECK(zt1.is_proved());
+    emitExpr("SYM_ZTRANS_1", simplify(c, zt1.expr));
 
     const ZTransResult izt1 = iztrans(c, mustParse(c, "z / (z^2 - 3*z + 2)"), z, n);
-    CHECK(izt1.proved());
-    emitExpr("SYM_IZTRANS_1", simplify(c, izt1.F));
+    CHECK(izt1.is_proved());
+    emitExpr("SYM_IZTRANS_1", simplify(c, izt1.expr));
 
-    const RsolveResult fib = rsolveIVP(
+    const RsolveResult fib = rsolve_ivp(
         c, {c.number(keel::i64{-1}), c.number(keel::i64{-1}), c.one()}, c.zero(), n,
         {c.zero(), c.one()});
-    CHECK(fib.proved());
+    CHECK(fib.is_proved());
     emitExpr("SYM_RSOLVE_FIB", simplify(c, fib.y));
 }
 

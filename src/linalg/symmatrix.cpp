@@ -1,18 +1,20 @@
 #include "keel/core.h"
 #include "keel/algo.h"
 #include "keel/math.h"
-#include "keel/cas/linalg/symmatrix.hpp"
+#include "keel/cas/linalg/symmatrix.h"
 
-#include "keel/cas/core/simplify.hpp"
-#include "keel/cas/core/symsolve.hpp"
-#include "keel/cas/integrate/ratint.hpp"
-#include "keel/cas/poly/upoly.hpp"
-#include "keel/cas/poly/zassenhaus.hpp"
-#include "keel/cas/transform/laplace.hpp"
+#include "keel/cas/core/simplify.h"
+#include "keel/cas/core/symsolve.h"
+#include "keel/cas/integrate/ratint.h"
+#include "keel/cas/poly/upoly.h"
+#include "keel/cas/poly/zassenhaus.h"
+#include "keel/cas/transform/laplace.h"
 
 #include "keel/array.h"
 #include "keel/format.h"
 #include "keel/string.h"
+
+#include "cas_internal.h"
 
 namespace keel::cas {
 
@@ -22,13 +24,13 @@ bool checkLinalgBudget(const Ctx &c, Budget *budget)
 {
     if (!budget)
         return true;
-    return budget->step() && budget->recordArenaBytes(c.nodeCount() * 32);
+    return budget->step() && budget->record_arena_bytes(c.node_count() * 32);
 }
 
 void collectSymbolsAndCheckPureRat(const Ctx &c, Expr e,
                                    keel::Array<Expr> &syms, bool &pureRat)
 {
-    if (e.isNull()) {
+    if (e.is_null()) {
         pureRat = false;
         return;
     }
@@ -47,14 +49,14 @@ void collectSymbolsAndCheckPureRat(const Ctx &c, Expr e,
         collectSymbolsAndCheckPureRat(c, c.child(e, 0), syms, pureRat);
         const Expr ex = c.child(e, 1);
         if (c.kind(ex) != NodeKind::Number ||
-            !(c.numberValue(ex).den() == BigInt(1))) {
+            !(c.number_value(ex).den() == BigInt(1))) {
             pureRat = false;
         }
         return;
     }
     case NodeKind::Add:
     case NodeKind::Mul:
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             collectSymbolsAndCheckPureRat(c, c.child(e, i), syms, pureRat);
         return;
     }
@@ -62,12 +64,12 @@ void collectSymbolsAndCheckPureRat(const Ctx &c, Expr e,
 
 Expr upolyToExpr(Ctx &c, const UPoly &p, Expr var)
 {
-    if (p.isZero())
+    if (p.is_zero())
         return c.zero();
     keel::Array<Expr> terms;
     for (keel::usize i = 0; i < p.coeffs().size(); ++i) {
         const Rational &k = p.coeff(i);
-        if (k.isZero())
+        if (k.is_zero())
             continue;
         if (i == 0) {
             terms.push_back(c.number(k));
@@ -89,7 +91,7 @@ struct FormalFrac
 
 FormalFrac toFormalFrac(Ctx &c, Expr e, bool splitFracPow = false)
 {
-    if (e.isNull())
+    if (e.is_null())
         return {Expr(), Expr()};
     switch (c.kind(e)) {
     case NodeKind::Number:
@@ -98,16 +100,16 @@ FormalFrac toFormalFrac(Ctx &c, Expr e, bool splitFracPow = false)
         return {e, c.one()};
     case NodeKind::Func: {
         keel::Array<Expr> args;
-        args.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
-            const Expr arg = simplifyRationalExpr(c, c.child(e, i));
-            if (arg.isNull())
+        args.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
+            const Expr arg = simplify_rational_expr(c, c.child(e, i));
+            if (arg.is_null())
                 return {Expr(), Expr()};
             args.push_back(arg);
         }
-        const Expr fn = c.func(c.funcName(e), args);
+        const Expr fn = c.func(c.func_name(e), args);
         Rational r;
-        if (c.evalExact(fn, {}, r))
+        if (detail::eval_exact_into(c, fn, {}, r))
             return {c.number(r), c.one()};
         return {fn, c.one()};
     }
@@ -115,12 +117,12 @@ FormalFrac toFormalFrac(Ctx &c, Expr e, bool splitFracPow = false)
         const Expr b = c.child(e, 0);
         const Expr ex = c.child(e, 1);
         if (c.kind(ex) == NodeKind::Number) {
-            const Rational &rv = c.numberValue(ex);
+            const Rational &rv = c.number_value(ex);
             keel::i64 k = 0;
-            if (rv.den() == BigInt(1) && rv.num().fitsInt64(k) &&
+            if (rv.den() == BigInt(1) && detail::fits_i64_into(rv.num(), k) &&
                 keel::abs(k) <= 64) {
                 const FormalFrac bf = toFormalFrac(c, b, splitFracPow);
-                if (bf.num.isNull() || bf.den.isNull())
+                if (bf.num.is_null() || bf.den.is_null())
                     return {Expr(), Expr()};
                 if (k == 0)
                     return {c.one(), c.one()};
@@ -129,7 +131,7 @@ FormalFrac toFormalFrac(Ctx &c, Expr e, bool splitFracPow = false)
                     return {c.expand(c.pow(bf.num, ek)),
                             c.expand(c.pow(bf.den, ek))};
                 }
-                if (c.isZero(bf.num))
+                if (c.is_zero(bf.num))
                     return {Expr(), Expr()};
                 const Expr ek = c.number(-k);
                 return {c.expand(c.pow(bf.den, ek)),
@@ -143,9 +145,9 @@ FormalFrac toFormalFrac(Ctx &c, Expr e, bool splitFracPow = false)
                     rBig = rBig + rv.den();
                 }
                 keel::i64 kFloor = 0;
-                if (kBig.fitsInt64(kFloor) && keel::abs(kFloor) <= 16) {
-                    const Expr sb = simplifyRationalExpr(c, b);
-                    if (sb.isNull() || c.isZero(sb))
+                if (detail::fits_i64_into(kBig, kFloor) && keel::abs(kFloor) <= 16) {
+                    const Expr sb = simplify_rational_expr(c, b);
+                    if (sb.is_null() || c.is_zero(sb))
                         return {Expr(), Expr()};
                     const Expr rad =
                         c.pow(sb, c.number(Rational(rBig, rv.den())));
@@ -160,24 +162,24 @@ FormalFrac toFormalFrac(Ctx &c, Expr e, bool splitFracPow = false)
                 }
             }
             if (rv.signum() < 0) {
-                const Expr sb = simplifyRationalExpr(c, b);
-                if (sb.isNull() || c.isZero(sb))
+                const Expr sb = simplify_rational_expr(c, b);
+                if (sb.is_null() || c.is_zero(sb))
                     return {Expr(), Expr()};
                 return {c.one(), c.expand(c.pow(sb, c.number(-rv)))};
             }
         }
-        const Expr sb = simplifyRationalExpr(c, b);
-        const Expr sex = simplifyRationalExpr(c, ex);
-        if (sb.isNull() || sex.isNull())
+        const Expr sb = simplify_rational_expr(c, b);
+        const Expr sex = simplify_rational_expr(c, ex);
+        if (sb.is_null() || sex.is_null())
             return {Expr(), Expr()};
         return {c.expand(c.pow(sb, sex)), c.one()};
     }
     case NodeKind::Mul: {
         Expr numAcc = c.one();
         Expr denAcc = c.one();
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             const FormalFrac cf = toFormalFrac(c, c.child(e, i), splitFracPow);
-            if (cf.num.isNull() || cf.den.isNull())
+            if (cf.num.is_null() || cf.den.is_null())
                 return {Expr(), Expr()};
             numAcc = c.expand(c.mul({numAcc, cf.num}));
             denAcc = c.expand(c.mul({denAcc, cf.den}));
@@ -187,13 +189,13 @@ FormalFrac toFormalFrac(Ctx &c, Expr e, bool splitFracPow = false)
     case NodeKind::Add: {
         Expr numAcc = c.zero();
         Expr denAcc = c.one();
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             const FormalFrac cf = toFormalFrac(c, c.child(e, i), splitFracPow);
-            if (cf.num.isNull() || cf.den.isNull())
+            if (cf.num.is_null() || cf.den.is_null())
                 return {Expr(), Expr()};
-            if (c.isZero(cf.num))
+            if (c.is_zero(cf.num))
                 continue;
-            if (c.isZero(numAcc)) {
+            if (c.is_zero(numAcc)) {
                 numAcc = cf.num;
                 denAcc = cf.den;
             } else if (denAcc == cf.den) {
@@ -203,7 +205,7 @@ FormalFrac toFormalFrac(Ctx &c, Expr e, bool splitFracPow = false)
                     c.add({c.mul({numAcc, cf.den}), c.mul({cf.num, denAcc})}));
                 denAcc = c.expand(c.mul({denAcc, cf.den}));
             }
-            if (c.isZero(numAcc))
+            if (c.is_zero(numAcc))
                 denAcc = c.one();
         }
         return {numAcc, denAcc};
@@ -214,12 +216,12 @@ FormalFrac toFormalFrac(Ctx &c, Expr e, bool splitFracPow = false)
 
 bool isZeroSymbolic(Ctx &c, Expr e)
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
-    if (c.isZero(e))
+    if (c.is_zero(e))
         return true;
-    const Expr s = simplifyRationalExpr(c, e);
-    return !s.isNull() && c.isZero(s);
+    const Expr s = simplify_rational_expr(c, e);
+    return !s.is_null() && c.is_zero(s);
 }
 
 // Extract the common monomial factor and leading rational coefficient from an
@@ -229,7 +231,7 @@ void splitMonomialAndScale(Ctx &c, Expr e, Expr &scaleMonomOut, Expr &primOut)
 {
     keel::Array<Expr> terms;
     if (c.kind(e) == NodeKind::Add) {
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             terms.push_back(c.child(e, i));
     } else {
         terms.push_back(e);
@@ -242,9 +244,9 @@ void splitMonomialAndScale(Ctx &c, Expr e, Expr &scaleMonomOut, Expr &primOut)
                 return;
             if (c.kind(f) == NodeKind::Pow &&
                 c.kind(c.child(f, 1)) == NodeKind::Number) {
-                const Rational &rv = c.numberValue(c.child(f, 1));
+                const Rational &rv = c.number_value(c.child(f, 1));
                 keel::i64 k = 0;
-                if (rv.den() == BigInt(1) && rv.num().fitsInt64(k) && k >= 1) {
+                if (rv.den() == BigInt(1) && detail::fits_i64_into(rv.num(), k) && k >= 1) {
                     facs.emplace_back(c.child(f, 0), k);
                     return;
                 }
@@ -252,7 +254,7 @@ void splitMonomialAndScale(Ctx &c, Expr e, Expr &scaleMonomOut, Expr &primOut)
             facs.emplace_back(f, 1);
         };
         if (c.kind(t) == NodeKind::Mul) {
-            for (keel::usize i = 0; i < c.childCount(t); ++i)
+            for (keel::usize i = 0; i < c.child_count(t); ++i)
                 inspect(c.child(t, i));
         } else {
             inspect(t);
@@ -291,18 +293,18 @@ void splitMonomialAndScale(Ctx &c, Expr e, Expr &scaleMonomOut, Expr &primOut)
 
     // Normalize by the rational coefficient of the first additive term of rawPrim.
     const Expr firstTerm =
-        (c.kind(rawPrim) == NodeKind::Add && c.childCount(rawPrim) > 0)
+        (c.kind(rawPrim) == NodeKind::Add && c.child_count(rawPrim) > 0)
             ? c.child(rawPrim, 0)
             : rawPrim;
     Rational leadCoef(keel::i64{1});
     if (c.kind(firstTerm) == NodeKind::Number) {
-        leadCoef = c.numberValue(firstTerm);
+        leadCoef = c.number_value(firstTerm);
     } else if (c.kind(firstTerm) == NodeKind::Mul &&
-               c.childCount(firstTerm) > 0 &&
+               c.child_count(firstTerm) > 0 &&
                c.kind(c.child(firstTerm, 0)) == NodeKind::Number) {
-        leadCoef = c.numberValue(c.child(firstTerm, 0));
+        leadCoef = c.number_value(c.child(firstTerm, 0));
     }
-    if (leadCoef.isZero())
+    if (leadCoef.is_zero())
         leadCoef = Rational(keel::i64{1});
 
     scaleMonomOut = c.mul({c.number(leadCoef), monom});
@@ -319,7 +321,7 @@ bool extractPolyCoeffsInSym(Ctx &c, Expr e, Expr var,
     const Expr expd = c.expand(e);
     keel::Array<Expr> terms;
     if (c.kind(expd) == NodeKind::Add) {
-        for (keel::usize i = 0; i < c.childCount(expd); ++i)
+        for (keel::usize i = 0; i < c.child_count(expd); ++i)
             terms.push_back(c.child(expd, i));
     } else {
         terms.push_back(expd);
@@ -329,7 +331,7 @@ bool extractPolyCoeffsInSym(Ctx &c, Expr e, Expr var,
     keel::Array<keel::Pair<keel::i32, Expr>> parsed;
     parsed.reserve(terms.size());
     for (const Expr &t : terms) {
-        if (c.isZero(t))
+        if (c.is_zero(t))
             continue;
         keel::i32 deg = 0;
         keel::Array<Expr> rest;
@@ -340,9 +342,9 @@ bool extractPolyCoeffsInSym(Ctx &c, Expr e, Expr var,
             }
             if (c.kind(f) == NodeKind::Pow && c.child(f, 0) == var &&
                 c.kind(c.child(f, 1)) == NodeKind::Number) {
-                const Rational &rv = c.numberValue(c.child(f, 1));
+                const Rational &rv = c.number_value(c.child(f, 1));
                 keel::i64 k = 0;
-                if (rv.den() == BigInt(1) && rv.num().fitsInt64(k) && k >= 0 &&
+                if (rv.den() == BigInt(1) && detail::fits_i64_into(rv.num(), k) && k >= 0 &&
                     k <= 24) {
                     deg += keel::as<keel::i32>(k);
                     return true;
@@ -353,7 +355,7 @@ bool extractPolyCoeffsInSym(Ctx &c, Expr e, Expr var,
             return true;
         };
         if (c.kind(t) == NodeKind::Mul) {
-            for (keel::usize i = 0; i < c.childCount(t); ++i) {
+            for (keel::usize i = 0; i < c.child_count(t); ++i) {
                 if (!inspect(c.child(t, i)))
                     return false;
             }
@@ -372,7 +374,7 @@ bool extractPolyCoeffsInSym(Ctx &c, Expr e, Expr var,
         const keel::usize idx = keel::as<keel::usize>(pr.first);
         coeffsOut[idx] = c.expand(c.add({coeffsOut[idx], pr.second}));
     }
-    while (!coeffsOut.empty() && c.isZero(coeffsOut.back()))
+    while (!coeffsOut.empty() && c.is_zero(coeffsOut.back()))
         coeffsOut.pop_back();
     return true;
 }
@@ -380,9 +382,9 @@ bool extractPolyCoeffsInSym(Ctx &c, Expr e, Expr var,
 bool polyDivExactMulti(Ctx &c, Expr P, Expr Q, keel::ArrayRef<Expr> syms,
                        keel::usize symIdx, Expr &quotOut)
 {
-    if (c.isZero(Q))
+    if (c.is_zero(Q))
         return false;
-    if (c.isZero(P)) {
+    if (c.is_zero(P)) {
         quotOut = c.zero();
         return true;
     }
@@ -392,7 +394,7 @@ bool polyDivExactMulti(Ctx &c, Expr P, Expr Q, keel::ArrayRef<Expr> syms,
     }
     if (symIdx >= syms.size()) {
         if (c.kind(P) == NodeKind::Number && c.kind(Q) == NodeKind::Number) {
-            quotOut = c.number(c.numberValue(P) / c.numberValue(Q));
+            quotOut = c.number(c.number_value(P) / c.number_value(Q));
             return true;
         }
         return false;
@@ -417,7 +419,7 @@ bool polyDivExactMulti(Ctx &c, Expr P, Expr Q, keel::ArrayRef<Expr> syms,
     if (degQ == 0) {
         keel::Array<Expr> terms;
         for (keel::i32 k = 0; k <= degP; ++k) {
-            if (c.isZero(pCoeffs[keel::as<keel::usize>(k)]))
+            if (c.is_zero(pCoeffs[keel::as<keel::usize>(k)]))
                 continue;
             Expr qk;
             if (!polyDivExactMulti(c, pCoeffs[keel::as<keel::usize>(k)],
@@ -470,28 +472,28 @@ bool polyDivExactMulti(Ctx &c, Expr P, Expr Q, keel::ArrayRef<Expr> syms,
 
 } // namespace
 
-Expr simplifyRationalExpr(Ctx &c, Expr e)
+Expr simplify_rational_expr(Ctx &c, Expr e)
 {
-    if (e.isNull())
+    if (e.is_null())
         return Expr();
     Rational r;
-    if (c.evalExact(e, {}, r))
+    if (detail::eval_exact_into(c, e, {}, r))
         return c.number(r);
 
     FormalFrac f = toFormalFrac(c, e);
-    if (f.num.isNull() || f.den.isNull() || c.isZero(f.den))
+    if (f.num.is_null() || f.den.is_null() || c.is_zero(f.den))
         return Expr();
-    if (c.isZero(f.num))
+    if (c.is_zero(f.num))
         return c.zero();
     if (f.den == c.one())
         return f.num;
     if (f.num == f.den)
         return c.one();
-    if (c.isZero(c.expand(c.add({f.num, f.den}))))
+    if (c.is_zero(c.expand(c.add({f.num, f.den}))))
         return c.number(keel::i64{-1});
     if (c.kind(f.den) == NodeKind::Number) {
         return c.expand(
-            c.mul({c.number(Rational(keel::i64{1}) / c.numberValue(f.den)),
+            c.mul({c.number(Rational(keel::i64{1}) / c.number_value(f.den)),
                    f.num}));
     }
 
@@ -505,7 +507,7 @@ Expr simplifyRationalExpr(Ctx &c, Expr e)
             return smRatio;
         }
         FormalFrac smFrac = toFormalFrac(c, smRatio);
-        if (!smFrac.num.isNull() && !smFrac.den.isNull()) {
+        if (!smFrac.num.is_null() && !smFrac.den.is_null()) {
             f.num = c.expand(c.mul({smFrac.num, primNum}));
             f.den = c.expand(c.mul({smFrac.den, primDen}));
             if (f.den == c.one())
@@ -521,19 +523,19 @@ Expr simplifyRationalExpr(Ctx &c, Expr e)
     if (pureRat && syms.size() == 1) {
         UPoly upN, upD;
         const Expr combined = c.div(f.num, f.den);
-        if (!combined.isNull() && toRational(c, combined, syms[0], upN, upD) &&
-            !upD.isZero()) {
+        if (!combined.is_null() && detail::to_rational_into(c, combined, syms[0], upN, upD) &&
+            !upD.is_zero()) {
             const UPoly g = UPoly::gcd(upN, upD);
-            if (!g.isConst()) {
+            if (!g.is_const()) {
                 UPoly remG;
-                UPoly::divMod(upN, g, upN, remG);
-                UPoly::divMod(upD, g, upD, remG);
+                UPoly::div_mod(upN, g, upN, remG);
+                UPoly::div_mod(upD, g, upD, remG);
             }
             const Rational lcD = upD.lc();
             upN = upN * (Rational(keel::i64{1}) / lcD);
-            upD.makeMonic();
+            upD.make_monic();
             const Expr rN = upolyToExpr(c, upN, syms[0]);
-            if (upD.isConst())
+            if (upD.is_const())
                 return rN;
             const Expr rD = upolyToExpr(c, upD, syms[0]);
             return c.div(rN, rD);
@@ -543,12 +545,12 @@ Expr simplifyRationalExpr(Ctx &c, Expr e)
         if (polyDivExactMulti(c, f.num, f.den, syms, 0, quot))
             return quot;
         if (polyDivExactMulti(c, f.den, f.num, syms, 0, quot) &&
-            !c.isZero(quot))
+            !c.is_zero(quot))
             return c.pow(quot, c.number(keel::i64{-1}));
     } else if (!pureRat && c.kind(e) == NodeKind::Add) {
         const FormalFrac fRad = toFormalFrac(c, e, true);
-        if (!fRad.num.isNull() && !fRad.den.isNull() &&
-            !c.isZero(fRad.den) && c.isZero(fRad.num)) {
+        if (!fRad.num.is_null() && !fRad.den.is_null() &&
+            !c.is_zero(fRad.den) && c.is_zero(fRad.num)) {
             return c.zero();
         }
     }
@@ -560,16 +562,16 @@ Expr simplifyRationalExpr(Ctx &c, Expr e)
 // SymMatrix methods
 // ============================================================================
 
-SymMatrix::SymMatrix(keel::usize rows, keel::usize cols, Expr fill)
-    : rows_(rows), cols_(cols), data_(rows * cols, fill)
+SymMatrix::SymMatrix(keel::usize rows, keel::usize cols, Expr fill, Allocator* alloc)
+    : m_rows(rows), m_cols(cols), m_data(rows * cols, fill, alloc)
 {
 }
 
 SymMatrix::SymMatrix(keel::usize rows, keel::usize cols,
-                     keel::Array<Expr> entries)
-    : rows_(rows), cols_(cols), data_(keel::move(entries))
+                     ArrayRef<Expr> entries, Allocator* alloc)
+    : m_rows(rows), m_cols(cols), m_data(Array<Expr>::from(entries, alloc))
 {
-    KEEL_CAS_ASSERT(data_.size() == rows_ * cols_);
+    KEEL_CAS_ASSERT(m_data.size() == m_rows * m_cols);
 }
 
 SymMatrix SymMatrix::zeros(Ctx &c, keel::usize rows, keel::usize cols)
@@ -607,51 +609,51 @@ SymMatrix SymMatrix::row(keel::ArrayRef<Expr> v)
 
 SymMatrix SymMatrix::transpose() const
 {
-    SymMatrix out(cols_, rows_);
-    for (keel::usize r = 0; r < rows_; ++r)
-        for (keel::usize col = 0; col < cols_; ++col)
+    SymMatrix out(m_cols, m_rows);
+    for (keel::usize r = 0; r < m_rows; ++r)
+        for (keel::usize col = 0; col < m_cols; ++col)
             out.at(col, r) = at(r, col);
     return out;
 }
 
 SymMatrix SymMatrix::add(Ctx &c, const SymMatrix &other) const
 {
-    if (rows_ != other.rows_ || cols_ != other.cols_)
+    if (m_rows != other.m_rows || m_cols != other.m_cols)
         return SymMatrix();
-    SymMatrix out(rows_, cols_);
-    for (keel::usize i = 0; i < data_.size(); ++i)
-        out.data_[i] = simplifyRationalExpr(c, c.add({data_[i], other.data_[i]}));
+    SymMatrix out(m_rows, m_cols);
+    for (keel::usize i = 0; i < m_data.size(); ++i)
+        out.m_data[i] = simplify_rational_expr(c, c.add({m_data[i], other.m_data[i]}));
     return out;
 }
 
 SymMatrix SymMatrix::sub(Ctx &c, const SymMatrix &other) const
 {
-    if (rows_ != other.rows_ || cols_ != other.cols_)
+    if (m_rows != other.m_rows || m_cols != other.m_cols)
         return SymMatrix();
-    SymMatrix out(rows_, cols_);
-    for (keel::usize i = 0; i < data_.size(); ++i)
-        out.data_[i] =
-            simplifyRationalExpr(c, c.add({data_[i], c.neg(other.data_[i])}));
+    SymMatrix out(m_rows, m_cols);
+    for (keel::usize i = 0; i < m_data.size(); ++i)
+        out.m_data[i] =
+            simplify_rational_expr(c, c.add({m_data[i], c.neg(other.m_data[i])}));
     return out;
 }
 
 SymMatrix SymMatrix::mul(Ctx &c, const SymMatrix &other) const
 {
-    if (cols_ != other.rows_)
+    if (m_cols != other.m_rows)
         return SymMatrix();
-    SymMatrix out(rows_, other.cols_, c.zero());
-    for (keel::usize i = 0; i < rows_; ++i) {
-        for (keel::usize j = 0; j < other.cols_; ++j) {
+    SymMatrix out(m_rows, other.m_cols, c.zero());
+    for (keel::usize i = 0; i < m_rows; ++i) {
+        for (keel::usize j = 0; j < other.m_cols; ++j) {
             keel::Array<Expr> terms;
-            for (keel::usize k = 0; k < cols_; ++k) {
+            for (keel::usize k = 0; k < m_cols; ++k) {
                 const Expr a = at(i, k);
                 const Expr b = other.at(k, j);
-                if (!c.isZero(a) && !c.isZero(b))
+                if (!c.is_zero(a) && !c.is_zero(b))
                     terms.push_back(c.mul({a, b}));
             }
             out.at(i, j) = terms.empty()
                                ? c.zero()
-                               : simplifyRationalExpr(c, c.add(terms));
+                               : simplify_rational_expr(c, c.add(terms));
         }
     }
     return out;
@@ -659,59 +661,59 @@ SymMatrix SymMatrix::mul(Ctx &c, const SymMatrix &other) const
 
 SymMatrix SymMatrix::scale(Ctx &c, Expr scalar) const
 {
-    SymMatrix out(rows_, cols_);
-    for (keel::usize i = 0; i < data_.size(); ++i)
-        out.data_[i] = simplifyRationalExpr(c, c.mul({scalar, data_[i]}));
+    SymMatrix out(m_rows, m_cols);
+    for (keel::usize i = 0; i < m_data.size(); ++i)
+        out.m_data[i] = simplify_rational_expr(c, c.mul({scalar, m_data[i]}));
     return out;
 }
 
 SymMatrix SymMatrix::expand(Ctx &c) const
 {
-    SymMatrix out(rows_, cols_);
-    for (keel::usize i = 0; i < data_.size(); ++i)
-        out.data_[i] = simplifyRationalExpr(c, data_[i]);
+    SymMatrix out(m_rows, m_cols);
+    for (keel::usize i = 0; i < m_data.size(); ++i)
+        out.m_data[i] = simplify_rational_expr(c, m_data[i]);
     return out;
 }
 
 SymMatrix SymMatrix::diff(Ctx &c, Expr var) const
 {
-    SymMatrix out(rows_, cols_);
-    for (keel::usize i = 0; i < data_.size(); ++i)
-        out.data_[i] = simplifyRationalExpr(c, c.diff(data_[i], var));
+    SymMatrix out(m_rows, m_cols);
+    for (keel::usize i = 0; i < m_data.size(); ++i)
+        out.m_data[i] = simplify_rational_expr(c, c.diff(m_data[i], var));
     return out;
 }
 
 SymMatrix SymMatrix::subs(Ctx &c, Expr from, Expr to) const
 {
-    SymMatrix out(rows_, cols_);
-    for (keel::usize i = 0; i < data_.size(); ++i)
-        out.data_[i] = simplifyRationalExpr(c, c.subs(data_[i], from, to));
+    SymMatrix out(m_rows, m_cols);
+    for (keel::usize i = 0; i < m_data.size(); ++i)
+        out.m_data[i] = simplify_rational_expr(c, c.subs(m_data[i], from, to));
     return out;
 }
 
-Expr SymMatrix::trace(Ctx &c) const
+Result<Expr> SymMatrix::trace(Ctx &c) const
 {
-    if (!isSquare())
-        return Expr();
-    if (rows_ == 0)
+    if (!is_square())
+        return Error{ErrorCode::InvalidArgument};
+    if (m_rows == 0)
         return c.zero();
     keel::Array<Expr> diagTerms;
-    diagTerms.reserve(rows_);
-    for (keel::usize i = 0; i < rows_; ++i)
+    diagTerms.reserve(m_rows);
+    for (keel::usize i = 0; i < m_rows; ++i)
         diagTerms.push_back(at(i, i));
-    return simplifyRationalExpr(c, c.add(diagTerms));
+    return simplify_rational_expr(c, c.add(diagTerms));
 }
 
-keel::String SymMatrix::toString(const Ctx &c) const
+keel::String SymMatrix::to_string(const Ctx &c, Allocator* alloc) const
 {
-    keel::String out = keel::String::from("[");
-    for (keel::usize r = 0; r < rows_; ++r) {
+    keel::String out = keel::String::from("[", alloc);
+    for (keel::usize r = 0; r < m_rows; ++r) {
         if (r > 0)
             out.append("; ");
-        for (keel::usize col = 0; col < cols_; ++col) {
+        for (keel::usize col = 0; col < m_cols; ++col) {
             if (col > 0)
                 out.append(", ");
-            out.append(c.toString(at(r, col)));
+            out.append(c.to_string(at(r, col)));
         }
     }
     out.push_back(']');
@@ -728,7 +730,7 @@ SymMatrix jacobian(Ctx &c, keel::ArrayRef<Expr> funcs,
     SymMatrix J(funcs.size(), vars.size());
     for (keel::usize i = 0; i < funcs.size(); ++i) {
         for (keel::usize j = 0; j < vars.size(); ++j) {
-            J.at(i, j) = simplifyRationalExpr(c, c.diff(funcs[i], vars[j]));
+            J.at(i, j) = simplify_rational_expr(c, c.diff(funcs[i], vars[j]));
         }
     }
     return J;
@@ -738,7 +740,7 @@ SymMatrix gradient(Ctx &c, Expr f, keel::ArrayRef<Expr> vars)
 {
     SymMatrix g(vars.size(), 1);
     for (keel::usize i = 0; i < vars.size(); ++i)
-        g.at(i, 0) = simplifyRationalExpr(c, c.diff(f, vars[i]));
+        g.at(i, 0) = simplify_rational_expr(c, c.diff(f, vars[i]));
     return g;
 }
 
@@ -752,7 +754,7 @@ SymMatrix hessian(Ctx &c, Expr f, keel::ArrayRef<Expr> vars)
 
     for (keel::usize i = 0; i < n; ++i) {
         for (keel::usize j = i; j < n; ++j) {
-            const Expr d2 = simplifyRationalExpr(c, c.diff(df[i], vars[j]));
+            const Expr d2 = simplify_rational_expr(c, c.diff(df[i], vars[j]));
             H.at(i, j) = d2;
             H.at(j, i) = d2;
         }
@@ -768,16 +770,16 @@ Expr divergence(Ctx &c, keel::ArrayRef<Expr> F,
     keel::Array<Expr> terms;
     terms.reserve(F.size());
     for (keel::usize i = 0; i < F.size(); ++i) {
-        if (F[i].isNull() || vars[i].isNull() ||
+        if (F[i].is_null() || vars[i].is_null() ||
             c.kind(vars[i]) != NodeKind::Symbol) {
             return Expr{};
         }
         const Expr dFi = c.diff(F[i], vars[i]);
-        if (dFi.isNull())
+        if (dFi.is_null())
             return Expr{};
         terms.push_back(dFi);
     }
-    return c.simplify(simplifyRationalExpr(c, c.add(terms)));
+    return c.simplify(simplify_rational_expr(c, c.add(terms)));
 }
 
 SymMatrix curl(Ctx &c, keel::ArrayRef<Expr> F,
@@ -786,7 +788,7 @@ SymMatrix curl(Ctx &c, keel::ArrayRef<Expr> F,
     if (F.size() != 3 || vars.size() != 3)
         return SymMatrix{};
     for (keel::usize i = 0; i < 3; ++i) {
-        if (F[i].isNull() || vars[i].isNull() ||
+        if (F[i].is_null() || vars[i].is_null() ||
             c.kind(vars[i]) != NodeKind::Symbol) {
             return SymMatrix{};
         }
@@ -797,54 +799,54 @@ SymMatrix curl(Ctx &c, keel::ArrayRef<Expr> F,
     const Expr dF2x = c.diff(F[2], vars[0]);
     const Expr dF1x = c.diff(F[1], vars[0]);
     const Expr dF0y = c.diff(F[0], vars[1]);
-    if (dF2y.isNull() || dF1z.isNull() || dF0z.isNull() || dF2x.isNull() ||
-        dF1x.isNull() || dF0y.isNull()) {
+    if (dF2y.is_null() || dF1z.is_null() || dF0z.is_null() || dF2x.is_null() ||
+        dF1x.is_null() || dF0y.is_null()) {
         return SymMatrix{};
     }
     SymMatrix out(3, 1);
     out.at(0, 0) =
-        c.simplify(simplifyRationalExpr(c, c.add({dF2y, c.neg(dF1z)})));
+        c.simplify(simplify_rational_expr(c, c.add({dF2y, c.neg(dF1z)})));
     out.at(1, 0) =
-        c.simplify(simplifyRationalExpr(c, c.add({dF0z, c.neg(dF2x)})));
+        c.simplify(simplify_rational_expr(c, c.add({dF0z, c.neg(dF2x)})));
     out.at(2, 0) =
-        c.simplify(simplifyRationalExpr(c, c.add({dF1x, c.neg(dF0y)})));
+        c.simplify(simplify_rational_expr(c, c.add({dF1x, c.neg(dF0y)})));
     return out;
 }
 
 Expr laplacian(Ctx &c, Expr f, keel::ArrayRef<Expr> vars)
 {
-    if (f.isNull() || vars.empty())
+    if (f.is_null() || vars.empty())
         return Expr{};
     keel::Array<Expr> terms;
     terms.reserve(vars.size());
     for (const Expr &v : vars) {
-        if (v.isNull() || c.kind(v) != NodeKind::Symbol)
+        if (v.is_null() || c.kind(v) != NodeKind::Symbol)
             return Expr{};
         const Expr d1 = c.diff(f, v);
-        if (d1.isNull())
+        if (d1.is_null())
             return Expr{};
         const Expr d2 = c.diff(d1, v);
-        if (d2.isNull())
+        if (d2.is_null())
             return Expr{};
         terms.push_back(d2);
     }
-    return c.simplify(simplifyRationalExpr(c, c.add(terms)));
+    return c.simplify(simplify_rational_expr(c, c.add(terms)));
 }
 
-SymMatrix wronskianMatrix(Ctx &c, keel::ArrayRef<Expr> funcs, Expr var)
+SymMatrix wronskian_matrix(Ctx &c, keel::ArrayRef<Expr> funcs, Expr var)
 {
-    if (funcs.empty() || var.isNull() || c.kind(var) != NodeKind::Symbol)
+    if (funcs.empty() || var.is_null() || c.kind(var) != NodeKind::Symbol)
         return SymMatrix{};
     const keel::usize n = funcs.size();
     SymMatrix W(n, n);
     for (keel::usize j = 0; j < n; ++j) {
-        if (funcs[j].isNull())
+        if (funcs[j].is_null())
             return SymMatrix{};
         Expr cur = funcs[j];
         W.at(0, j) = cur;
         for (keel::usize i = 1; i < n; ++i) {
             cur = c.diff(cur, var);
-            if (cur.isNull())
+            if (cur.is_null())
                 return SymMatrix{};
             W.at(i, j) = c.simplify(cur);
         }
@@ -855,11 +857,11 @@ SymMatrix wronskianMatrix(Ctx &c, keel::ArrayRef<Expr> funcs, Expr var)
 Expr wronskian(Ctx &c, keel::ArrayRef<Expr> funcs, Expr var,
                Budget *budget)
 {
-    const SymMatrix W = wronskianMatrix(c, funcs, var);
+    const SymMatrix W = wronskian_matrix(c, funcs, var);
     if (W.empty())
         return Expr{};
-    const Expr d = det(c, W, budget);
-    if (d.isNull())
+    const Expr d = detail::expr_or_null(det(c, W, budget));
+    if (d.is_null())
         return Expr{};
     return simplify(c, d, budget);
 }
@@ -868,11 +870,11 @@ namespace {
 
 bool mentionsVarLinalg(const Ctx &c, Expr e, Expr var)
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
     if (e == var)
         return true;
-    for (keel::usize i = 0; i < c.childCount(e); ++i) {
+    for (keel::usize i = 0; i < c.child_count(e); ++i) {
         if (mentionsVarLinalg(c, c.child(e, i), var))
             return true;
     }
@@ -881,23 +883,23 @@ bool mentionsVarLinalg(const Ctx &c, Expr e, Expr var)
 
 bool isZeroLinalg(Ctx &c, Expr e)
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
-    if (c.isZero(e))
+    if (c.is_zero(e))
         return true;
-    const Expr r = simplifyRationalExpr(c, e);
-    if (!r.isNull() && c.isZero(r))
+    const Expr r = simplify_rational_expr(c, e);
+    if (!r.is_null() && c.is_zero(r))
         return true;
     const Expr s = c.simplify(e);
-    if (c.isZero(s))
+    if (c.is_zero(s))
         return true;
-    const Expr sr = simplifyRationalExpr(c, s);
-    return !sr.isNull() && c.isZero(sr);
+    const Expr sr = simplify_rational_expr(c, s);
+    return !sr.is_null() && c.is_zero(sr);
 }
 
 } // namespace
 
-PotentialResult scalarPotential(Ctx &c, keel::ArrayRef<Expr> F,
+PotentialResult scalar_potential(Ctx &c, keel::ArrayRef<Expr> F,
                                 keel::ArrayRef<Expr> vars,
                                 Budget *budget)
 {
@@ -908,7 +910,7 @@ PotentialResult scalarPotential(Ctx &c, keel::ArrayRef<Expr> F,
     }
     const keel::usize n = F.size();
     for (keel::usize i = 0; i < n; ++i) {
-        if (F[i].isNull() || vars[i].isNull() ||
+        if (F[i].is_null() || vars[i].is_null() ||
             c.kind(vars[i]) != NodeKind::Symbol) {
             out.reason.assign("invalid component or variable symbol");
             return out;
@@ -925,7 +927,7 @@ PotentialResult scalarPotential(Ctx &c, keel::ArrayRef<Expr> F,
         for (keel::usize j = i + 1; j < n; ++j) {
             const Expr dFi = c.diff(F[i], vars[j]);
             const Expr dFj = c.diff(F[j], vars[i]);
-            if (dFi.isNull() || dFj.isNull() ||
+            if (dFi.is_null() || dFj.is_null() ||
                 !isZeroLinalg(c, c.add({dFi, c.neg(dFj)}))) {
                 out.reason.assign("vector field is not conservative (dF_i/dx_j != dF_j/dx_i)");
                 return out;
@@ -941,15 +943,15 @@ PotentialResult scalarPotential(Ctx &c, keel::ArrayRef<Expr> F,
             return out;
         }
         const Expr dPhi = c.diff(phi, vars[i]);
-        if (dPhi.isNull()) {
+        if (dPhi.is_null()) {
             out.reason.assign("differentiation failed during potential reconstruction");
             return out;
         }
         Expr rem = simplify(c, c.add({F[i], c.neg(dPhi)}), budget);
         for (keel::usize k = 0; k < i; ++k) {
             if (mentionsVarLinalg(c, rem, vars[k])) {
-                const Expr ratRem = simplifyRationalExpr(c, rem);
-                if (!ratRem.isNull())
+                const Expr ratRem = simplify_rational_expr(c, rem);
+                if (!ratRem.is_null())
                     rem = ratRem;
             }
             if (mentionsVarLinalg(c, rem, vars[k])) {
@@ -957,20 +959,20 @@ PotentialResult scalarPotential(Ctx &c, keel::ArrayRef<Expr> F,
                 return out;
             }
         }
-        if (c.isZero(rem))
+        if (c.is_zero(rem))
             continue;
         const RationalIntegral intRem = integrate(c, rem, vars[i], budget);
-        if (!intRem.proved()) {
+        if (!intRem.is_proved()) {
             out.reason = keel::format("unable to integrate component: {}", intRem.reason);
             return out;
         }
-        phi = simplify(c, c.add({phi, intRem.F}), budget);
+        phi = simplify(c, c.add({phi, intRem.antideriv}), budget);
     }
 
     // 3. Proof-carrying certificate: verify gradient(phi) == F componentwise.
     for (keel::usize i = 0; i < n; ++i) {
         const Expr dPhi = c.diff(phi, vars[i]);
-        if (dPhi.isNull() || !isZeroLinalg(c, c.add({dPhi, c.neg(F[i])}))) {
+        if (dPhi.is_null() || !isZeroLinalg(c, c.add({dPhi, c.neg(F[i])}))) {
             out.reason.assign("scalar potential failed gradient certificate");
             return out;
         }
@@ -988,13 +990,13 @@ PotentialResult scalarPotential(Ctx &c, keel::ArrayRef<Expr> F,
 namespace {
 
 // Faddeev-LeVerrier recurrence for an n x n matrix A:
-//   p(lambda) = det(lambda * I - A) = sum_{j=0}^n coeffs[j] * lambda^j,
-//   where coeffs[n] = 1, coeffs[0] = (-1)^n * det(A),
-//   and adj(A) = (-1)^(n-1) * B_n satisfies A * adj(A) = det(A) * I.
+//   p(lambda) = detail::expr_or_null(det(lambda * I - A)) = sum_{j=0}^n coeffs[j] * lambda^j,
+//   where coeffs[n] = 1, coeffs[0] = (-1)^n * detail::expr_or_null(det(A)),
+//   and adj(A) = (-1)^(n-1) * B_n satisfies A * adj(A) = detail::expr_or_null(det(A)) * I.
 bool faddeevLeVerrier(Ctx &c, const SymMatrix &A, Budget *budget,
                       keel::Array<Expr> &coeffs, SymMatrix &adjOut)
 {
-    if (!A.isSquare())
+    if (!A.is_square())
         return false;
     const keel::usize n = A.rows();
     coeffs.assign(n + 1, c.zero());
@@ -1016,12 +1018,12 @@ bool faddeevLeVerrier(Ctx &c, const SymMatrix &A, Budget *budget,
             B = AB.add(c, I.scale(c, coeffs[n - k + 1]));
         }
         const SymMatrix AB = A.mul(c, B);
-        const Expr tr = AB.trace(c);
-        if (tr.isNull())
+        const Expr tr = detail::expr_or_null(AB.trace(c));
+        if (tr.is_null())
             return false;
-        const Expr ck = simplifyRationalExpr(
+        const Expr ck = simplify_rational_expr(
             c, c.mul({c.number(Rational(keel::i64{-1}, BigInt(k))), tr}));
-        if (ck.isNull())
+        if (ck.is_null())
             return false;
         coeffs[n - k] = ck;
         if (k == n) {
@@ -1033,18 +1035,18 @@ bool faddeevLeVerrier(Ctx &c, const SymMatrix &A, Budget *budget,
 
 } // namespace
 
-Expr charpoly(Ctx &c, const SymMatrix &A, Expr lambda, Budget *budget)
+Result<Expr> charpoly(Ctx &c, const SymMatrix &A, Expr lambda, Budget *budget)
 {
-    if (!A.isSquare() || lambda.isNull())
-        return Expr();
+    if (!A.is_square() || lambda.is_null())
+        return Error{ErrorCode::InvalidArgument};
     keel::Array<Expr> coeffs;
     SymMatrix adj;
     if (!faddeevLeVerrier(c, A, budget, coeffs, adj))
-        return Expr();
+        return (budget && !budget->is_ok()) ? budget->to_error() : Error{ErrorCode::InvalidArgument};
 
     keel::Array<Expr> terms;
     for (keel::usize j = 0; j < coeffs.size(); ++j) {
-        if (c.isZero(coeffs[j]))
+        if (c.is_zero(coeffs[j]))
             continue;
         if (j == 0) {
             terms.push_back(coeffs[j]);
@@ -1055,68 +1057,70 @@ Expr charpoly(Ctx &c, const SymMatrix &A, Expr lambda, Budget *budget)
                 {coeffs[j], c.pow(lambda, c.number(keel::as<keel::i64>(j)))}));
         }
     }
-    return terms.empty() ? c.zero() : simplifyRationalExpr(c, c.add(terms));
+    return terms.empty() ? c.zero() : simplify_rational_expr(c, c.add(terms));
 }
 
-SymMatrix adjugate(Ctx &c, const SymMatrix &A, Budget *budget)
+Result<SymMatrix> adjugate(Ctx &c, const SymMatrix &A, Budget *budget)
 {
+    if (!A.is_square()) return Error{ErrorCode::InvalidArgument};
     keel::Array<Expr> coeffs;
     SymMatrix adj;
     if (!faddeevLeVerrier(c, A, budget, coeffs, adj))
-        return SymMatrix();
+        return (budget && !budget->is_ok()) ? budget->to_error() : Error{ErrorCode::InvalidArgument};
     return adj;
 }
 
-Expr det(Ctx &c, const SymMatrix &A, Budget *budget)
+Result<Expr> det(Ctx &c, const SymMatrix &A, Budget *budget)
 {
-    if (!A.isSquare())
-        return Expr();
+    if (!A.is_square())
+        return Error{ErrorCode::InvalidArgument};
     const keel::usize n = A.rows();
     if (n == 0)
         return c.one();
     if (n == 1)
-        return simplifyRationalExpr(c, A.at(0, 0));
+        return simplify_rational_expr(c, A.at(0, 0));
     if (n == 2) {
-        return simplifyRationalExpr(
+        return simplify_rational_expr(
             c, c.add({c.mul({A.at(0, 0), A.at(1, 1)}),
                       c.neg(c.mul({A.at(0, 1), A.at(1, 0)}))}));
     }
     keel::Array<Expr> coeffs;
     SymMatrix adj;
     if (!faddeevLeVerrier(c, A, budget, coeffs, adj))
-        return Expr();
-    // coeffs[0] = (-1)^n * det(A)
+        return (budget && !budget->is_ok()) ? budget->to_error() : Error{ErrorCode::Cancelled};
+    // coeffs[0] = (-1)^n * detail::expr_or_null(det(A))
     return (n % 2 == 0)
                ? coeffs[0]
-               : simplifyRationalExpr(c, c.neg(coeffs[0]));
+               : simplify_rational_expr(c, c.neg(coeffs[0]));
 }
 
-SymMatrix inv(Ctx &c, const SymMatrix &A, Budget *budget)
+Result<SymMatrix> inv(Ctx &c, const SymMatrix &A, Budget *budget)
 {
-    if (!A.isSquare() || A.empty())
-        return SymMatrix();
+    if (!A.is_square() || A.empty())
+        return Error{ErrorCode::InvalidArgument};
     const keel::usize n = A.rows();
     keel::Array<Expr> coeffs;
     SymMatrix adj;
     if (!faddeevLeVerrier(c, A, budget, coeffs, adj))
-        return SymMatrix();
+        return (budget && !budget->is_ok()) ? budget->to_error() : Error{ErrorCode::Cancelled};
 
     const Expr detA =
-        (n % 2 == 0) ? coeffs[0] : simplifyRationalExpr(c, c.neg(coeffs[0]));
-    if (detA.isNull() || isZeroSymbolic(c, detA))
-        return SymMatrix(); // singular matrix
+        (n % 2 == 0) ? coeffs[0] : simplify_rational_expr(c, c.neg(coeffs[0]));
+    if (detA.is_null() || isZeroSymbolic(c, detA))
+        return Error{ErrorCode::Singular};
 
     const Expr invDet = c.pow(detA, c.number(keel::i64{-1}));
     return adj.scale(c, invDet);
 }
 
 // ============================================================================
-// Exact Symbolic Linear System Solver: linsolve(A, B)
+// Exact Symbolic Linear System Solver: detail::mat_or_empty(linsolve(A, B))
 // ============================================================================
 
-SymMatrix linsolve(Ctx &c, const SymMatrix &A, const SymMatrix &B,
+Result<SymMatrix> linsolve(Ctx &c, const SymMatrix &A, const SymMatrix &B,
                    Budget *budget)
 {
+    SymMatrix res_mat = [&]() -> SymMatrix {
     if (A.empty() || B.empty() || A.rows() != B.rows())
         return SymMatrix();
     const keel::usize m = A.rows();
@@ -1126,22 +1130,22 @@ SymMatrix linsolve(Ctx &c, const SymMatrix &A, const SymMatrix &B,
         return SymMatrix(); // underdetermined
 
     // Fast division-free path for square systems (m == n):
-    // Compute adj(A) and det(A) via Faddeev-LeVerrier, multiply Y = adj(A) * B
-    // in the polynomial ring first, and divide by det(A) once at the end.
+    // Compute adj(A) and detail::expr_or_null(det(A)) via Faddeev-LeVerrier, multiply Y = adj(A) * B
+    // in the polynomial ring first, and divide by detail::expr_or_null(det(A)) once at the end.
     if (m == n) {
         keel::Array<Expr> coeffs;
         SymMatrix adj;
         if (faddeevLeVerrier(c, A, budget, coeffs, adj)) {
             const Expr detA =
                 (n % 2 == 0) ? coeffs[0]
-                             : simplifyRationalExpr(c, c.neg(coeffs[0]));
-            if (detA.isNull() || isZeroSymbolic(c, detA))
+                             : simplify_rational_expr(c, c.neg(coeffs[0]));
+            if (detA.is_null() || isZeroSymbolic(c, detA))
                 return SymMatrix(); // singular matrix
             const SymMatrix Y = adj.mul(c, B);
             const Expr invDet = c.pow(detA, c.number(keel::i64{-1}));
             return Y.scale(c, invDet);
         }
-        if (budget && !budget->ok())
+        if (budget && !budget->is_ok())
             return SymMatrix();
     }
 
@@ -1160,7 +1164,7 @@ SymMatrix linsolve(Ctx &c, const SymMatrix &A, const SymMatrix &B,
         for (keel::usize r = col; r < m; ++r) {
             const Expr cand = M.at(r, col);
             if (!isZeroSymbolic(c, cand)) {
-                const keel::usize cost = c.exprCost(cand);
+                const keel::usize cost = c.expr_cost(cand);
                 if (cost < bestCost) {
                     bestCost = cost;
                     pivotRow = r;
@@ -1189,14 +1193,14 @@ SymMatrix linsolve(Ctx &c, const SymMatrix &A, const SymMatrix &B,
                 continue;
             }
             const Expr factor =
-                simplifyRationalExpr(c, c.mul({entry, invPivot}));
+                simplify_rational_expr(c, c.mul({entry, invPivot}));
             M.at(r, col) = c.zero();
             for (keel::usize j = col + 1; j < n; ++j) {
-                M.at(r, j) = simplifyRationalExpr(
+                M.at(r, j) = simplify_rational_expr(
                     c, c.add({M.at(r, j), c.neg(c.mul({factor, M.at(col, j)}))}));
             }
             for (keel::usize j = 0; j < rhsCols; ++j) {
-                R.at(r, j) = simplifyRationalExpr(
+                R.at(r, j) = simplify_rational_expr(
                     c, c.add({R.at(r, j), c.neg(c.mul({factor, R.at(col, j)}))}));
             }
         }
@@ -1221,59 +1225,66 @@ SymMatrix linsolve(Ctx &c, const SymMatrix &A, const SymMatrix &B,
             keel::Array<Expr> sumTerms;
             sumTerms.push_back(R.at(i, j));
             for (keel::usize k = i + 1; k < n; ++k) {
-                if (!c.isZero(M.at(i, k)) && !c.isZero(X.at(k, j))) {
+                if (!c.is_zero(M.at(i, k)) && !c.is_zero(X.at(k, j))) {
                     sumTerms.push_back(c.neg(c.mul({M.at(i, k), X.at(k, j)})));
                 }
             }
-            const Expr rhsVal = simplifyRationalExpr(c, c.add(sumTerms));
-            X.at(i, j) = simplifyRationalExpr(c, c.mul({rhsVal, invDiag}));
+            const Expr rhsVal = simplify_rational_expr(c, c.add(sumTerms));
+            X.at(i, j) = simplify_rational_expr(c, c.mul({rhsVal, invDiag}));
         }
     }
 
     return X;
+    }();
+    if (res_mat.empty()) {
+        if (budget && !budget->is_ok()) return budget->to_error();
+        if (A.empty() || B.empty() || A.rows() != B.rows()) return Error{ErrorCode::InvalidArgument};
+        return Error{ErrorCode::Singular};
+    }
+    return res_mat;
 }
 
 namespace {
 
 bool isZeroLinalg(Ctx &c, Expr e, Budget *budget)
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
-    if (c.isZero(e))
+    if (c.is_zero(e))
         return true;
     const Expr expd = c.expand(e);
-    if (!expd.isNull() && c.isZero(expd))
+    if (!expd.is_null() && c.is_zero(expd))
         return true;
-    const Expr r = simplifyRationalExpr(c, expd.isNull() ? e : expd);
-    if (!r.isNull() && c.isZero(r))
+    const Expr r = simplify_rational_expr(c, expd.is_null() ? e : expd);
+    if (!r.is_null() && c.is_zero(r))
         return true;
-    const Expr s = simplify(c, r.isNull() ? e : r, budget);
-    if (!s.isNull() && c.isZero(s))
+    const Expr s = simplify(c, r.is_null() ? e : r, budget);
+    if (!s.is_null() && c.is_zero(s))
         return true;
-    const Expr sr = simplifyRationalExpr(c, s);
-    return !sr.isNull() && c.isZero(sr);
+    const Expr sr = simplify_rational_expr(c, s);
+    return !sr.is_null() && c.is_zero(sr);
 }
 
 Expr normLinalg(Ctx &c, Expr e, Budget *budget)
 {
-    if (e.isNull())
+    if (e.is_null())
         return c.zero();
-    if (c.isZero(e) || c.kind(e) == NodeKind::Number)
+    if (c.is_zero(e) || c.kind(e) == NodeKind::Number)
         return e;
     const Expr expd = c.expand(e);
-    if (!expd.isNull() && c.isZero(expd))
+    if (!expd.is_null() && c.is_zero(expd))
         return c.zero();
-    Expr r = simplifyRationalExpr(c, expd.isNull() ? e : expd);
-    if (r.isNull())
-        r = expd.isNull() ? e : expd;
-    if (c.isZero(r) || c.kind(r) == NodeKind::Number)
+    Expr r = simplify_rational_expr(c, expd.is_null() ? e : expd);
+    if (r.is_null())
+        r = expd.is_null() ? e : expd;
+    if (c.is_zero(r) || c.kind(r) == NodeKind::Number)
         return r;
     const Expr s = simplify(c, r, budget);
-    if (!s.isNull()) {
-        if (c.isZero(s))
+    if (!s.is_null()) {
+        if (c.is_zero(s))
             return c.zero();
-        const Expr sr = simplifyRationalExpr(c, s);
-        if (!sr.isNull() && c.isZero(sr))
+        const Expr sr = simplify_rational_expr(c, s);
+        if (!sr.is_null() && c.is_zero(sr))
             return c.zero();
         return s;
     }
@@ -1304,7 +1315,7 @@ bool computeRREF(Ctx &c, SymMatrix &M, keel::usize pivotColLimit,
         for (keel::usize r = curRow; r < m; ++r) {
             const Expr cand = M.at(r, col);
             if (!isZeroLinalg(c, cand, budget)) {
-                const keel::usize cost = c.exprCost(cand);
+                const keel::usize cost = c.expr_cost(cand);
                 if (cost < bestCost) {
                     bestCost = cost;
                     pivotRow = r;
@@ -1354,7 +1365,7 @@ bool computeRREF(Ctx &c, SymMatrix &M, keel::usize pivotColLimit,
         // Normalize the pivot row so M(curRow, col) == 1.
         M.at(curRow, col) = c.one();
         for (keel::usize j = col + 1; j < cols; ++j) {
-            if (!c.isZero(M.at(curRow, j))) {
+            if (!c.is_zero(M.at(curRow, j))) {
                 M.at(curRow, j) =
                     normLinalg(c, c.mul({M.at(curRow, j), invPivot}), budget);
             }
@@ -1466,7 +1477,7 @@ keel::Array<SymMatrix> nullspace(Ctx &c, const SymMatrix &A, Budget *budget)
         v.at(freeCol, 0) = c.one();
         for (keel::usize k = 0; k < pivotCols.size(); ++k) {
             const Expr coef = M.at(k, freeCol);
-            if (!c.isZero(coef))
+            if (!c.is_zero(coef))
                 v.at(pivotCols[k], 0) = normLinalg(c, c.neg(coef), budget);
         }
         basis.push_back(keel::move(v));
@@ -1476,7 +1487,7 @@ keel::Array<SymMatrix> nullspace(Ctx &c, const SymMatrix &A, Budget *budget)
 
 keel::Array<EigenPair> eigenvectors(Ctx &c, const SymMatrix &A, Budget *budget)
 {
-    if (!A.isSquare() || A.empty())
+    if (!A.is_square() || A.empty())
         return {};
     const keel::usize n = A.rows();
     if (!checkLinalgBudget(c, budget))
@@ -1501,19 +1512,19 @@ keel::Array<EigenPair> eigenvectors(Ctx &c, const SymMatrix &A, Budget *budget)
             addEigenvalue(A.at(i, i), 1);
     } else {
         const Expr lamSym = c.symbol("_numkit_eigen_lambda");
-        const Expr cp = charpoly(c, A, lamSym, budget);
-        if (cp.isNull())
+        const Expr cp = detail::expr_or_null(charpoly(c, A, lamSym, budget));
+        if (cp.is_null())
             return {};
 
         UPoly up, upDen;
-        if (toRational(c, cp, lamSym, up, upDen) && !up.isZero() &&
-            upDen.isConst()) {
-            const keel::Array<UPoly> factors = factorOverQ(up, budget);
-            if (budget && !budget->ok())
+        if (detail::to_rational_into(c, cp, lamSym, up, upDen) && !up.is_zero() &&
+            upDen.is_const()) {
+            const keel::Array<UPoly> factors = factor_over_q(up, budget);
+            if (budget && !budget->is_ok())
                 return {};
             keel::Array<keel::Pair<UPoly, keel::usize>> grouped;
             for (UPoly f : factors) {
-                f.makeMonic();
+                f.make_monic();
                 bool found = false;
                 for (auto &kv : grouped) {
                     if (kv.first == f) {
@@ -1548,14 +1559,14 @@ keel::Array<EigenPair> eigenvectors(Ctx &c, const SymMatrix &A, Budget *budget)
                 } else if (P.deg() >= 3) {
                     const Expr fExpr = upolyToExpr(c, P, lamSym);
                     const keel::Array<Expr> roots =
-                        solveSymbolic(c, fExpr, lamSym, budget);
+                        solve_symbolic(c, fExpr, lamSym, budget);
                     for (const Expr &r : roots)
                         addEigenvalue(r, mult);
                 }
             }
         } else {
             const keel::Array<Expr> roots =
-                solveSymbolic(c, cp, lamSym, budget);
+                solve_symbolic(c, cp, lamSym, budget);
             for (const Expr &r : roots) {
                 // Determine algebraic multiplicity by derivative vanishing order
                 keel::usize mult = 0;
@@ -1579,11 +1590,11 @@ keel::Array<EigenPair> eigenvectors(Ctx &c, const SymMatrix &A, Budget *budget)
               [&](const keel::Pair<Expr, keel::usize> &a,
                   const keel::Pair<Expr, keel::usize> &b) {
                   keel::f64 va = 0.0, vb = 0.0;
-                  const bool okA = c.evalDouble(a.first, {}, va);
-                  const bool okB = c.evalDouble(b.first, {}, vb);
+                  const bool okA = detail::eval_f64_into(c, a.first, {}, va);
+                  const bool okB = detail::eval_f64_into(c, b.first, {}, vb);
                   if (okA && okB && va != vb)
                       return va < vb;
-                  return c.toString(a.first) < c.toString(b.first);
+                  return c.to_string(a.first) < c.to_string(b.first);
               });
 
     const SymMatrix I = SymMatrix::eye(c, n);
@@ -1613,9 +1624,10 @@ keel::Array<Expr> eigenvalues(Ctx &c, const SymMatrix &A, Budget *budget)
     return out;
 }
 
-SymMatrix matrixExp(Ctx &c, const SymMatrix &A, Expr t, Budget *budget)
+Result<SymMatrix> matrix_exp(Ctx &c, const SymMatrix &A, Expr t, Budget *budget)
 {
-    if (!A.isSquare() || A.empty() || t.isNull() ||
+    SymMatrix res_mat = [&]() -> SymMatrix {
+    if (!A.is_square() || A.empty() || t.is_null() ||
         c.kind(t) != NodeKind::Symbol) {
         return SymMatrix();
     }
@@ -1638,7 +1650,7 @@ SymMatrix matrixExp(Ctx &c, const SymMatrix &A, Expr t, Budget *budget)
     {
         const Expr s = c.symbol("_numkit_mat_exp_s");
         const SymMatrix sI = SymMatrix::eye(c, n).scale(c, s);
-        const SymMatrix resolvent = inv(c, sI.sub(c, A), budget);
+        const SymMatrix resolvent = detail::mat_or_empty(inv(c, sI.sub(c, A), budget));
         if (!resolvent.empty()) {
             SymMatrix Phi(n, n, c.zero());
             bool allOk = true;
@@ -1646,11 +1658,11 @@ SymMatrix matrixExp(Ctx &c, const SymMatrix &A, Expr t, Budget *budget)
                 for (keel::usize col = 0; col < n && allOk; ++col) {
                     const LaplaceResult lr =
                         ilaplace(c, resolvent.at(r, col), s, t, budget);
-                    if (!lr.proved()) {
+                    if (!lr.is_proved()) {
                         allOk = false;
                         break;
                     }
-                    Phi.at(r, col) = lr.F;
+                    Phi.at(r, col) = lr.expr;
                 }
             }
             if (allOk && verifyMatrixExp(c, A, Phi, t, budget))
@@ -1663,8 +1675,8 @@ SymMatrix matrixExp(Ctx &c, const SymMatrix &A, Expr t, Budget *budget)
         const SymMatrix I = SymMatrix::eye(c, 2);
         const Expr half = c.number(Rational(keel::i64{1}, BigInt(2)));
         const Expr alpha =
-            normLinalg(c, c.mul({half, A.trace(c)}), budget);
-        const Expr detA = det(c, A, budget);
+            normLinalg(c, c.mul({half, detail::expr_or_null(A.trace(c))}), budget);
+        const Expr detA = detail::expr_or_null(det(c, A, budget));
         const Expr delta = normLinalg(
             c, c.add({c.pow(alpha, c.number(keel::i64{2})), c.neg(detA)}),
             budget);
@@ -1680,7 +1692,7 @@ SymMatrix matrixExp(Ctx &c, const SymMatrix &A, Expr t, Budget *budget)
                     simplify(c, Phi.at(i / 2, i % 2), budget);
             if (verifyMatrixExp(c, A, Phi, t, budget))
                 return Phi;
-        } else if (c.isAssumedNegative(delta)) {
+        } else if (c.is_assumed_negative(delta)) {
             const Expr w =
                 simplify(c, c.pow(c.neg(delta), half), budget);
             const Expr wt = c.mul({w, t});
@@ -1764,7 +1776,7 @@ SymMatrix matrixExp(Ctx &c, const SymMatrix &A, Expr t, Budget *budget)
                 for (keel::usize col = 0; col < n; ++col)
                     Y.at(r, col) = cols[col].at(r, 0);
             const SymMatrix Y0 = Y.subs(c, t, c.zero());
-            const SymMatrix Y0Inv = inv(c, Y0, budget);
+            const SymMatrix Y0Inv = detail::mat_or_empty(inv(c, Y0, budget));
             if (!Y0Inv.empty()) {
                 SymMatrix Phi = Y.mul(c, Y0Inv);
                 for (keel::usize r = 0; r < n; ++r)
@@ -1777,23 +1789,25 @@ SymMatrix matrixExp(Ctx &c, const SymMatrix &A, Expr t, Budget *budget)
     }
 
     return SymMatrix();
+    }();
+    if (res_mat.empty()) {
+        if (budget && !budget->is_ok()) return budget->to_error();
+        return Error{ErrorCode::InvalidArgument};
+    }
+    return res_mat;
 }
 
-SymMatrix rref(Ctx &c, const SymMatrix &A,
-               keel::Array<keel::usize> *pivotColsOut, Budget *budget)
+Result<RrefResult> rref(Ctx &c, const SymMatrix &A, Budget *budget)
 {
     if (A.empty()) {
-        if (pivotColsOut)
-            pivotColsOut->clear();
-        return SymMatrix();
+        return Error{ErrorCode::InvalidArgument};
     }
-    SymMatrix M = A;
-    keel::Array<keel::usize> pivotCols;
-    if (!computeRREF(c, M, A.cols(), pivotCols, budget))
-        return SymMatrix();
-    if (pivotColsOut)
-        *pivotColsOut = keel::move(pivotCols);
-    return M;
+    RrefResult out{};
+    out.matrix = A;
+    if (!computeRREF(c, out.matrix, A.cols(), out.pivot_cols, budget)) {
+        return (budget && !budget->is_ok()) ? budget->to_error() : Error{ErrorCode::Cancelled};
+    }
+    return out;
 }
 
 keel::usize rank(Ctx &c, const SymMatrix &A, Budget *budget)
@@ -1807,9 +1821,9 @@ keel::usize rank(Ctx &c, const SymMatrix &A, Budget *budget)
     return pivotCols.size();
 }
 
-LUDecomposition lu(Ctx &c, const SymMatrix &A, Budget *budget)
+LuDecomposition lu(Ctx &c, const SymMatrix &A, Budget *budget)
 {
-    LUDecomposition out;
+    LuDecomposition out;
     if (A.empty()) {
         out.reason.assign("empty matrix in lu");
         return out;
@@ -1843,7 +1857,7 @@ LUDecomposition lu(Ctx &c, const SymMatrix &A, Budget *budget)
         for (keel::usize r = k; r < m; ++r) {
             const Expr cand = U.at(r, k);
             if (!isZeroLinalg(c, cand, budget)) {
-                const keel::usize cost = c.exprCost(cand);
+                const keel::usize cost = c.expr_cost(cand);
                 if (cost < bestCost) {
                     bestCost = cost;
                     pivotRow = r;
@@ -1933,12 +1947,12 @@ LUDecomposition lu(Ctx &c, const SymMatrix &A, Budget *budget)
         }
     }
 
-    out.L = keel::move(L);
-    out.U = keel::move(U);
-    out.P = keel::move(P);
+    out.l = keel::move(L);
+    out.u = keel::move(U);
+    out.p = keel::move(P);
     out.perm = keel::move(perm);
     out.sign = sign;
-    out.status = LUDecomposition::Status::ProvedSymbolic;
+    out.status = LuDecomposition::Status::ProvedSymbolic;
     return out;
 }
 
@@ -1955,7 +1969,7 @@ Expr dotCols(Ctx &c, const SymMatrix &u, const SymMatrix &v, Budget *budget)
 
 } // namespace
 
-keel::Array<SymMatrix> gramSchmidt(Ctx &c, keel::ArrayRef<SymMatrix> cols,
+keel::Array<SymMatrix> gram_schmidt(Ctx &c, keel::ArrayRef<SymMatrix> cols,
                                    bool normalize, Budget *budget)
 {
     if (cols.empty())
@@ -1998,7 +2012,7 @@ keel::Array<SymMatrix> gramSchmidt(Ctx &c, keel::ArrayRef<SymMatrix> cols,
     keel::Array<SymMatrix> out;
     out.reserve(orthoCols.size());
     for (keel::usize i = 0; i < orthoCols.size(); ++i) {
-        if (c.isAssumedNegative(normSq[i]))
+        if (c.is_assumed_negative(normSq[i]))
             return {};
         const Expr invNorm =
             simplify(c, c.pow(normSq[i], negHalf), budget);
@@ -2010,9 +2024,9 @@ keel::Array<SymMatrix> gramSchmidt(Ctx &c, keel::ArrayRef<SymMatrix> cols,
     return out;
 }
 
-QRDecomposition qr(Ctx &c, const SymMatrix &A, Budget *budget)
+QrDecomposition qr(Ctx &c, const SymMatrix &A, Budget *budget)
 {
-    QRDecomposition out;
+    QrDecomposition out;
     if (A.empty() || A.rows() < A.cols()) {
         out.reason.assign("qr requires non-empty matrix with rows >= cols");
         return out;
@@ -2047,7 +2061,7 @@ QRDecomposition qr(Ctx &c, const SymMatrix &A, Budget *budget)
         for (keel::usize r = 0; r < m; ++r)
             u.at(r, 0) = normLinalg(c, u.at(r, 0), budget);
         const Expr d = dotCols(c, u, u, budget);
-        if (isZeroLinalg(c, d, budget) || c.isAssumedNegative(d)) {
+        if (isZeroLinalg(c, d, budget) || c.is_assumed_negative(d)) {
             out.reason.assign("columns of A are linearly dependent or have non-positive norm");
             return out;
         }
@@ -2067,7 +2081,7 @@ QRDecomposition qr(Ctx &c, const SymMatrix &A, Budget *budget)
         for (keel::usize r = 0; r < m; ++r)
             Q.at(r, i) = simplify(c, c.mul({uCols[i].at(r, 0), invSqrtDi}), budget);
         for (keel::usize j = i + 1; j < n; ++j) {
-            if (!c.isZero(projMat.at(i, j))) {
+            if (!c.is_zero(projMat.at(i, j))) {
                 R.at(i, j) =
                     simplify(c, c.mul({projMat.at(i, j), invSqrtDi}), budget);
             }
@@ -2100,9 +2114,9 @@ QRDecomposition qr(Ctx &c, const SymMatrix &A, Budget *budget)
         }
     }
 
-    out.Q = keel::move(Q);
-    out.R = keel::move(R);
-    out.status = QRDecomposition::Status::ProvedSymbolic;
+    out.q = keel::move(Q);
+    out.r = keel::move(R);
+    out.status = QrDecomposition::Status::ProvedSymbolic;
     return out;
 }
 
@@ -2140,10 +2154,10 @@ bool isColIndependentOf(Ctx &c, keel::ArrayRef<SymMatrix> existingCols,
 
 } // namespace
 
-JordanDecomposition jordanForm(Ctx &c, const SymMatrix &A, Budget *budget)
+JordanDecomposition jordan_form(Ctx &c, const SymMatrix &A, Budget *budget)
 {
     JordanDecomposition out;
-    if (A.empty() || !A.isSquare()) {
+    if (A.empty() || !A.is_square()) {
         out.reason.assign("jordanForm requires a non-empty square matrix");
         return out;
     }
@@ -2260,8 +2274,8 @@ JordanDecomposition jordanForm(Ctx &c, const SymMatrix &A, Budget *budget)
         for (keel::usize r = 0; r < n; ++r)
             P.at(r, j) = pCols[j].at(r, 0);
 
-    SymMatrix PInv = inv(c, P, budget);
-    if (PInv.empty()) {
+    SymMatrix p_inv = detail::mat_or_empty(inv(c, P, budget));
+    if (p_inv.empty()) {
         out.reason.assign("Jordan basis matrix P is singular");
         return out;
     }
@@ -2269,7 +2283,7 @@ JordanDecomposition jordanForm(Ctx &c, const SymMatrix &A, Budget *budget)
     // Certificate: verify A * P == P * J and P * PInv == I_n.
     const SymMatrix AP = A.mul(c, P);
     const SymMatrix PJ = P.mul(c, J);
-    const SymMatrix PPInv = P.mul(c, PInv);
+    const SymMatrix PPInv = P.mul(c, p_inv);
     for (keel::usize r = 0; r < n; ++r) {
         for (keel::usize j = 0; j < n; ++j) {
             if (!checkLinalgBudget(c, budget)) {
@@ -2290,9 +2304,9 @@ JordanDecomposition jordanForm(Ctx &c, const SymMatrix &A, Budget *budget)
         }
     }
 
-    out.J = keel::move(J);
-    out.P = keel::move(P);
-    out.PInv = keel::move(PInv);
+    out.j = keel::move(J);
+    out.p = keel::move(P);
+    out.p_inv = keel::move(p_inv);
     out.status = JordanDecomposition::Status::ProvedSymbolic;
     return out;
 }
@@ -2301,21 +2315,21 @@ namespace {
 
 Expr extractRationalNumerator(Ctx &c, Expr e)
 {
-    const Expr norm = simplifyRationalExpr(c, e);
-    if (norm.isNull())
+    const Expr norm = simplify_rational_expr(c, e);
+    if (norm.is_null())
         return e;
     if (c.kind(norm) == NodeKind::Pow &&
         c.kind(c.child(norm, 1)) == NodeKind::Number &&
-        c.numberValue(c.child(norm, 1)).signum() < 0) {
+        c.number_value(c.child(norm, 1)).signum() < 0) {
         return c.one();
     }
     if (c.kind(norm) == NodeKind::Mul) {
         keel::Array<Expr> numFactors;
-        for (keel::usize i = 0; i < c.childCount(norm); ++i) {
+        for (keel::usize i = 0; i < c.child_count(norm); ++i) {
             const Expr ch = c.child(norm, i);
             if (c.kind(ch) == NodeKind::Pow &&
                 c.kind(c.child(ch, 1)) == NodeKind::Number &&
-                c.numberValue(c.child(ch, 1)).signum() < 0) {
+                c.number_value(c.child(ch, 1)).signum() < 0) {
                 continue;
             }
             numFactors.push_back(ch);
@@ -2328,7 +2342,7 @@ Expr extractRationalNumerator(Ctx &c, Expr e)
 Expr subsSimultaneousLinalg(Ctx &c, Expr e, keel::ArrayRef<Expr> vars,
                             keel::ArrayRef<Expr> vals)
 {
-    if (e.isNull())
+    if (e.is_null())
         return Expr();
     keel::Array<Expr> tmps;
     tmps.reserve(vars.size());
@@ -2345,16 +2359,16 @@ Expr subsSimultaneousLinalg(Ctx &c, Expr e, keel::ArrayRef<Expr> vars,
 
 bool evalExprSign(Ctx &c, Expr e, keel::i32 &signOut)
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
     const Expr s = c.simplify(e);
     Rational r;
-    if (c.evalExact(s, {}, r)) {
+    if (detail::eval_exact_into(c, s, {}, r)) {
         signOut = r.signum();
         return true;
     }
     keel::f64 d = 0.0;
-    if (c.evalDouble(s, {}, d)) {
+    if (detail::eval_f64_into(c, s, {}, d)) {
         if (d > 1e-10)
             signOut = +1;
         else if (d < -1e-10)
@@ -2373,7 +2387,7 @@ keel::i32 leadingMinorSign(Ctx &c, const SymMatrix &M, keel::usize k, Budget *bu
     for (keel::usize r = 0; r < k; ++r)
         for (keel::usize col = 0; col < k; ++col)
             subM.at(r, col) = M.at(r, col);
-    const Expr d = det(c, subM, budget);
+    const Expr d = detail::expr_or_null(det(c, subM, budget));
     keel::i32 s = 0;
     okOut = evalExprSign(c, d, s);
     return s;
@@ -2381,7 +2395,7 @@ keel::i32 leadingMinorSign(Ctx &c, const SymMatrix &M, keel::usize k, Budget *bu
 
 } // namespace
 
-LagrangeExtremaResult lagrangeExtrema(
+LagrangeExtremaResult lagrange_extrema(
     Ctx &c, Expr f, keel::ArrayRef<Expr> vars,
     keel::ArrayRef<Expr> constraints, Budget *budget)
 {
@@ -2390,7 +2404,7 @@ LagrangeExtremaResult lagrangeExtrema(
         out.reason.assign("budget exhausted");
         return out;
     }
-    if (f.isNull()) {
+    if (f.is_null()) {
         out.reason.assign("null objective function");
         return out;
     }
@@ -2401,7 +2415,7 @@ LagrangeExtremaResult lagrangeExtrema(
     const keel::usize n = vars.size();
     const keel::usize m = constraints.size();
     for (keel::usize i = 0; i < n; ++i) {
-        if (vars[i].isNull() || c.kind(vars[i]) != NodeKind::Symbol) {
+        if (vars[i].is_null() || c.kind(vars[i]) != NodeKind::Symbol) {
             out.reason.assign("decision variables must be symbols");
             return out;
         }
@@ -2413,7 +2427,7 @@ LagrangeExtremaResult lagrangeExtrema(
         }
     }
     for (Expr g : constraints) {
-        if (g.isNull()) {
+        if (g.is_null()) {
             out.reason.assign("null constraint expression");
             return out;
         }
@@ -2433,13 +2447,13 @@ LagrangeExtremaResult lagrangeExtrema(
 
     for (keel::usize i = 0; i < n; ++i) {
         keel::Array<Expr> terms{c.diff(f, vars[i])};
-        if (terms[0].isNull()) {
+        if (terms[0].is_null()) {
             out.reason.assign("failed to differentiate objective function");
             return out;
         }
         for (keel::usize j = 0; j < m; ++j) {
             const Expr dgj = c.diff(constraints[j], vars[i]);
-            if (dgj.isNull()) {
+            if (dgj.is_null()) {
                 out.reason.assign("failed to differentiate constraint");
                 return out;
             }
@@ -2464,7 +2478,7 @@ LagrangeExtremaResult lagrangeExtrema(
         solveVars.push_back(xv);
 
     keel::Array<keel::Array<Expr>> rawSols =
-        solveSystem(c, polyEqs, solveVars, budget);
+        solve_system(c, polyEqs, solveVars, budget);
     bool lamFirst = true;
     if (rawSols.empty() && m > 0) {
         keel::Array<Expr> altVars;
@@ -2473,7 +2487,7 @@ LagrangeExtremaResult lagrangeExtrema(
             altVars.push_back(xv);
         for (Expr lv : lamVars)
             altVars.push_back(lv);
-        rawSols = solveSystem(c, polyEqs, altVars, budget);
+        rawSols = solve_system(c, polyEqs, altVars, budget);
         lamFirst = false;
     }
 
@@ -2528,7 +2542,7 @@ LagrangeExtremaResult lagrangeExtrema(
         for (const Expr &resExpr : kktResiduals) {
             const Expr subbed =
                 subsSimultaneousLinalg(c, resExpr, allSyms, allVals);
-            if (subbed.isNull() || !isZeroLinalg(c, subbed, budget)) {
+            if (subbed.is_null() || !isZeroLinalg(c, subbed, budget)) {
                 kktOk = false;
                 break;
             }
@@ -2538,7 +2552,7 @@ LagrangeExtremaResult lagrangeExtrema(
 
         const Expr fVal =
             c.simplify(subsSimultaneousLinalg(c, f, vars, xStar));
-        if (fVal.isNull())
+        if (fVal.is_null())
             continue;
 
         ExtremumPoint pt;
@@ -2670,15 +2684,15 @@ LagrangeExtremaResult lagrangeExtrema(
     return out;
 }
 
-Expr poissonBracket(Ctx &c, Expr f, Expr g, keel::ArrayRef<Expr> q,
+Expr poisson_bracket(Ctx &c, Expr f, Expr g, keel::ArrayRef<Expr> q,
                     keel::ArrayRef<Expr> p)
 {
-    if (f.isNull() || g.isNull() || q.empty() || q.size() != p.size())
+    if (f.is_null() || g.is_null() || q.empty() || q.size() != p.size())
         return Expr{};
     keel::Array<Expr> terms;
     terms.reserve(2 * q.size());
     for (keel::usize i = 0; i < q.size(); ++i) {
-        if (q[i].isNull() || p[i].isNull() || c.kind(q[i]) != NodeKind::Symbol ||
+        if (q[i].is_null() || p[i].is_null() || c.kind(q[i]) != NodeKind::Symbol ||
             c.kind(p[i]) != NodeKind::Symbol) {
             return Expr{};
         }
@@ -2698,9 +2712,9 @@ Expr synthesizeNextDerivSymbol(Ctx &c, Expr qSym,
                                keel::ArrayRef<Expr> existing,
                                keel::usize nextOrder)
 {
-    const keel::String &qName = c.symbolName(qSym);
+    const keel::StringRef qName = c.symbol_name(qSym);
     if (!existing.empty() && c.kind(existing[0]) == NodeKind::Symbol) {
-        const keel::String &d1 = c.symbolName(existing[0]);
+        const keel::StringRef d1 = c.symbol_name(existing[0]);
         if (d1 == keel::format("d{}", qName)) {
             keel::String nm;
             nm.reserve(nextOrder + qName.size());
@@ -2726,32 +2740,32 @@ Expr synthesizeNextDerivSymbol(Ctx &c, Expr qSym,
 Expr totalTimeDerivative(Ctx &c, Expr expr, Expr t,
                          keel::Array<VariationalField> &fields)
 {
-    if (expr.isNull())
+    if (expr.is_null())
         return Expr{};
     keel::Array<Expr> terms;
-    if (!t.isNull() && c.kind(t) == NodeKind::Symbol) {
+    if (!t.is_null() && c.kind(t) == NodeKind::Symbol) {
         const Expr dt = c.diff(expr, t);
-        if (!c.isZero(dt))
+        if (!c.is_zero(dt))
             terms.push_back(dt);
     }
     for (VariationalField &fld : fields) {
-        if (fld.q.isNull() || c.kind(fld.q) != NodeKind::Symbol)
+        if (fld.q.is_null() || c.kind(fld.q) != NodeKind::Symbol)
             continue;
         if (fld.derivatives.empty()) {
             fld.derivatives.push_back(
                 synthesizeNextDerivSymbol(c, fld.q, fld.derivatives, 1));
         }
         const Expr dq = c.diff(expr, fld.q);
-        if (!c.isZero(dq))
+        if (!c.is_zero(dq))
             terms.push_back(c.mul({dq, fld.derivatives[0]}));
 
         const keel::usize curLen = fld.derivatives.size();
         for (keel::usize k = 0; k < curLen; ++k) {
             const Expr dSym = fld.derivatives[k];
-            if (dSym.isNull() || c.kind(dSym) != NodeKind::Symbol)
+            if (dSym.is_null() || c.kind(dSym) != NodeKind::Symbol)
                 continue;
             const Expr ddk = c.diff(expr, dSym);
-            if (c.isZero(ddk))
+            if (c.is_zero(ddk))
                 continue;
             if (k + 1 >= fld.derivatives.size()) {
                 fld.derivatives.push_back(synthesizeNextDerivSymbol(
@@ -2765,11 +2779,11 @@ Expr totalTimeDerivative(Ctx &c, Expr expr, Expr t,
 
 } // namespace
 
-EulerLagrangeResult eulerLagrange(Ctx &c, Expr L, Expr t,
+EulerLagrangeResult euler_lagrange(Ctx &c, Expr L, Expr t,
                                   keel::ArrayRef<VariationalField> fields)
 {
     EulerLagrangeResult out;
-    if (L.isNull() || fields.empty())
+    if (L.is_null() || fields.empty())
         return out;
 
     keel::Array<VariationalField> workFields;
@@ -2777,15 +2791,15 @@ EulerLagrangeResult eulerLagrange(Ctx &c, Expr L, Expr t,
     for (const auto &fld : fields)
         workFields.push_back(VariationalField{fld.q, fld.derivatives.clone()});
     for (const VariationalField &fld : workFields) {
-        if (fld.q.isNull() || c.kind(fld.q) != NodeKind::Symbol)
+        if (fld.q.is_null() || c.kind(fld.q) != NodeKind::Symbol)
             return EulerLagrangeResult{};
         for (Expr dSym : fld.derivatives) {
-            if (dSym.isNull() || c.kind(dSym) != NodeKind::Symbol)
+            if (dSym.is_null() || c.kind(dSym) != NodeKind::Symbol)
                 return EulerLagrangeResult{};
         }
     }
 
-    if (t.isNull() || c.kind(t) != NodeKind::Symbol) {
+    if (t.is_null() || c.kind(t) != NodeKind::Symbol) {
         out.autonomous = true;
     } else {
         out.autonomous = isZeroLinalg(c, c.diff(L, t), nullptr);
@@ -2813,14 +2827,14 @@ EulerLagrangeResult eulerLagrange(Ctx &c, Expr L, Expr t,
             }
         }
         if (isZeroLinalg(c, dLdq, nullptr) && !dependsHigher) {
-            out.cyclicCoords.push_back(origFld.q);
-            out.conservedMomenta.push_back(p_i);
+            out.cyclic_coords.push_back(origFld.q);
+            out.conserved_momenta.push_back(p_i);
         }
 
         keel::Array<Expr> elTerms{dLdq};
         for (keel::usize k = 0; k < origFld.derivatives.size(); ++k) {
             Expr term = c.simplify(c.diff(L, origFld.derivatives[k]));
-            if (c.isZero(term))
+            if (c.is_zero(term))
                 continue;
             for (keel::usize step = 0; step <= k; ++step)
                 term = totalTimeDerivative(c, term, t, workFields);
@@ -2836,7 +2850,7 @@ EulerLagrangeResult eulerLagrange(Ctx &c, Expr L, Expr t,
     return out;
 }
 
-EulerLagrangeResult eulerLagrange(Ctx &c, Expr L, Expr t,
+EulerLagrangeResult euler_lagrange(Ctx &c, Expr L, Expr t,
                                   keel::ArrayRef<Expr> q,
                                   keel::ArrayRef<Expr> dq,
                                   keel::ArrayRef<Expr> ddq)
@@ -2849,51 +2863,51 @@ EulerLagrangeResult eulerLagrange(Ctx &c, Expr L, Expr t,
     for (keel::usize i = 0; i < q.size(); ++i) {
         fields[i].q = q[i];
         fields[i].derivatives.push_back(dq[i]);
-        if (!ddq.empty() && !ddq[i].isNull())
+        if (!ddq.empty() && !ddq[i].is_null())
             fields[i].derivatives.push_back(ddq[i]);
     }
-    return eulerLagrange(c, L, t, fields);
+    return euler_lagrange(c, L, t, fields);
 }
 
-HamiltonEquationsResult hamiltonEquations(Ctx &c, Expr H,
+HamiltonEquationsResult hamilton_equations(Ctx &c, Expr H,
                                           keel::ArrayRef<Expr> q,
                                           keel::ArrayRef<Expr> p)
 {
     HamiltonEquationsResult out;
-    if (H.isNull() || q.empty() || q.size() != p.size()) {
+    if (H.is_null() || q.empty() || q.size() != p.size()) {
         out.reason.assign("invalid Hamiltonian or phase-space variables");
         return out;
     }
     for (keel::usize i = 0; i < q.size(); ++i) {
-        if (q[i].isNull() || p[i].isNull() || c.kind(q[i]) != NodeKind::Symbol ||
+        if (q[i].is_null() || p[i].is_null() || c.kind(q[i]) != NodeKind::Symbol ||
             c.kind(p[i]) != NodeKind::Symbol) {
             out.reason.assign("phase-space coordinates and momenta must be symbols");
             return out;
         }
     }
 
-    out.H = c.simplify(H);
+    out.hamiltonian = c.simplify(H);
     out.dqdt.resize(q.size());
     out.dpdt.resize(p.size());
     bool allCert = true;
     for (keel::usize i = 0; i < q.size(); ++i) {
-        out.dqdt[i] = c.simplify(c.diff(out.H, p[i]));
-        out.dpdt[i] = c.simplify(c.neg(c.diff(out.H, q[i])));
-        const Expr pbQ = poissonBracket(c, q[i], out.H, q, p);
-        const Expr pbP = poissonBracket(c, p[i], out.H, q, p);
+        out.dqdt[i] = c.simplify(c.diff(out.hamiltonian, p[i]));
+        out.dpdt[i] = c.simplify(c.neg(c.diff(out.hamiltonian, q[i])));
+        const Expr pbQ = poisson_bracket(c, q[i], out.hamiltonian, q, p);
+        const Expr pbP = poisson_bracket(c, p[i], out.hamiltonian, q, p);
         if (!isZeroLinalg(c, c.add({out.dqdt[i], c.neg(pbQ)}), nullptr) ||
             !isZeroLinalg(c, c.add({out.dpdt[i], c.neg(pbP)}), nullptr)) {
             allCert = false;
         }
     }
-    const Expr pbHH = poissonBracket(c, out.H, out.H, q, p);
+    const Expr pbHH = poisson_bracket(c, out.hamiltonian, out.hamiltonian, q, p);
     if (!isZeroLinalg(c, pbHH, nullptr))
         allCert = false;
     out.certified = allCert;
     return out;
 }
 
-HamiltonEquationsResult legendreTransform(Ctx &c, Expr L,
+HamiltonEquationsResult legendre_transform(Ctx &c, Expr L,
                                           keel::ArrayRef<Expr> q,
                                           keel::ArrayRef<Expr> dq,
                                           keel::ArrayRef<Expr> p,
@@ -2901,12 +2915,12 @@ HamiltonEquationsResult legendreTransform(Ctx &c, Expr L,
 {
     HamiltonEquationsResult out;
     const keel::usize n = q.size();
-    if (L.isNull() || n == 0 || dq.size() != n || p.size() != n) {
+    if (L.is_null() || n == 0 || dq.size() != n || p.size() != n) {
         out.reason.assign("legendreTransform requires non-empty matching q, dq, and p vectors");
         return out;
     }
     for (keel::usize i = 0; i < n; ++i) {
-        if (q[i].isNull() || dq[i].isNull() || p[i].isNull() ||
+        if (q[i].is_null() || dq[i].is_null() || p[i].is_null() ||
             c.kind(q[i]) != NodeKind::Symbol ||
             c.kind(dq[i]) != NodeKind::Symbol ||
             c.kind(p[i]) != NodeKind::Symbol) {
@@ -2942,7 +2956,7 @@ HamiltonEquationsResult legendreTransform(Ctx &c, Expr L,
             const Expr b_i = subsSimultaneousLinalg(c, pOfDq[i], dq, zeroDq);
             rhs.at(i, 0) = c.simplify(c.add({p[i], c.neg(b_i)}));
         }
-        const SymMatrix solMat = linsolve(c, M, rhs, budget);
+        const SymMatrix solMat = detail::mat_or_empty(linsolve(c, M, rhs, budget));
         if (solMat.rows() == n && solMat.cols() == 1) {
             dqSol.resize(n);
             for (keel::usize i = 0; i < n; ++i)
@@ -2956,7 +2970,7 @@ HamiltonEquationsResult legendreTransform(Ctx &c, Expr L,
         for (keel::usize i = 0; i < n; ++i)
             eqs[i] = c.add({pOfDq[i], c.neg(p[i])});
         const keel::Array< keel::Array<Expr> > sols =
-            solveSystem(c, eqs, dq, budget);
+            solve_system(c, eqs, dq, budget);
         if (!sols.empty() && sols[0].size() == n)
             dqSol = sols[0].clone();
     }
@@ -2974,8 +2988,8 @@ HamiltonEquationsResult legendreTransform(Ctx &c, Expr L,
     hTerms.push_back(c.neg(lSub));
     const Expr H = c.simplify(c.add(hTerms));
 
-    out = hamiltonEquations(c, H, q, p);
-    out.qDotFromP = dqSol.clone();
+    out = hamilton_equations(c, H, q, p);
+    out.q_dot_from_p = dqSol.clone();
 
     // Certify Legendre involution: dH/dp_i == dqSol[i].
     for (keel::usize i = 0; i < n; ++i) {
@@ -3014,13 +3028,13 @@ keel::Array<Expr> cross3Linalg(Ctx &c, keel::ArrayRef<Expr> a,
 Expr positiveSqrtLinalg(Ctx &c, Expr sqExpr, keel::ArrayRef<Expr> vars)
 {
     Expr s = c.simplify(sqExpr);
-    if (c.isZero(s) || s == c.one())
+    if (c.is_zero(s) || s == c.one())
         return s;
 
     for (const Expr &v : vars) {
-        if (!v.isNull() && c.kind(v) == NodeKind::Symbol) {
+        if (!v.is_null() && c.kind(v) == NodeKind::Symbol) {
             Expr f;
-            if (factorExpr(c, s, v, f) && !f.isNull() &&
+            if (detail::factor_expr_into(c, s, v, f) && !f.is_null() &&
                 (c.kind(f) == NodeKind::Pow || c.kind(f) == NodeKind::Mul)) {
                 s = f;
                 break;
@@ -3032,19 +3046,19 @@ Expr positiveSqrtLinalg(Ctx &c, Expr sqExpr, keel::ArrayRef<Expr> vars)
     auto sqrtFactor = [&](Expr f) -> Expr {
         if (c.kind(f) == NodeKind::Pow &&
             c.kind(c.child(f, 1)) == NodeKind::Number) {
-            const Rational &re = c.numberValue(c.child(f, 1));
+            const Rational &re = c.number_value(c.child(f, 1));
             keel::i64 expInt = 0;
-            if (re.den() == BigInt(1) && re.num().fitsInt64(expInt) &&
+            if (re.den() == BigInt(1) && detail::fits_i64_into(re.num(), expInt) &&
                 expInt % 2 == 0) {
                 Expr base = c.child(f, 0);
                 // Ensure canonical positive orientation for polynomial sum bases
                 keel::f64 dProbe = 0.0;
                 keel::Array<keel::Pair<keel::StringRef, keel::f64>> env;
                 for (const Expr &v : vars) {
-                    if (!v.isNull() && c.kind(v) == NodeKind::Symbol)
-                        env.emplace_back(c.symbolName(v).as_ref(), 0.7);
+                    if (!v.is_null() && c.kind(v) == NodeKind::Symbol)
+                        env.emplace_back(c.symbol_name(v), 0.7);
                 }
-                if (((expInt / 2) % 2 != 0) && c.evalDouble(base, env, dProbe) &&
+                if (((expInt / 2) % 2 != 0) && detail::eval_f64_into(c, base, env, dProbe) &&
                     dProbe < 0.0) {
                     base = c.neg(base);
                 }
@@ -3056,7 +3070,7 @@ Expr positiveSqrtLinalg(Ctx &c, Expr sqExpr, keel::ArrayRef<Expr> vars)
 
     if (c.kind(s) == NodeKind::Mul) {
         keel::Array<Expr> parts;
-        for (keel::usize i = 0; i < c.childCount(s); ++i)
+        for (keel::usize i = 0; i < c.child_count(s); ++i)
             parts.push_back(sqrtFactor(c.child(s, i)));
         return c.simplify(c.mul(parts));
     }
@@ -3065,11 +3079,11 @@ Expr positiveSqrtLinalg(Ctx &c, Expr sqExpr, keel::ArrayRef<Expr> vars)
 
 } // namespace
 
-FrenetSerretResult frenetSerret(Ctx &c, keel::ArrayRef<Expr> curve,
+FrenetSerretResult frenet_serret(Ctx &c, keel::ArrayRef<Expr> curve,
                                 Expr t, Budget *budget)
 {
     FrenetSerretResult out;
-    if ((curve.size() != 2 && curve.size() != 3) || t.isNull() ||
+    if ((curve.size() != 2 && curve.size() != 3) || t.is_null() ||
         c.kind(t) != NodeKind::Symbol) {
         out.reason.assign("frenetSerret requires a 2D or 3D curve and parameter symbol t");
         return out;
@@ -3081,7 +3095,7 @@ FrenetSerretResult frenetSerret(Ctx &c, keel::ArrayRef<Expr> curve,
 
     keel::Array<Expr> r(3, c.zero());
     for (keel::usize i = 0; i < curve.size(); ++i) {
-        if (curve[i].isNull()) {
+        if (curve[i].is_null()) {
             out.reason.assign("null curve component");
             return out;
         }
@@ -3102,9 +3116,9 @@ FrenetSerretResult frenetSerret(Ctx &c, keel::ArrayRef<Expr> curve,
     }
     out.speed = positiveSqrtLinalg(c, speedSq, {t});
 
-    out.T.resize(3);
+    out.tangent.resize(3);
     for (keel::i32 i = 0; i < 3; ++i)
-        out.T[i] = normLinalg(c, c.div(r1[i], out.speed), budget);
+        out.tangent[i] = normLinalg(c, c.div(r1[i], out.speed), budget);
 
     const keel::Array<Expr> cross12 = cross3Linalg(c, r1, r2);
     const Expr crossNormSq = dot3Linalg(c, cross12, cross12);
@@ -3112,22 +3126,22 @@ FrenetSerretResult frenetSerret(Ctx &c, keel::ArrayRef<Expr> curve,
         // Straight line (zero curvature): T is well-defined, kappa = 0, tau = 0
         out.curvature = c.zero();
         out.torsion = c.zero();
-        out.N = {c.zero(), c.zero(), c.zero()};
-        out.B = {c.zero(), c.zero(), c.zero()};
+        out.normal = {c.zero(), c.zero(), c.zero()};
+        out.binormal = {c.zero(), c.zero(), c.zero()};
         out.certified = isZeroLinalg(
-            c, c.add({dot3Linalg(c, out.T, out.T), c.neg(c.one())}), budget);
+            c, c.add({dot3Linalg(c, out.tangent, out.tangent), c.neg(c.one())}), budget);
         return out;
     }
 
     const Expr crossNorm = positiveSqrtLinalg(c, crossNormSq, {t});
-    out.B.resize(3);
+    out.binormal.resize(3);
     for (keel::i32 i = 0; i < 3; ++i)
-        out.B[i] = normLinalg(c, c.div(cross12[i], crossNorm), budget);
+        out.binormal[i] = normLinalg(c, c.div(cross12[i], crossNorm), budget);
 
-    const keel::Array<Expr> nVec = cross3Linalg(c, out.B, out.T);
-    out.N.resize(3);
+    const keel::Array<Expr> nVec = cross3Linalg(c, out.binormal, out.tangent);
+    out.normal.resize(3);
     for (keel::i32 i = 0; i < 3; ++i)
-        out.N[i] = normLinalg(c, nVec[i], budget);
+        out.normal[i] = normLinalg(c, nVec[i], budget);
 
     const Expr speedCubed = c.mul({speedSq, out.speed});
     out.curvature = normLinalg(c, c.div(crossNorm, speedCubed), budget);
@@ -3137,12 +3151,12 @@ FrenetSerretResult frenetSerret(Ctx &c, keel::ArrayRef<Expr> curve,
 
     // Certify orthonormality: T.T == 1, N.N == 1, B.B == 1, T.N == 0, T.B == 0, N.B == 0
     const bool orthoOk =
-        isZeroLinalg(c, c.add({dot3Linalg(c, out.T, out.T), c.neg(c.one())}), budget) &&
-        isZeroLinalg(c, c.add({dot3Linalg(c, out.N, out.N), c.neg(c.one())}), budget) &&
-        isZeroLinalg(c, c.add({dot3Linalg(c, out.B, out.B), c.neg(c.one())}), budget) &&
-        isZeroLinalg(c, dot3Linalg(c, out.T, out.N), budget) &&
-        isZeroLinalg(c, dot3Linalg(c, out.T, out.B), budget) &&
-        isZeroLinalg(c, dot3Linalg(c, out.N, out.B), budget);
+        isZeroLinalg(c, c.add({dot3Linalg(c, out.tangent, out.tangent), c.neg(c.one())}), budget) &&
+        isZeroLinalg(c, c.add({dot3Linalg(c, out.normal, out.normal), c.neg(c.one())}), budget) &&
+        isZeroLinalg(c, c.add({dot3Linalg(c, out.binormal, out.binormal), c.neg(c.one())}), budget) &&
+        isZeroLinalg(c, dot3Linalg(c, out.tangent, out.normal), budget) &&
+        isZeroLinalg(c, dot3Linalg(c, out.tangent, out.binormal), budget) &&
+        isZeroLinalg(c, dot3Linalg(c, out.normal, out.binormal), budget);
 
     out.certified = orthoOk;
     if (!orthoOk)
@@ -3150,13 +3164,13 @@ FrenetSerretResult frenetSerret(Ctx &c, keel::ArrayRef<Expr> curve,
     return out;
 }
 
-SurfaceCurvatureResult surfaceCurvature(Ctx &c,
+SurfaceCurvatureResult surface_curvature(Ctx &c,
                                         keel::ArrayRef<Expr> surface,
                                         Expr u, Expr v,
                                         Budget *budget)
 {
     SurfaceCurvatureResult out;
-    if (surface.size() != 3 || u.isNull() || v.isNull() ||
+    if (surface.size() != 3 || u.is_null() || v.is_null() ||
         c.kind(u) != NodeKind::Symbol || c.kind(v) != NodeKind::Symbol) {
         out.reason.assign("surfaceCurvature requires a 3D surface r(u, v) and parameter symbols u, v");
         return out;
@@ -3168,7 +3182,7 @@ SurfaceCurvatureResult surfaceCurvature(Ctx &c,
 
     keel::Array<Expr> ru(3), rv(3), ruu(3), ruv(3), rvv(3);
     for (keel::i32 i = 0; i < 3; ++i) {
-        if (surface[i].isNull()) {
+        if (surface[i].is_null()) {
             out.reason.assign("null surface component");
             return out;
         }
@@ -3179,58 +3193,58 @@ SurfaceCurvatureResult surfaceCurvature(Ctx &c,
         rvv[i] = c.simplify(c.diff(rv[i], v));
     }
 
-    out.E = normLinalg(c, dot3Linalg(c, ru, ru), budget);
-    out.F = normLinalg(c, dot3Linalg(c, ru, rv), budget);
-    out.G = normLinalg(c, dot3Linalg(c, rv, rv), budget);
-    out.firstForm = SymMatrix(2, 2, {out.E, out.F, out.F, out.G});
+    out.e = normLinalg(c, dot3Linalg(c, ru, ru), budget);
+    out.f = normLinalg(c, dot3Linalg(c, ru, rv), budget);
+    out.g = normLinalg(c, dot3Linalg(c, rv, rv), budget);
+    out.first_form = SymMatrix(2, 2, {out.e, out.f, out.f, out.g});
 
     const keel::Array<Expr> crossUV = cross3Linalg(c, ru, rv);
     const Expr detI = normLinalg(
-        c, c.add({c.mul({out.E, out.G}), c.neg(c.mul({out.F, out.F}))}), budget);
+        c, c.add({c.mul({out.e, out.g}), c.neg(c.mul({out.f, out.f}))}), budget);
     if (isZeroLinalg(c, detI, budget)) {
         out.reason.assign("degenerate surface patch (E*G - F^2 == 0)");
         return out;
     }
-    out.areaElement = positiveSqrtLinalg(c, detI, {u, v});
+    out.area_element = positiveSqrtLinalg(c, detI, {u, v});
 
     out.normal.resize(3);
     for (keel::i32 i = 0; i < 3; ++i)
-        out.normal[i] = normLinalg(c, c.div(crossUV[i], out.areaElement), budget);
+        out.normal[i] = normLinalg(c, c.div(crossUV[i], out.area_element), budget);
 
-    out.L = normLinalg(c, dot3Linalg(c, ruu, out.normal), budget);
-    out.M = normLinalg(c, dot3Linalg(c, ruv, out.normal), budget);
-    out.N = normLinalg(c, dot3Linalg(c, rvv, out.normal), budget);
-    out.secondForm = SymMatrix(2, 2, {out.L, out.M, out.M, out.N});
+    out.l = normLinalg(c, dot3Linalg(c, ruu, out.normal), budget);
+    out.m = normLinalg(c, dot3Linalg(c, ruv, out.normal), budget);
+    out.n = normLinalg(c, dot3Linalg(c, rvv, out.normal), budget);
+    out.second_form = SymMatrix(2, 2, {out.l, out.m, out.m, out.n});
 
-    const SymMatrix invI = inv(c, out.firstForm, budget);
+    const SymMatrix invI = detail::mat_or_empty(inv(c, out.first_form, budget));
     if (invI.empty()) {
         out.reason.assign("first fundamental form is singular");
         return out;
     }
-    out.shapeOperator = invI.mul(c, out.secondForm);
+    out.shape_operator = invI.mul(c, out.second_form);
     for (keel::usize r = 0; r < 2; ++r)
         for (keel::usize col = 0; col < 2; ++col)
-            out.shapeOperator.at(r, col) =
-                normLinalg(c, out.shapeOperator.at(r, col), budget);
+            out.shape_operator.at(r, col) =
+                normLinalg(c, out.shape_operator.at(r, col), budget);
 
-    const Expr detII = c.add({c.mul({out.L, out.N}), c.neg(c.mul({out.M, out.M}))});
-    out.gaussianCurvature = normLinalg(c, c.div(detII, detI), budget);
+    const Expr detII = c.add({c.mul({out.l, out.n}), c.neg(c.mul({out.m, out.m}))});
+    out.gaussian_curvature = normLinalg(c, c.div(detII, detI), budget);
 
     const Expr two = c.number(keel::i64{2});
-    const Expr numH = c.add({c.mul({out.E, out.N}),
-                             c.neg(c.mul({two, out.F, out.M})),
-                             c.mul({out.G, out.L})});
-    out.meanCurvature =
+    const Expr numH = c.add({c.mul({out.e, out.n}),
+                             c.neg(c.mul({two, out.f, out.m})),
+                             c.mul({out.g, out.l})});
+    out.mean_curvature =
         normLinalg(c, c.div(numH, c.mul({two, detI})), budget);
 
-    // Certify: normal is orthogonal to ru and rv, and K == det(S), 2*H == tr(S)
-    const Expr detS = det(c, out.shapeOperator, budget);
-    const Expr trS = out.shapeOperator.trace(c);
+    // Certify: normal is orthogonal to ru and rv, and K == detail::expr_or_null(det(S)), 2*H == tr(S)
+    const Expr detS = detail::expr_or_null(det(c, out.shape_operator, budget));
+    const Expr trS = detail::expr_or_null(out.shape_operator.trace(c));
     const bool certOk =
         isZeroLinalg(c, dot3Linalg(c, out.normal, ru), budget) &&
         isZeroLinalg(c, dot3Linalg(c, out.normal, rv), budget) &&
-        isZeroLinalg(c, c.add({out.gaussianCurvature, c.neg(detS)}), budget) &&
-        isZeroLinalg(c, c.add({c.mul({two, out.meanCurvature}), c.neg(trS)}),
+        isZeroLinalg(c, c.add({out.gaussian_curvature, c.neg(detS)}), budget) &&
+        isZeroLinalg(c, c.add({c.mul({two, out.mean_curvature}), c.neg(trS)}),
                      budget);
 
     out.certified = certOk;
@@ -3239,18 +3253,18 @@ SurfaceCurvatureResult surfaceCurvature(Ctx &c,
     return out;
 }
 
-ChristoffelResult christoffelSymbols(Ctx &c, const SymMatrix &metric,
+ChristoffelResult christoffel_symbols(Ctx &c, const SymMatrix &metric,
                                      keel::ArrayRef<Expr> coords,
                                      Budget *budget)
 {
     ChristoffelResult out;
     const keel::usize n = coords.size();
-    if (!metric.isSquare() || metric.rows() != n || n == 0) {
+    if (!metric.is_square() || metric.rows() != n || n == 0) {
         out.reason.assign("christoffelSymbols requires an n x n metric and n coordinate symbols");
         return out;
     }
     for (keel::usize i = 0; i < n; ++i) {
-        if (coords[i].isNull() || c.kind(coords[i]) != NodeKind::Symbol) {
+        if (coords[i].is_null() || c.kind(coords[i]) != NodeKind::Symbol) {
             out.reason.assign("coordinate entries must be symbols");
             return out;
         }
@@ -3261,19 +3275,19 @@ ChristoffelResult christoffelSymbols(Ctx &c, const SymMatrix &metric,
     }
 
     out.metric = metric;
-    out.inverseMetric = inv(c, metric, budget);
-    if (out.inverseMetric.empty()) {
+    out.inverse_metric = detail::mat_or_empty(inv(c, metric, budget));
+    if (out.inverse_metric.empty()) {
         out.reason.assign("metric tensor is singular");
         return out;
     }
     for (keel::usize i = 0; i < n; ++i)
         for (keel::usize j = 0; j < n; ++j)
-            out.inverseMetric.at(i, j) =
-                normLinalg(c, out.inverseMetric.at(i, j), budget);
+            out.inverse_metric.at(i, j) =
+                normLinalg(c, out.inverse_metric.at(i, j), budget);
 
     const Expr half = c.number(Rational(keel::i64{1}, BigInt(2)));
-    out.firstKind.assign(n, SymMatrix::zeros(c, n, n));
-    out.secondKind.assign(n, SymMatrix::zeros(c, n, n));
+    out.first_kind.assign(n, SymMatrix::zeros(c, n, n));
+    out.second_kind.assign(n, SymMatrix::zeros(c, n, n));
 
     for (keel::usize k = 0; k < n; ++k) {
         for (keel::usize i = 0; i < n; ++i) {
@@ -3284,8 +3298,8 @@ ChristoffelResult christoffelSymbols(Ctx &c, const SymMatrix &metric,
                 const Expr gamma1 = normLinalg(
                     c, c.mul({half, c.add({di_gkj, dj_gki, c.neg(dk_gij)})}),
                     budget);
-                out.firstKind[k].at(i, j) = gamma1;
-                out.firstKind[k].at(j, i) = gamma1;
+                out.first_kind[k].at(i, j) = gamma1;
+                out.first_kind[k].at(j, i) = gamma1;
             }
         }
     }
@@ -3295,16 +3309,16 @@ ChristoffelResult christoffelSymbols(Ctx &c, const SymMatrix &metric,
             for (keel::usize j = i; j < n; ++j) {
                 keel::Array<Expr> sumTerms;
                 for (keel::usize m = 0; m < n; ++m) {
-                    const Expr gkm = out.inverseMetric.at(k, m);
-                    const Expr gmij = out.firstKind[m].at(i, j);
-                    if (!c.isZero(gkm) && !c.isZero(gmij))
+                    const Expr gkm = out.inverse_metric.at(k, m);
+                    const Expr gmij = out.first_kind[m].at(i, j);
+                    if (!c.is_zero(gkm) && !c.is_zero(gmij))
                         sumTerms.push_back(c.mul({gkm, gmij}));
                 }
                 const Expr gamma2 =
                     sumTerms.empty() ? c.zero()
                                      : normLinalg(c, c.add(sumTerms), budget);
-                out.secondKind[k].at(i, j) = gamma2;
-                out.secondKind[k].at(j, i) = gamma2;
+                out.second_kind[k].at(i, j) = gamma2;
+                out.second_kind[k].at(j, i) = gamma2;
             }
         }
     }
@@ -3317,9 +3331,9 @@ ChristoffelResult christoffelSymbols(Ctx &c, const SymMatrix &metric,
                 keel::Array<Expr> terms{c.diff(metric.at(i, j), coords[k])};
                 for (keel::usize m = 0; m < n; ++m) {
                     terms.push_back(c.neg(
-                        c.mul({metric.at(m, j), out.secondKind[m].at(k, i)})));
+                        c.mul({metric.at(m, j), out.second_kind[m].at(k, i)})));
                     terms.push_back(c.neg(
-                        c.mul({metric.at(i, m), out.secondKind[m].at(k, j)})));
+                        c.mul({metric.at(i, m), out.second_kind[m].at(k, j)})));
                 }
                 if (!isZeroLinalg(c, c.add(terms), budget))
                     compatOk = false;
@@ -3333,19 +3347,19 @@ ChristoffelResult christoffelSymbols(Ctx &c, const SymMatrix &metric,
     return out;
 }
 
-RiemannCurvatureResult riemannTensor(Ctx &c, const SymMatrix &metric,
+RiemannCurvatureResult riemann_tensor(Ctx &c, const SymMatrix &metric,
                                      keel::ArrayRef<Expr> coords,
                                      Budget *budget)
 {
     RiemannCurvatureResult out;
-    out.christoffel = christoffelSymbols(c, metric, coords, budget);
+    out.christoffel = christoffel_symbols(c, metric, coords, budget);
     if (!out.christoffel.certified) {
         out.reason.assign(out.christoffel.reason);
         return out;
     }
 
     const keel::usize n = coords.size();
-    const auto &G = out.christoffel.secondKind;
+    const auto &G = out.christoffel.second_kind;
     out.riemann.clear();
     out.riemann.reserve(n);
     for (keel::usize rho = 0; rho < n; ++rho)
@@ -3380,7 +3394,7 @@ RiemannCurvatureResult riemannTensor(Ctx &c, const SymMatrix &metric,
             keel::Array<Expr> terms;
             for (keel::usize rho = 0; rho < n; ++rho) {
                 const Expr rVal = out.riemann[rho][sigma].at(rho, nu);
-                if (!c.isZero(rVal))
+                if (!c.is_zero(rVal))
                     terms.push_back(rVal);
             }
             out.ricci.at(sigma, nu) =
@@ -3392,13 +3406,13 @@ RiemannCurvatureResult riemannTensor(Ctx &c, const SymMatrix &metric,
     keel::Array<Expr> scalarTerms;
     for (keel::usize sigma = 0; sigma < n; ++sigma) {
         for (keel::usize nu = 0; nu < n; ++nu) {
-            const Expr gInv = out.christoffel.inverseMetric.at(sigma, nu);
+            const Expr gInv = out.christoffel.inverse_metric.at(sigma, nu);
             const Expr ric = out.ricci.at(sigma, nu);
-            if (!c.isZero(gInv) && !c.isZero(ric))
+            if (!c.is_zero(gInv) && !c.is_zero(ric))
                 scalarTerms.push_back(c.mul({gInv, ric}));
         }
     }
-    out.scalarCurvature = scalarTerms.empty()
+    out.scalar_curvature = scalarTerms.empty()
                               ? c.zero()
                               : normLinalg(c, c.add(scalarTerms), budget);
 
@@ -3409,7 +3423,7 @@ RiemannCurvatureResult riemannTensor(Ctx &c, const SymMatrix &metric,
         for (keel::usize nu = 0; nu < n; ++nu) {
             out.einstein.at(mu, nu) = normLinalg(
                 c, c.add({out.ricci.at(mu, nu),
-                          c.neg(c.mul({half, out.scalarCurvature,
+                          c.neg(c.mul({half, out.scalar_curvature,
                                        metric.at(mu, nu)}))}),
                 budget);
         }
@@ -3438,28 +3452,28 @@ RiemannCurvatureResult riemannTensor(Ctx &c, const SymMatrix &metric,
     return out;
 }
 
-SymMatrix ricciTensor(Ctx &c, const SymMatrix &metric,
+SymMatrix ricci_tensor(Ctx &c, const SymMatrix &metric,
                       keel::ArrayRef<Expr> coords,
                       Budget *budget)
 {
-    return riemannTensor(c, metric, coords, budget).ricci;
+    return riemann_tensor(c, metric, coords, budget).ricci;
 }
 
-Expr scalarCurvature(Ctx &c, const SymMatrix &metric,
+Expr scalar_curvature(Ctx &c, const SymMatrix &metric,
                      keel::ArrayRef<Expr> coords,
                      Budget *budget)
 {
-    return riemannTensor(c, metric, coords, budget).scalarCurvature;
+    return riemann_tensor(c, metric, coords, budget).scalar_curvature;
 }
 
-GeodesicResult geodesicEquations(Ctx &c, const SymMatrix &metric,
+GeodesicResult geodesic_equations(Ctx &c, const SymMatrix &metric,
                                  keel::ArrayRef<Expr> coords,
                                  keel::ArrayRef<Expr> velocities,
                                  keel::ArrayRef<Expr> accelerations,
                                  Budget *budget)
 {
     GeodesicResult out;
-    const ChristoffelResult ch = christoffelSymbols(c, metric, coords, budget);
+    const ChristoffelResult ch = christoffel_symbols(c, metric, coords, budget);
     if (!ch.certified) {
         out.reason.assign(ch.reason);
         return out;
@@ -3468,12 +3482,12 @@ GeodesicResult geodesicEquations(Ctx &c, const SymMatrix &metric,
     const keel::usize n = coords.size();
     keel::Array<Expr> vel(n), acc(n);
     for (keel::usize i = 0; i < n; ++i) {
-        vel[i] = (i < velocities.size() && !velocities[i].isNull())
+        vel[i] = (i < velocities.size() && !velocities[i].is_null())
                      ? velocities[i]
-                     : c.symbol(keel::format("d{}", c.symbolName(coords[i])));
-        acc[i] = (i < accelerations.size() && !accelerations[i].isNull())
+                     : c.symbol(keel::format("d{}", c.symbol_name(coords[i])));
+        acc[i] = (i < accelerations.size() && !accelerations[i].is_null())
                      ? accelerations[i]
-                     : c.symbol(keel::format("dd{}", c.symbolName(coords[i])));
+                     : c.symbol(keel::format("dd{}", c.symbol_name(coords[i])));
     }
 
     out.equations.resize(n);
@@ -3482,8 +3496,8 @@ GeodesicResult geodesicEquations(Ctx &c, const SymMatrix &metric,
         keel::Array<Expr> quadTerms;
         for (keel::usize i = 0; i < n; ++i) {
             for (keel::usize j = 0; j < n; ++j) {
-                const Expr gkij = ch.secondKind[k].at(i, j);
-                if (!c.isZero(gkij))
+                const Expr gkij = ch.second_kind[k].at(i, j);
+                if (!c.is_zero(gkij))
                     quadTerms.push_back(c.mul({gkij, vel[i], vel[j]}));
             }
         }
@@ -3498,19 +3512,19 @@ GeodesicResult geodesicEquations(Ctx &c, const SymMatrix &metric,
     keel::Array<Expr> lTerms;
     for (keel::usize i = 0; i < n; ++i)
         for (keel::usize j = 0; j < n; ++j)
-            if (!c.isZero(metric.at(i, j)))
+            if (!c.is_zero(metric.at(i, j)))
                 lTerms.push_back(c.mul({half, metric.at(i, j), vel[i], vel[j]}));
     const Expr L = lTerms.empty() ? c.zero() : c.add(lTerms);
     const EulerLagrangeResult el =
-        eulerLagrange(c, L, Expr{}, coords, vel, acc);
+        euler_lagrange(c, L, Expr{}, coords, vel, acc);
 
     bool elOk = (el.equations.size() == n);
     for (keel::usize k = 0; k < n && elOk; ++k) {
         // Raised Euler-Lagrange equation: -g^{km} E_m(L) == d2x^k + Gamma^k_{ij} dx^i dx^j
         keel::Array<Expr> raisedTerms;
         for (keel::usize m = 0; m < n; ++m) {
-            const Expr gkm = ch.inverseMetric.at(k, m);
-            if (!c.isZero(gkm) && !c.isZero(el.equations[m]))
+            const Expr gkm = ch.inverse_metric.at(k, m);
+            if (!c.is_zero(gkm) && !c.is_zero(el.equations[m]))
                 raisedTerms.push_back(c.neg(c.mul({gkm, el.equations[m]})));
         }
         const Expr raised =

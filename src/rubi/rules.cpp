@@ -12,10 +12,10 @@
 // handle that).
 #include "keel/core.h"
 #include "keel/algo.h"
-#include "keel/cas/rubi/rules.hpp"
-#include "keel/cas/integrate/ratint.hpp"
-#include "keel/cas/integrate/verify.hpp"
-#include "keel/cas/poly/upoly.hpp"
+#include "keel/cas/rubi/rules.h"
+#include "keel/cas/integrate/ratint.h"
+#include "keel/cas/integrate/verify.h"
+#include "keel/cas/poly/upoly.h"
 
 #include "keel/static_array.h"
 #include "keel/function_ref.h"
@@ -23,6 +23,8 @@
 #include "keel/string.h"
 
 #include "rubi_tables_1111.inc"
+
+#include "cas_internal.h"
 
 namespace keel::cas::rubi {
 
@@ -32,29 +34,29 @@ bool exprMatchesTerm(const RuleTables &t, Ctx &c, Expr e, Expr var,
                      keel::i32 tag, keel::i32 valId)
 {
     switch (tag) {
-    case kTagNum: {
+    case as<i32>(Tag::Num): {
         if (c.kind(e) != NodeKind::Number)
             return false;
         Rational r;
-        return Rational::tryParse(r, t.str(valId)) &&
-               c.numberValue(e) == r;
+        return detail::try_parse_rational(r, t.str(valId)) &&
+               c.number_value(e) == r;
     }
-    case kTagSym: {
-        const char *symName = t.str(valId);
-        if (symName[0] == 'x' && symName[1] == '\0' && !var.isNull())
+    case as<i32>(Tag::Sym): {
+        const keel::StringRef symName = t.str(valId);
+        if (symName == "x" && !var.is_null())
             return e == var;
         return c.kind(e) == NodeKind::Symbol &&
-               c.symbolName(e) == symName;
+               c.symbol_name(e) == symName;
     }
-    case kTagHead:
+    case as<i32>(Tag::Head):
         return c.kind(e) == NodeKind::Func &&
-               c.funcName(e) == t.str(valId);
-    case kTagOp: {
+               c.func_name(e) == t.str(valId);
+    case as<i32>(Tag::Op): {
         // operators map onto Expr kinds; '/' canonicalizes away in
         // our DAG (a/b == a*b^-1), so patterns with explicit / are
         // matched by their canonicalized twin in step 3 - step 2
         // takes the exact kinds only.
-        const char *op = t.str(valId);
+        const keel::StringRef op = t.str(valId);
         switch (c.kind(e)) {
         case NodeKind::Add: return keel::StringRef(op) == "+";
         case NodeKind::Mul: return keel::StringRef(op) == "*";
@@ -103,41 +105,41 @@ bool matchStep(const RuleTables &t, Ctx &c, Expr var, keel::i32 node,
                const LeafCallback &onLeaf, bool inMul = false)
 {
     if (work.empty()) {
-        if (t.nodeRow(node, 3) != 0)
+        if (t.node_row(node, 3) != 0)
             return false; // pattern chain longer than expression
-        const keel::i32 rule = t.nodeRow(node, 4);
+        const keel::i32 rule = t.node_row(node, 4);
         if (rule < 0)
             return false;
         return onLeaf(rule, acc);
     }
 
     const Expr e = work.back();
-    const keel::i32 nEdges = t.nodeRow(node, 3);
-    const keel::i32 first = t.nodeRow(node, 2);
+    const keel::i32 nEdges = t.node_row(node, 3);
+    const keel::i32 first = t.node_row(node, 2);
 
-    if (e.isNull()) {
+    if (e.is_null()) {
         const Expr one = c.one();
         for (keel::i32 ei = first; ei < first + nEdges; ++ei) {
-            if (t.edgeRow(ei, 0) != kTagAny || !t.edgeRow(ei, 4))
+            if (t.edge_row(ei, 0) != as<i32>(Tag::Any) || !t.edge_row(ei, 4))
                 continue;
-            const keel::StringRef vName = t.str(t.edgeRow(ei, 1));
+            const keel::StringRef vName = t.str(t.edge_row(ei, 1));
             const Binding *existing = findBinding(acc, vName);
             if (!existing || !(existing->value == one))
                 continue;
             work.pop_back();
-            if (matchStep(t, c, var, t.edgeRow(ei, 2), work, acc, onLeaf, inMul))
+            if (matchStep(t, c, var, t.edge_row(ei, 2), work, acc, onLeaf, inMul))
                 return true;
             work.push_back(e);
         }
         for (keel::i32 ei = first; ei < first + nEdges; ++ei) {
-            if (t.edgeRow(ei, 0) != kTagAny || !t.edgeRow(ei, 4))
+            if (t.edge_row(ei, 0) != as<i32>(Tag::Any) || !t.edge_row(ei, 4))
                 continue;
-            const keel::StringRef vName = t.str(t.edgeRow(ei, 1));
+            const keel::StringRef vName = t.str(t.edge_row(ei, 1));
             if (findBinding(acc, vName) != nullptr)
                 continue;
             work.pop_back();
             acc.push_back(Binding{vName, one});
-            if (matchStep(t, c, var, t.edgeRow(ei, 2), work, acc, onLeaf, inMul))
+            if (matchStep(t, c, var, t.edge_row(ei, 2), work, acc, onLeaf, inMul))
                 return true;
             acc.pop_back();
             work.push_back(e);
@@ -156,14 +158,14 @@ bool matchStep(const RuleTables &t, Ctx &c, Expr var, keel::i32 node,
     //       fresh wildcard);
     //   3b. unbound wildcard edges (fresh pattern variable).
     for (keel::i32 ei = first; ei < first + nEdges; ++ei) {
-        const keel::i32 tag = t.edgeRow(ei, 0);
-        if (tag == kTagAny)
+        const keel::i32 tag = t.edge_row(ei, 0);
+        if (tag == as<i32>(Tag::Any))
             continue;
-        const keel::i32 valId = t.edgeRow(ei, 1);
-        const keel::i32 next = t.edgeRow(ei, 2);
-        const keel::i32 arity = t.edgeRow(ei, 3);
+        const keel::i32 valId = t.edge_row(ei, 1);
+        const keel::i32 next = t.edge_row(ei, 2);
+        const keel::i32 arity = t.edge_row(ei, 3);
         if (!exprMatchesTerm(t, c, e, var, tag, valId) ||
-            keel::as<keel::i32>(c.childCount(e)) != arity)
+            keel::as<keel::i32>(c.child_count(e)) != arity)
             continue;
 
         if ((c.kind(e) == NodeKind::Mul && arity >= 2 && arity <= 4) ||
@@ -183,11 +185,11 @@ bool matchStep(const RuleTables &t, Ctx &c, Expr var, keel::i32 node,
                 perm.begin(), perm.begin() + keel::as<keel::usize>(arity)));
         } else {
             work.pop_back();
-            for (keel::usize ci = c.childCount(e); ci > 0; --ci)
+            for (keel::usize ci = c.child_count(e); ci > 0; --ci)
                 work.push_back(c.child(e, ci - 1));
             if (matchStep(t, c, var, next, work, acc, onLeaf, inMul))
                 return true;
-            work.resize(work.size() - c.childCount(e));
+            work.resize(work.size() - c.child_count(e));
             work.push_back(e);
         }
     }
@@ -195,18 +197,18 @@ bool matchStep(const RuleTables &t, Ctx &c, Expr var, keel::i32 node,
     if (c.kind(e) != NodeKind::Mul) {
         const Expr one = c.one();
         for (keel::i32 ei = first; ei < first + nEdges; ++ei) {
-            if (t.edgeRow(ei, 0) != kTagOp ||
-                keel::StringRef(t.str(t.edgeRow(ei, 1))) != "*" ||
-                t.edgeRow(ei, 3) != 2)
+            if (t.edge_row(ei, 0) != as<i32>(Tag::Op) ||
+                keel::StringRef(t.str(t.edge_row(ei, 1))) != "*" ||
+                t.edge_row(ei, 3) != 2)
                 continue;
-            const keel::i32 next = t.edgeRow(ei, 2);
-            const keel::i32 vFirst = t.nodeRow(next, 2);
-            const keel::i32 vCount = t.nodeRow(next, 3);
+            const keel::i32 next = t.edge_row(ei, 2);
+            const keel::i32 vFirst = t.node_row(next, 2);
+            const keel::i32 vCount = t.node_row(next, 3);
             for (keel::i32 ve = vFirst; ve < vFirst + vCount; ++ve) {
-                if (t.edgeRow(ve, 0) != kTagAny || !t.edgeRow(ve, 4))
+                if (t.edge_row(ve, 0) != as<i32>(Tag::Any) || !t.edge_row(ve, 4))
                     continue;
-                const keel::StringRef vName = t.str(t.edgeRow(ve, 1));
-                const keel::i32 afterV = t.edgeRow(ve, 2);
+                const keel::StringRef vName = t.str(t.edge_row(ve, 1));
+                const keel::i32 afterV = t.edge_row(ve, 2);
                 const Binding *existing = findBinding(acc, vName);
                 if (existing && !(existing->value == one))
                     continue;
@@ -220,21 +222,21 @@ bool matchStep(const RuleTables &t, Ctx &c, Expr var, keel::i32 node,
         }
     }
 
-    if (c.kind(e) == NodeKind::Add && c.childCount(e) == 2) {
+    if (c.kind(e) == NodeKind::Add && c.child_count(e) == 2) {
         const Expr zero = c.zero();
         for (keel::i32 ei = first; ei < first + nEdges; ++ei) {
-            if (t.edgeRow(ei, 0) != kTagOp ||
-                keel::StringRef(t.str(t.edgeRow(ei, 1))) != "+" ||
-                t.edgeRow(ei, 3) != 3)
+            if (t.edge_row(ei, 0) != as<i32>(Tag::Op) ||
+                keel::StringRef(t.str(t.edge_row(ei, 1))) != "+" ||
+                t.edge_row(ei, 3) != 3)
                 continue;
-            const keel::i32 next = t.edgeRow(ei, 2);
-            const keel::i32 vFirst = t.nodeRow(next, 2);
-            const keel::i32 vCount = t.nodeRow(next, 3);
+            const keel::i32 next = t.edge_row(ei, 2);
+            const keel::i32 vFirst = t.node_row(next, 2);
+            const keel::i32 vCount = t.node_row(next, 3);
             for (keel::i32 ve = vFirst; ve < vFirst + vCount; ++ve) {
-                if (t.edgeRow(ve, 0) != kTagAny || !t.edgeRow(ve, 4))
+                if (t.edge_row(ve, 0) != as<i32>(Tag::Any) || !t.edge_row(ve, 4))
                     continue;
-                const keel::StringRef vName = t.str(t.edgeRow(ve, 1));
-                const keel::i32 afterV = t.edgeRow(ve, 2);
+                const keel::StringRef vName = t.str(t.edge_row(ve, 1));
+                const keel::i32 afterV = t.edge_row(ve, 2);
                 const Binding *existing = findBinding(acc, vName);
                 if (existing && !(existing->value == zero))
                     continue;
@@ -260,18 +262,18 @@ bool matchStep(const RuleTables &t, Ctx &c, Expr var, keel::i32 node,
         c.kind(e) != NodeKind::Number) {
         const Expr zero = c.zero();
         for (keel::i32 ei = first; ei < first + nEdges; ++ei) {
-            if (t.edgeRow(ei, 0) != kTagOp ||
-                keel::StringRef(t.str(t.edgeRow(ei, 1))) != "+" ||
-                t.edgeRow(ei, 3) != 2)
+            if (t.edge_row(ei, 0) != as<i32>(Tag::Op) ||
+                keel::StringRef(t.str(t.edge_row(ei, 1))) != "+" ||
+                t.edge_row(ei, 3) != 2)
                 continue;
-            const keel::i32 next = t.edgeRow(ei, 2);
-            const keel::i32 vFirst = t.nodeRow(next, 2);
-            const keel::i32 vCount = t.nodeRow(next, 3);
+            const keel::i32 next = t.edge_row(ei, 2);
+            const keel::i32 vFirst = t.node_row(next, 2);
+            const keel::i32 vCount = t.node_row(next, 3);
             for (keel::i32 ve = vFirst; ve < vFirst + vCount; ++ve) {
-                if (t.edgeRow(ve, 0) != kTagAny || !t.edgeRow(ve, 4))
+                if (t.edge_row(ve, 0) != as<i32>(Tag::Any) || !t.edge_row(ve, 4))
                     continue;
-                const keel::StringRef vName = t.str(t.edgeRow(ve, 1));
-                const keel::i32 afterV = t.edgeRow(ve, 2);
+                const keel::StringRef vName = t.str(t.edge_row(ve, 1));
+                const keel::i32 afterV = t.edge_row(ve, 2);
                 const Binding *existing = findBinding(acc, vName);
                 if (existing && !(existing->value == zero))
                     continue;
@@ -288,14 +290,14 @@ bool matchStep(const RuleTables &t, Ctx &c, Expr var, keel::i32 node,
     if ((node != 0 || c.kind(e) == NodeKind::Func) &&
         c.kind(e) != NodeKind::Pow && c.kind(e) != NodeKind::Number) {
         for (keel::i32 ei = first; ei < first + nEdges; ++ei) {
-            if (t.edgeRow(ei, 0) != kTagOp ||
-                keel::StringRef(t.str(t.edgeRow(ei, 1))) != "^" ||
-                t.edgeRow(ei, 3) != 2)
+            if (t.edge_row(ei, 0) != as<i32>(Tag::Op) ||
+                keel::StringRef(t.str(t.edge_row(ei, 1))) != "^" ||
+                t.edge_row(ei, 3) != 2)
                 continue;
             work.pop_back();
             work.push_back(Expr());
             work.push_back(e);
-            if (matchStep(t, c, var, t.edgeRow(ei, 2), work, acc, onLeaf, inMul))
+            if (matchStep(t, c, var, t.edge_row(ei, 2), work, acc, onLeaf, inMul))
                 return true;
             work.pop_back();
             work.pop_back();
@@ -304,27 +306,27 @@ bool matchStep(const RuleTables &t, Ctx &c, Expr var, keel::i32 node,
     }
 
     for (keel::i32 ei = first; ei < first + nEdges; ++ei) {
-        if (t.edgeRow(ei, 0) != kTagAny)
+        if (t.edge_row(ei, 0) != as<i32>(Tag::Any))
             continue;
-        const keel::StringRef vName = t.str(t.edgeRow(ei, 1));
+        const keel::StringRef vName = t.str(t.edge_row(ei, 1));
         const Binding *existing = findBinding(acc, vName);
         if (!existing || !(existing->value == e))
             continue;
         work.pop_back();
-        if (matchStep(t, c, var, t.edgeRow(ei, 2), work, acc, onLeaf, inMul))
+        if (matchStep(t, c, var, t.edge_row(ei, 2), work, acc, onLeaf, inMul))
             return true;
         work.push_back(e);
     }
 
     for (keel::i32 ei = first; ei < first + nEdges; ++ei) {
-        if (t.edgeRow(ei, 0) != kTagAny)
+        if (t.edge_row(ei, 0) != as<i32>(Tag::Any))
             continue;
-        const keel::StringRef vName = t.str(t.edgeRow(ei, 1));
+        const keel::StringRef vName = t.str(t.edge_row(ei, 1));
         if (findBinding(acc, vName) != nullptr)
             continue;
         work.pop_back();
         acc.push_back(Binding{vName, e});
-        if (matchStep(t, c, var, t.edgeRow(ei, 2), work, acc, onLeaf, inMul))
+        if (matchStep(t, c, var, t.edge_row(ei, 2), work, acc, onLeaf, inMul))
             return true;
         acc.pop_back();
         work.push_back(e);
@@ -335,34 +337,32 @@ bool matchStep(const RuleTables &t, Ctx &c, Expr var, keel::i32 node,
 
 } // namespace
 
-keel::i32 matchFirst(const RuleTables &t, Ctx &c, Expr e,
-               keel::Array<Binding> &bindings)
+Result<RubiMatch> match_first(const RuleTables &t, Ctx &c, Expr e)
 {
-    keel::i32 matchedRule = -1;
+    RubiMatch out{};
     keel::Array<Expr> work{e};
     keel::Array<Binding> acc;
-    matchStep(t, c, c.symbol("x"), 0, work, acc,
+    const bool matched = matchStep(t, c, c.symbol("x"), 0, work, acc,
               [&](keel::i32 rule, keel::ArrayRef<Binding> bnd) {
-                  matchedRule = rule;
-                  bindings = keel::Array<Binding>::from(bnd);
+                  out.rule_id = rule;
+                  out.bindings = keel::Array<Binding>::from(bnd);
                   return true;
               });
-    return matchedRule;
+    if (!matched || out.rule_id < 0) {
+        return Error{ErrorCode::NotFound};
+    }
+    return out;
 }
 
-RuleTables sliceTables()
+RuleTables slice_tables() noexcept
 {
-    // The generated arrays are file-static in the included .inc and
-    // live in THIS translation unit - no extern declarations.
     RuleTables t;
-    t.strings = kStrings;
-    t.stringCount = &kStringCount;
-    t.nodes = kNodes;
-    t.edges = kEdges;
-    t.repTerms = kRepTerms;
-    t.condTerms = kCondTerms;
-    t.rules = kRules;
-    t.ruleCount = &kRuleCount;
+    t.strings = ArrayRef<const char*>(kStrings);
+    t.nodes = ArrayRef<i32>(kNodes);
+    t.edges = ArrayRef<i32>(kEdges);
+    t.rep_terms = ArrayRef<i32>(kRepTerms);
+    t.cond_terms = ArrayRef<i32>(kCondTerms);
+    t.rules = ArrayRef<i32>(kRules);
     return t;
 }
 
@@ -374,7 +374,7 @@ bool mentionsVarRec(Ctx &c, Expr e, Expr var)
 {
     if (e == var)
         return true;
-    for (keel::usize i = 0; i < c.childCount(e); ++i)
+    for (keel::usize i = 0; i < c.child_count(e); ++i)
         if (mentionsVarRec(c, c.child(e, i), var))
             return true;
     return false;
@@ -389,18 +389,18 @@ namespace {
 // subtree size is itself 1 + its children's sizes (induction on the
 // same rule). Every consumer MUST go through child(), never
 // childOff + k.
-keel::i32 subtreeSize(const keel::i32 *terms, keel::i32 term);
+keel::i32 subtreeSize(keel::ArrayRef<keel::i32> terms, keel::i32 term);
 
-keel::i32 childOf(const keel::i32 *terms, keel::i32 term, keel::i32 k)
+keel::i32 childOf(keel::ArrayRef<keel::i32> terms, keel::i32 term, keel::i32 k)
 {
-    const keel::i32 childOff = terms[term * 4 + 2];
-    keel::i32 pos = childOff;
+    const keel::i32 child_off = terms[term * 4 + 2];
+    keel::i32 pos = child_off;
     for (keel::i32 i = 0; i < k; ++i)
         pos += subtreeSize(terms, pos);
     return pos;
 }
 
-keel::i32 subtreeSize(const keel::i32 *terms, keel::i32 term)
+keel::i32 subtreeSize(keel::ArrayRef<keel::i32> terms, keel::i32 term)
 {
     keel::i32 total = 1;
     const keel::i32 nkids = terms[term * 4 + 3];
@@ -414,7 +414,7 @@ constexpr keel::i32 kMaxRubiDepth = 8;
 Expr rubiApplyDepth(const RuleTables &t, Ctx &c, Expr e, Expr var, keel::i32 depth,
                     Budget *budget = nullptr);
 
-bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
+bool evalCondition(const RuleTables &t, keel::ArrayRef<keel::i32> terms, Ctx &c,
                    Expr currentE, Expr var, keel::ArrayRef<Binding> bnd,
                    keel::i32 term, keel::i32 depth);
 
@@ -423,21 +423,21 @@ bool nthRootExact(const BigInt &m, keel::u64 n, BigInt &root)
 {
     if (m.signum() < 0 || n < 2)
         return false;
-    if (m.isZero() || m == BigInt(1)) {
+    if (m.is_zero() || m == BigInt(1)) {
         root = m;
         return true;
     }
     if (n == 2)
-        return m.sqrtExact(root);
+        return detail::sqrt_exact_into(m, root);
     BigInt lo(1), hi(2);
-    while (BigInt::powUInt(hi, n) < m) {
+    while (BigInt::pow_u64(hi, n) < m) {
         lo = hi;
         hi = hi * BigInt(2);
     }
     while (lo <= hi) {
         BigInt mid, rem;
-        BigInt::divMod(lo + hi, BigInt(2), mid, rem);
-        const BigInt p = BigInt::powUInt(mid, n);
+        BigInt::div_mod(lo + hi, BigInt(2), mid, rem);
+        const BigInt p = BigInt::pow_u64(mid, n);
         if (p == m) {
             root = mid;
             return true;
@@ -454,18 +454,18 @@ bool nthRootExact(const BigInt &m, keel::u64 n, BigInt &root)
 // rational or rational-radical constant expression.
 Expr extractNumerDenom(Ctx &c, Expr arg, bool isDenom)
 {
-    if (arg.isNull())
+    if (arg.is_null())
         return Expr();
     if (c.kind(arg) == NodeKind::Number) {
-        const Rational &v = c.numberValue(arg);
+        const Rational &v = c.number_value(arg);
         return isDenom ? c.number(Rational(v.den(), BigInt(1)))
                        : c.number(Rational(v.num(), BigInt(1)));
     }
     if (c.kind(arg) == NodeKind::Pow &&
         c.kind(c.child(arg, 0)) == NodeKind::Number &&
         c.kind(c.child(arg, 1)) == NodeKind::Number) {
-        const Rational &v = c.numberValue(c.child(arg, 0));
-        const Rational &e = c.numberValue(c.child(arg, 1));
+        const Rational &v = c.number_value(c.child(arg, 0));
+        const Rational &e = c.number_value(c.child(arg, 1));
         if (v.signum() <= 0)
             return Expr();
         if (e.signum() > 0) {
@@ -477,10 +477,10 @@ Expr extractNumerDenom(Ctx &c, Expr arg, bool isDenom)
     }
     if (c.kind(arg) == NodeKind::Mul) {
         keel::Array<Expr> parts;
-        parts.reserve(c.childCount(arg));
-        for (keel::usize i = 0; i < c.childCount(arg); ++i) {
+        parts.reserve(c.child_count(arg));
+        for (keel::usize i = 0; i < c.child_count(arg); ++i) {
             const Expr p = extractNumerDenom(c, c.child(arg, i), isDenom);
-            if (p.isNull())
+            if (p.is_null())
                 return Expr();
             parts.push_back(p);
         }
@@ -492,12 +492,12 @@ Expr extractNumerDenom(Ctx &c, Expr arg, bool isDenom)
 // Distribute factor `v` across an Add node `u` (or return `u * v`).
 Expr distributeMul(Ctx &c, Expr u, Expr v)
 {
-    if (u.isNull() || v.isNull())
+    if (u.is_null() || v.is_null())
         return Expr();
     if (c.kind(u) == NodeKind::Add) {
         keel::Array<Expr> parts;
-        parts.reserve(c.childCount(u));
-        for (keel::usize i = 0; i < c.childCount(u); ++i)
+        parts.reserve(c.child_count(u));
+        for (keel::usize i = 0; i < c.child_count(u); ++i)
             parts.push_back(c.mul({v, c.child(u, i)}));
         return c.add(parts);
     }
@@ -510,18 +510,18 @@ Expr distributeMul(Ctx &c, Expr u, Expr v)
 Expr expandPolyTimesBinomialPow(Ctx &c, const UPoly &P, const UPoly &B,
                                 Expr BExpr, const Rational &r, Expr var)
 {
-    if (B.deg() < 1 || P.isZero())
+    if (B.deg() < 1 || P.is_zero())
         return c.zero();
     UPoly cur = P;
     Rational expK = r;
     keel::Array<Expr> sumTerms;
-    while (!cur.isZero()) {
+    while (!cur.is_zero()) {
         UPoly Q, R;
-        UPoly::divMod(cur, B, Q, R);
-        if (!R.isZero()) {
+        UPoly::div_mod(cur, B, Q, R);
+        if (!R.is_zero()) {
             const keel::usize rDeg = keel::as<keel::usize>(R.deg());
             for (keel::usize i = 0; i <= rDeg; ++i) {
-                if (R.coeff(i).isZero())
+                if (R.coeff(i).is_zero())
                     continue;
                 Expr mono = c.number(R.coeff(i));
                 if (i > 0) {
@@ -529,7 +529,7 @@ Expr expandPolyTimesBinomialPow(Ctx &c, const UPoly &P, const UPoly &B,
                         {mono, c.pow(var, c.number(keel::as<keel::i64>(i)))});
                 }
                 const Expr bPow = c.pow(BExpr, c.number(expK));
-                if (bPow.isNull())
+                if (bPow.is_null())
                     return Expr();
                 sumTerms.push_back(c.mul({mono, bPow}));
             }
@@ -545,7 +545,7 @@ Expr expandPolyTimesBinomialPow(Ctx &c, const UPoly &P, const UPoly &B,
 // functions over coprime binomial denominators.
 Expr expandIntegrandExpr(Ctx &c, Expr u, Expr var)
 {
-    if (u.isNull())
+    if (u.is_null())
         return Expr();
     if (c.kind(u) == NodeKind::Pow) {
         // Keep pure binomial quadratics (a + b*x^2)^p on 1.1.2.1's reduction
@@ -553,10 +553,10 @@ Expr expandIntegrandExpr(Ctx &c, Expr u, Expr var)
         // polynomials, and non-polynomial bases.
         UPoly N, D;
         if (c.kind(c.child(u, 1)) == NodeKind::Number &&
-            c.numberValue(c.child(u, 1)).den() == BigInt(1) &&
-            c.numberValue(c.child(u, 1)).signum() > 0 &&
-            (!toRational(c, c.child(u, 0), var, N, D) ||
-             (D.isConst() && (N.deg() != 2 || !N.coeff(1).isZero())))) {
+            c.number_value(c.child(u, 1)).den() == BigInt(1) &&
+            c.number_value(c.child(u, 1)).signum() > 0 &&
+            (!detail::to_rational_into(c, c.child(u, 0), var, N, D) ||
+             (D.is_const() && (N.deg() != 2 || !N.coeff(1).is_zero())))) {
             const Expr ex = c.expand(u);
             return (ex == u) ? Expr() : ex;
         }
@@ -567,9 +567,9 @@ Expr expandIntegrandExpr(Ctx &c, Expr u, Expr var)
 
     // Case 1: pure polynomial in var.
     UPoly N, D;
-    if (toRational(c, u, var, N, D) && !D.isZero() && D.isConst()) {
+    if (detail::to_rational_into(c, u, var, N, D) && !D.is_zero() && D.is_const()) {
         const UPoly P = N * UPoly(Rational(keel::i64{1}) / D.coeff(0));
-        const Expr ex = c.expand(toExpr(c, P, var));
+        const Expr ex = c.expand(to_expr(c, P, var));
         return (ex == u) ? Expr() : ex;
     }
 
@@ -583,20 +583,20 @@ Expr expandIntegrandExpr(Ctx &c, Expr u, Expr var)
     };
     UPoly polyProd(Rational(keel::i64{1}));
     keel::Array<BinomFactor> nonPoly;
-    for (keel::usize i = 0; i < c.childCount(u); ++i) {
+    for (keel::usize i = 0; i < c.child_count(u); ++i) {
         const Expr ch = c.child(u, i);
         UPoly nCh, dCh;
-        if (toRational(c, ch, var, nCh, dCh) && !dCh.isZero() && dCh.isConst()) {
+        if (detail::to_rational_into(c, ch, var, nCh, dCh) && !dCh.is_zero() && dCh.is_const()) {
             polyProd = polyProd * nCh *
                        UPoly(Rational(keel::i64{1}) / dCh.coeff(0));
             continue;
         }
         if (c.kind(ch) == NodeKind::Pow &&
             c.kind(c.child(ch, 1)) == NodeKind::Number) {
-            const Rational r = c.numberValue(c.child(ch, 1));
+            const Rational r = c.number_value(c.child(ch, 1));
             UPoly nB, dB;
-            if (toRational(c, c.child(ch, 0), var, nB, dB) && !dB.isZero() &&
-                dB.isConst() && nB.deg() >= 1) {
+            if (detail::to_rational_into(c, c.child(ch, 0), var, nB, dB) && !dB.is_zero() &&
+                dB.is_const() && nB.deg() >= 1) {
                 const UPoly B =
                     nB * UPoly(Rational(keel::i64{1}) / dB.coeff(0));
                 nonPoly.push_back({c.child(ch, 0), B, r});
@@ -611,7 +611,7 @@ Expr expandIntegrandExpr(Ctx &c, Expr u, Expr var)
         const BinomFactor &bf = nonPoly[0];
         const Expr ex = expandPolyTimesBinomialPow(
             c, polyProd, bf.basePoly, bf.baseExpr, bf.exp, var);
-        return (ex.isNull() || ex == u) ? Expr() : ex;
+        return (ex.is_null() || ex == u) ? Expr() : ex;
     }
 
     // Case 3: P(x) * B_1(x)^r_1 * B_2(x)^r_2 ... where all but one have
@@ -631,7 +631,7 @@ Expr expandIntegrandExpr(Ctx &c, Expr u, Expr var)
             UPoly totalDen(Rational(keel::i64{1}));
             for (const BinomFactor &bf : nonPoly) {
                 keel::i64 m = 0;
-                if (!(-bf.exp.num()).fitsInt64(m) || m <= 0 || m > 12)
+                if (!detail::fits_i64_into((-bf.exp.num()), m) || m <= 0 || m > 12)
                     return Expr();
                 UPoly di(Rational(keel::i64{1}));
                 for (keel::i64 k = 0; k < m; ++k)
@@ -640,42 +640,42 @@ Expr expandIntegrandExpr(Ctx &c, Expr u, Expr var)
                 totalDen = totalDen * di;
             }
             UPoly quot, rem;
-            UPoly::divMod(polyProd, totalDen, quot, rem);
+            UPoly::div_mod(polyProd, totalDen, quot, rem);
             keel::Array<Expr> pieces;
-            if (!quot.isZero())
-                pieces.push_back(c.expand(toExpr(c, quot, var)));
+            if (!quot.is_zero())
+                pieces.push_back(c.expand(to_expr(c, quot, var)));
 
             UPoly curNum = rem;
             UPoly curDen = totalDen;
             for (keel::usize i = 0; i < nonPoly.size(); ++i) {
                 const UPoly &Di = denFactors[i];
                 UPoly otherDen, dummyRem;
-                UPoly::divMod(curDen, Di, otherDen, dummyRem);
+                UPoly::div_mod(curDen, Di, otherDen, dummyRem);
                 UPoly numI;
                 if (i + 1 == nonPoly.size()) {
                     numI = curNum;
                 } else {
                     if (UPoly::gcd(otherDen, Di).deg() != 0)
                         return Expr(); // not coprime
-                    const UPoly invOther = UPoly::invMod(otherDen, Di);
+                    const UPoly invOther = UPoly::inv_mod(otherDen, Di);
                     numI = (curNum * invOther) % Di;
                     UPoly nextNum, checkRem;
-                    UPoly::divMod(curNum - numI * otherDen, Di, nextNum,
+                    UPoly::div_mod(curNum - numI * otherDen, Di, nextNum,
                                   checkRem);
                     curNum = nextNum;
                     curDen = otherDen;
                 }
-                if (!numI.isZero()) {
+                if (!numI.is_zero()) {
                     const Expr part = expandPolyTimesBinomialPow(
                         c, numI, nonPoly[i].basePoly, nonPoly[i].baseExpr,
                         nonPoly[i].exp, var);
-                    if (part.isNull())
+                    if (part.is_null())
                         return Expr();
                     pieces.push_back(part);
                 }
             }
             const Expr ex = pieces.empty() ? c.zero() : c.add(pieces);
-            return (ex.isNull() || ex == u) ? Expr() : ex;
+            return (ex.is_null() || ex == u) ? Expr() : ex;
         }
     }
     return Expr();
@@ -685,36 +685,36 @@ Expr expandIntegrandExpr(Ctx &c, Expr u, Expr var)
 // resolving bound pattern names and executing Rubi/Mathematica helper
 // heads. Returns a null Expr for unsupported heads or invalid domain
 // operations (honest decline).
-Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
+Expr buildReplacement(const RuleTables &t, keel::ArrayRef<keel::i32> terms, Ctx &c,
                       Expr currentE, Expr var,
                       keel::ArrayRef<Binding> bnd,
                       keel::i32 term, keel::i32 depth, Budget *budget = nullptr)
 {
-    if (budget && !budget->ok())
+    if (budget && !budget->is_ok())
         return Expr();
-    const keel::i32 tag = t.termRow(terms, term, 0);
-    const keel::i32 valId = t.termRow(terms, term, 1);
-    const keel::i32 nkids = t.termRow(terms, term, 3);
+    const keel::i32 tag = t.term_row(terms, term, 0);
+    const keel::i32 valId = t.term_row(terms, term, 1);
+    const keel::i32 nkids = t.term_row(terms, term, 3);
     switch (tag) {
-    case kTagNum: {
+    case as<i32>(Tag::Num): {
         Rational r;
-        if (!Rational::tryParse(r, t.str(valId)))
+        if (!detail::try_parse_rational(r, t.str(valId)))
             return Expr();
         return c.number(r);
     }
-    case kTagSym: {
+    case as<i32>(Tag::Sym): {
         const keel::StringRef s = t.str(valId);
         for (const Binding &b : bnd)
             if (b.name == s)
                 return b.value;
         if (s == "x" ||
-            (c.kind(var) == NodeKind::Symbol && c.symbolName(var) == s))
+            (c.kind(var) == NodeKind::Symbol && c.symbol_name(var) == s))
             return var; // the integration variable itself
         if (s == "E")
             return c.symbol("e");
         return Expr(); // genuinely unbound
     }
-    case kTagHead: {
+    case as<i32>(Tag::Head): {
         const keel::StringRef head = t.str(valId);
         if (nkids == 1 && (head == "Exp" || head == "Log" ||
                            head == "ArcTan" || head == "ArcCot" ||
@@ -736,7 +736,7 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
             const Expr arg = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 0), depth,
                 budget);
-            if (arg.isNull())
+            if (arg.is_null())
                 return Expr();
             if (head == "Exp") return c.func("exp", arg);
             if (head == "Log") return c.func("log", arg);
@@ -764,14 +764,14 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
         if (nkids == 1 && head == "Sqrt") {
             const Expr arg = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 0), depth);
-            if (arg.isNull())
+            if (arg.is_null())
                 return Expr();
             if (c.kind(arg) == NodeKind::Number) {
-                const Rational &v = c.numberValue(arg);
+                const Rational &v = c.number_value(arg);
                 if (v.signum() < 0)
                     return Expr();
                 BigInt rn, rd;
-                if (v.num().sqrtExact(rn) && v.den().sqrtExact(rd))
+                if (detail::sqrt_exact_into(v.num(), rn) && detail::sqrt_exact_into(v.den(), rd))
                     return c.number(Rational(rn, rd));
             }
             return c.pow(arg,
@@ -785,7 +785,7 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
             const Expr arg = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 0), depth,
                 budget);
-            if (arg.isNull())
+            if (arg.is_null())
                 return Expr();
             if (head == "Simplify" || head == "FullSimplify" ||
                 head == "ActivateTrig")
@@ -796,9 +796,9 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
                 return extractNumerDenom(c, arg, true);
             if (c.kind(arg) != NodeKind::Number)
                 return Expr();
-            const Rational &v = c.numberValue(arg);
+            const Rational &v = c.number_value(arg);
             BigInt q, r;
-            BigInt::divMod(v.num(), v.den(), q, r);
+            BigInt::div_mod(v.num(), v.den(), q, r);
             if (head == "IntPart")
                 return c.number(Rational(q, BigInt(1)));
             return c.number(Rational(r, v.den()));
@@ -825,7 +825,7 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
             const Expr xArg = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 1), depth,
                 budget);
-            if (u.isNull() || xArg.isNull())
+            if (u.is_null() || xArg.is_null())
                 return Expr();
             const bool wantFree = (head == "FreeFactors");
             if (c.kind(u) != NodeKind::Mul) {
@@ -833,7 +833,7 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
                 return (isFree == wantFree) ? u : c.one();
             }
             keel::Array<Expr> parts;
-            for (keel::usize i = 0; i < c.childCount(u); ++i) {
+            for (keel::usize i = 0; i < c.child_count(u); ++i) {
                 const Expr ch = c.child(u, i);
                 const bool isFree = !mentionsVarRec(c, ch, xArg);
                 if (isFree == wantFree)
@@ -852,28 +852,28 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
         }
         if (nkids == 2 && (head == "With" || head == "Module")) {
             const keel::i32 listTerm = childOf(terms, term, 0);
-            if (t.termRow(terms, listTerm, 0) != kTagOp ||
-                keel::StringRef(t.str(t.termRow(terms, listTerm, 1))) != "list")
+            if (t.term_row(terms, listTerm, 0) != as<i32>(Tag::Op) ||
+                keel::StringRef(t.str(t.term_row(terms, listTerm, 1))) != "list")
                 return Expr();
             keel::Array<Binding> localBnd = keel::Array<Binding>::from(bnd);
-            const keel::i32 nDecls = t.termRow(terms, listTerm, 3);
+            const keel::i32 nDecls = t.term_row(terms, listTerm, 3);
             for (keel::i32 i = 0; i < nDecls; ++i) {
                 const keel::i32 decl = childOf(terms, listTerm, i);
-                if (t.termRow(terms, decl, 0) == kTagSym)
+                if (t.term_row(terms, decl, 0) == as<i32>(Tag::Sym))
                     continue; // uninitialized Module variable
-                if (t.termRow(terms, decl, 0) != kTagOp ||
-                    keel::StringRef(t.str(t.termRow(terms, decl, 1))) != "bind" ||
-                    t.termRow(terms, decl, 3) != 2)
+                if (t.term_row(terms, decl, 0) != as<i32>(Tag::Op) ||
+                    keel::StringRef(t.str(t.term_row(terms, decl, 1))) != "bind" ||
+                    t.term_row(terms, decl, 3) != 2)
                     return Expr();
                 const keel::i32 lhs = childOf(terms, decl, 0);
                 const keel::i32 rhs = childOf(terms, decl, 1);
-                if (t.termRow(terms, lhs, 0) != kTagSym)
+                if (t.term_row(terms, lhs, 0) != as<i32>(Tag::Sym))
                     return Expr();
                 const Expr val = buildReplacement(
                     t, terms, c, currentE, var, localBnd, rhs, depth, budget);
-                if (val.isNull())
+                if (val.is_null())
                     return Expr();
-                upsertBinding(localBnd, t.str(t.termRow(terms, lhs, 1)), val);
+                upsertBinding(localBnd, t.str(t.term_row(terms, lhs, 1)), val);
             }
             return buildReplacement(
                 t, terms, c, currentE, var, localBnd, childOf(terms, term, 1),
@@ -886,20 +886,20 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
             const Expr subExpr = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 2), depth,
                 budget);
-            if (xSym.isNull() || !(xSym == var) || subExpr.isNull())
+            if (xSym.is_null() || !(xSym == var) || subExpr.is_null())
                 return Expr();
             const Expr body = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 0), depth,
                 budget);
-            if (body.isNull())
+            if (body.is_null())
                 return Expr();
             return c.subs(body, var, subExpr);
         }
         if (nkids == 2 && head == "ReplaceAll") {
             const keel::i32 ruleTerm = childOf(terms, term, 1);
-            if (t.termRow(terms, ruleTerm, 0) != kTagOp ||
-                keel::StringRef(t.str(t.termRow(terms, ruleTerm, 1))) != "->" ||
-                t.termRow(terms, ruleTerm, 3) != 2)
+            if (t.term_row(terms, ruleTerm, 0) != as<i32>(Tag::Op) ||
+                keel::StringRef(t.str(t.term_row(terms, ruleTerm, 1))) != "->" ||
+                t.term_row(terms, ruleTerm, 3) != 2)
                 return Expr();
             const Expr u = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 0), depth,
@@ -910,7 +910,7 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
             const Expr to = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, ruleTerm, 1),
                 depth, budget);
-            if (u.isNull() || from.isNull() || to.isNull())
+            if (u.is_null() || from.is_null() || to.is_null())
                 return Expr();
             return c.subs(u, from, to);
         }
@@ -923,7 +923,7 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 1), depth);
             const Expr xArg = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 2), depth);
-            if (powExpr.isNull() || u.isNull() || !(xArg == var))
+            if (powExpr.is_null() || u.is_null() || !(xArg == var))
                 return Expr();
             keel::i64 k = 1;
             if (powExpr == var) {
@@ -931,50 +931,50 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
             } else if (c.kind(powExpr) == NodeKind::Pow &&
                        c.child(powExpr, 0) == var &&
                        c.kind(c.child(powExpr, 1)) == NodeKind::Number &&
-                       c.numberValue(c.child(powExpr, 1)).den() == BigInt(1) &&
-                       c.numberValue(c.child(powExpr, 1)).num().fitsInt64(k) &&
+                       c.number_value(c.child(powExpr, 1)).den() == BigInt(1) &&
+                       detail::fits_i64_into(c.number_value(c.child(powExpr, 1)).num(), k) &&
                        k >= 1) {
                 // ok
             } else {
                 return Expr();
             }
             UPoly N, D;
-            if (!toRational(c, u, var, N, D) || !D.isConst() || D.isZero())
+            if (!detail::to_rational_into(c, u, var, N, D) || !D.is_const() || D.is_zero())
                 return Expr();
-            if (N.isZero())
+            if (N.is_zero())
                 return c.zero();
             const keel::usize ku = keel::as<keel::usize>(k);
             const keel::usize nDeg = keel::as<keel::usize>(N.deg());
             keel::Array<Rational> coeffs(nDeg / ku + 1, Rational(0));
             for (keel::usize i = 0; i <= nDeg; ++i) {
-                if (N.coeff(i).isZero())
+                if (N.coeff(i).is_zero())
                     continue;
                 if (i % ku != 0)
                     return Expr();
                 coeffs[i / ku] = N.coeff(i) / D.coeff(0);
             }
-            return toExpr(c, UPoly(keel::move(coeffs)), var);
+            return to_expr(c, UPoly(keel::move(coeffs)), var);
         }
         if (nkids == 2 && (head == "Expon" || head == "Exponent")) {
             const Expr u = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 0), depth);
             const Expr xArg = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 1), depth);
-            if (u.isNull() || xArg.isNull())
+            if (u.is_null() || xArg.is_null())
                 return Expr();
             keel::i64 k = 1;
             if (!(xArg == var)) {
                 if (c.kind(xArg) == NodeKind::Pow && c.child(xArg, 0) == var &&
                     c.kind(c.child(xArg, 1)) == NodeKind::Number &&
-                    c.numberValue(c.child(xArg, 1)).den() == BigInt(1) &&
-                    c.numberValue(c.child(xArg, 1)).num().fitsInt64(k) && k >= 1) {
+                    c.number_value(c.child(xArg, 1)).den() == BigInt(1) &&
+                    detail::fits_i64_into(c.number_value(c.child(xArg, 1)).num(), k) && k >= 1) {
                     // polynomial in x^k
                 } else {
                     return Expr();
                 }
             }
             UPoly N, D;
-            if (!toRational(c, u, var, N, D) || !D.isConst() || D.isZero())
+            if (!detail::to_rational_into(c, u, var, N, D) || !D.is_const() || D.is_zero())
                 return Expr();
             return c.number(keel::as<keel::i64>(N.deg()) / k);
         }
@@ -985,19 +985,19 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 1), depth);
             const Expr kExpr = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 2), depth);
-            if (u.isNull() || xArg.isNull() || kExpr.isNull() ||
+            if (u.is_null() || xArg.is_null() || kExpr.is_null() ||
                 c.kind(kExpr) != NodeKind::Number)
                 return Expr();
             keel::i64 ki = 0;
-            const Rational &kv = c.numberValue(kExpr);
-            if (!(kv.den() == BigInt(1)) || !kv.num().fitsInt64(ki) || ki < 0)
+            const Rational &kv = c.number_value(kExpr);
+            if (!(kv.den() == BigInt(1)) || !detail::fits_i64_into(kv.num(), ki) || ki < 0)
                 return Expr();
             keel::i64 step = 1;
             if (!(xArg == var)) {
                 if (c.kind(xArg) == NodeKind::Pow && c.child(xArg, 0) == var &&
                     c.kind(c.child(xArg, 1)) == NodeKind::Number &&
-                    c.numberValue(c.child(xArg, 1)).den() == BigInt(1) &&
-                    c.numberValue(c.child(xArg, 1)).num().fitsInt64(step) &&
+                    c.number_value(c.child(xArg, 1)).den() == BigInt(1) &&
+                    detail::fits_i64_into(c.number_value(c.child(xArg, 1)).num(), step) &&
                     step >= 1) {
                     // ok
                 } else {
@@ -1005,7 +1005,7 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
                 }
             }
             UPoly N, D;
-            if (!toRational(c, u, var, N, D) || !D.isConst() || D.isZero())
+            if (!detail::to_rational_into(c, u, var, N, D) || !D.is_const() || D.is_zero())
                 return Expr();
             return c.number(
                 N.coeff(keel::as<keel::usize>(ki * step)) / D.coeff(0));
@@ -1022,26 +1022,26 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
             const Expr xArg = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 2), depth,
                 budget);
-            if (u.isNull() || v.isNull() || !(xArg == var))
+            if (u.is_null() || v.is_null() || !(xArg == var))
                 return Expr();
             UPoly Nu, Du, Nv, Dv;
-            if (!toRational(c, u, var, Nu, Du) || !Du.isConst() || Du.isZero() ||
-                !toRational(c, v, var, Nv, Dv) || !Dv.isConst() || Dv.isZero() ||
-                Nv.isZero())
+            if (!detail::to_rational_into(c, u, var, Nu, Du) || !Du.is_const() || Du.is_zero() ||
+                !detail::to_rational_into(c, v, var, Nv, Dv) || !Dv.is_const() || Dv.is_zero() ||
+                Nv.is_zero())
                 return Expr();
             const UPoly Pu = Nu * UPoly(Rational(keel::i64{1}) / Du.coeff(0));
             const UPoly Pv = Nv * UPoly(Rational(keel::i64{1}) / Dv.coeff(0));
             UPoly Q, R;
-            UPoly::divMod(Pu, Pv, Q, R);
+            UPoly::div_mod(Pu, Pv, Q, R);
             if (head == "PolynomialDivide") {
-                const Expr qExpr = c.expand(toExpr(c, Q, var));
-                if (R.isZero())
+                const Expr qExpr = c.expand(to_expr(c, Q, var));
+                if (R.is_zero())
                     return qExpr;
                 const Expr rExpr =
-                    c.mul({toExpr(c, R, var), c.pow(v, c.number(keel::i64{-1}))});
-                return Q.isZero() ? rExpr : c.add({qExpr, rExpr});
+                    c.mul({to_expr(c, R, var), c.pow(v, c.number(keel::i64{-1}))});
+                return Q.is_zero() ? rExpr : c.add({qExpr, rExpr});
             }
-            return toExpr(c, head == "PolynomialQuotient" ? Q : R, var);
+            return to_expr(c, head == "PolynomialQuotient" ? Q : R, var);
         }
         if (nkids == 2 && (head == "ExpandToSum" || head == "Expand" ||
                            head == "ExpandTrig" || head == "ExpandTrigReduce")) {
@@ -1051,7 +1051,7 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
             const Expr xArg = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 1), depth,
                 budget);
-            if (u.isNull() || !(xArg == var))
+            if (u.is_null() || !(xArg == var))
                 return Expr();
             return c.expand(u);
         }
@@ -1065,7 +1065,7 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
             const Expr xArg = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 2), depth,
                 budget);
-            if (v.isNull() || u.isNull() || !(xArg == var))
+            if (v.is_null() || u.is_null() || !(xArg == var))
                 return Expr();
             return distributeMul(c, c.expand(u), c.expand(v));
         }
@@ -1079,10 +1079,10 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
             const Expr xArg = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 4), depth,
                 budget);
-            if (u.isNull() || v.isNull() || !(xArg == var))
+            if (u.is_null() || v.is_null() || !(xArg == var))
                 return Expr();
             const Expr ex = expandIntegrandExpr(c, c.mul({u, v}), var);
-            return !ex.isNull() ? ex : distributeMul(c, c.expand(v), u);
+            return !ex.is_null() ? ex : distributeMul(c, c.expand(v), u);
         }
         if ((nkids == 2 || nkids == 3) && head == "ExpandIntegrand") {
             if (nkids == 2) {
@@ -1092,7 +1092,7 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
                 const Expr xArg = buildReplacement(
                     t, terms, c, currentE, var, bnd, childOf(terms, term, 1),
                     depth, budget);
-                if (u.isNull() || !(xArg == var))
+                if (u.is_null() || !(xArg == var))
                     return Expr();
                 return expandIntegrandExpr(c, u, var);
             }
@@ -1105,13 +1105,13 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
             const Expr xArg = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 2), depth,
                 budget);
-            if (v.isNull() || u.isNull() || !(xArg == var))
+            if (v.is_null() || u.is_null() || !(xArg == var))
                 return Expr();
             Expr exU = expandIntegrandExpr(c, u, var);
-            if (exU.isNull() &&
+            if (exU.is_null() &&
                 (c.kind(u) == NodeKind::Add || c.kind(u) == NodeKind::Pow))
                 exU = c.expand(u);
-            if (exU.isNull())
+            if (exU.is_null())
                 return Expr();
             return distributeMul(c, exU, c.expand(v));
         }
@@ -1124,7 +1124,7 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
             const Expr iVar = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 1), depth,
                 budget);
-            if (integrand.isNull() || c.kind(iVar) != NodeKind::Symbol)
+            if (integrand.is_null() || c.kind(iVar) != NodeKind::Symbol)
                 return Expr();
             if (integrand == currentE && iVar == var)
                 return Expr();
@@ -1138,23 +1138,23 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 0), depth);
             const Expr n = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 1), depth);
-            if (q.isNull() || n.isNull() || c.kind(n) != NodeKind::Number)
+            if (q.is_null() || n.is_null() || c.kind(n) != NodeKind::Number)
                 return Expr();
-            const Rational &nv = c.numberValue(n);
+            const Rational &nv = c.number_value(n);
             keel::i64 ni = 0;
-            if (!(nv.den() == BigInt(1)) || !nv.num().fitsInt64(ni) || ni < 2)
+            if (!(nv.den() == BigInt(1)) || !detail::fits_i64_into(nv.num(), ni) || ni < 2)
                 return Expr();
             const Expr invN = c.number(Rational(BigInt(1), BigInt(ni)));
             if (c.kind(q) != NodeKind::Number) {
-                if (c.isAssumedNonNegative(q))
+                if (c.is_assumed_non_negative(q))
                     return c.pow(q, invN);
-                if ((ni % 2 != 0) && c.isAssumedNegative(q))
+                if ((ni % 2 != 0) && c.is_assumed_negative(q))
                     return c.neg(c.pow(c.neg(q), invN));
-                if ((ni % 2 != 0) && c.isAssumedReal(q))
+                if ((ni % 2 != 0) && c.is_assumed_real(q))
                     return c.pow(q, invN);
                 return Expr();
             }
-            const Rational v = c.numberValue(q);
+            const Rational v = c.number_value(q);
             if (v.signum() < 0 && (ni % 2 == 0))
                 return Expr();
             const Rational absV = v.signum() >= 0 ? v : -v;
@@ -1173,12 +1173,12 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 0), depth);
             const Expr xArg = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 1), depth);
-            if (u.isNull() || xArg.isNull() ||
+            if (u.is_null() || xArg.is_null() ||
                 c.kind(xArg) != NodeKind::Symbol)
                 return Expr();
             UPoly N, D;
-            if (!toRational(c, u, xArg, N, D) || !D.isConst() ||
-                N.isZero())
+            if (!detail::to_rational_into(c, u, xArg, N, D) || !D.is_const() ||
+                N.is_zero())
                 return u;
             BigInt numGcd(0), denLcm(1);
             for (const Rational &q : N.coeffs()) {
@@ -1186,22 +1186,22 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
                 denLcm = BigInt::lcm(denLcm, q.den());
             }
             const Rational content(numGcd, denLcm);
-            if (content.isZero())
+            if (content.is_zero())
                 return u;
             keel::Array<Rational> prim;
             for (const Rational &q : N.coeffs())
                 prim.push_back(q / content);
-            return toExpr(c, UPoly(keel::move(prim)), xArg);
+            return to_expr(c, UPoly(keel::move(prim)), xArg);
         }
         return Expr();
     }
-    case kTagOp: {
+    case as<i32>(Tag::Op): {
         const keel::StringRef op = t.str(valId);
         if (nkids == 1 && op == "neg") {
             const Expr a = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 0), depth,
                 budget);
-            return a.isNull() ? Expr() : c.neg(a);
+            return a.is_null() ? Expr() : c.neg(a);
         }
         if (nkids != 2)
             return Expr();
@@ -1216,18 +1216,18 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
         if (op == ";") {
             const keel::i32 stmt = childOf(terms, term, 0);
             keel::Array<Binding> localBnd = keel::Array<Binding>::from(bnd);
-            if (t.termRow(terms, stmt, 0) == kTagOp &&
-                keel::StringRef(t.str(t.termRow(terms, stmt, 1))) == "bind" &&
-                t.termRow(terms, stmt, 3) == 2) {
+            if (t.term_row(terms, stmt, 0) == as<i32>(Tag::Op) &&
+                keel::StringRef(t.str(t.term_row(terms, stmt, 1))) == "bind" &&
+                t.term_row(terms, stmt, 3) == 2) {
                 const keel::i32 lhs = childOf(terms, stmt, 0);
                 const keel::i32 rhs = childOf(terms, stmt, 1);
-                if (t.termRow(terms, lhs, 0) != kTagSym)
+                if (t.term_row(terms, lhs, 0) != as<i32>(Tag::Sym))
                     return Expr();
                 const Expr val = buildReplacement(
                     t, terms, c, currentE, var, localBnd, rhs, depth, budget);
-                if (val.isNull())
+                if (val.is_null())
                     return Expr();
-                upsertBinding(localBnd, t.str(t.termRow(terms, lhs, 1)), val);
+                upsertBinding(localBnd, t.str(t.term_row(terms, lhs, 1)), val);
                 return buildReplacement(t, terms, c, currentE, var, localBnd,
                                         childOf(terms, term, 1), depth, budget);
             }
@@ -1239,7 +1239,7 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
         const Expr bb = buildReplacement(
             t, terms, c, currentE, var, bnd, childOf(terms, term, 1), depth,
             budget);
-        if (a.isNull() || bb.isNull())
+        if (a.is_null() || bb.is_null())
             return Expr();
         if (op == "+")
             return c.add({a, bb});
@@ -1248,23 +1248,23 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
         if (op == "*")
             return c.mul({a, bb});
         if (op == "/") {
-            if (c.isZero(bb))
+            if (c.is_zero(bb))
                 return Expr();
             return c.div(a, bb);
         }
         if (op == "^") {
             if (c.kind(a) == NodeKind::Symbol &&
-                (c.symbolName(a) == "e" || c.symbolName(a) == "E"))
+                (c.symbol_name(a) == "e" || c.symbol_name(a) == "E"))
                 return c.func("exp", bb);
-            if (c.kind(a) == NodeKind::Func && c.funcName(a) == "exp")
+            if (c.kind(a) == NodeKind::Func && c.func_name(a) == "exp")
                 return c.func("exp", c.mul({c.child(a, 0), bb}));
-            if (c.isZero(a) && c.kind(bb) == NodeKind::Number &&
-                c.numberValue(bb).signum() <= 0)
+            if (c.is_zero(a) && c.kind(bb) == NodeKind::Number &&
+                c.number_value(bb).signum() <= 0)
                 return Expr();
             if (c.kind(a) == NodeKind::Number &&
-                c.numberValue(a).signum() < 0 &&
+                c.number_value(a).signum() < 0 &&
                 c.kind(bb) == NodeKind::Number &&
-                !(c.numberValue(bb).den() == BigInt(1)))
+                !(c.number_value(bb).den() == BigInt(1)))
                 return Expr();
             return c.pow(a, bb);
         }
@@ -1275,19 +1275,19 @@ Expr buildReplacement(const RuleTables &t, const keel::i32 *terms, Ctx &c,
     }
 }
 
-bool termMentionsVar(const RuleTables &t, const keel::i32 *terms, Ctx &c,
+bool termMentionsVar(const RuleTables &t, keel::ArrayRef<keel::i32> terms, Ctx &c,
                      Expr var, keel::ArrayRef<Binding> bnd,
                      keel::i32 term)
 {
-    const keel::i32 tag = t.termRow(terms, term, 0);
-    const keel::i32 valId = t.termRow(terms, term, 1);
-    const keel::i32 nkids = t.termRow(terms, term, 3);
-    if (tag == kTagSym) {
+    const keel::i32 tag = t.term_row(terms, term, 0);
+    const keel::i32 valId = t.term_row(terms, term, 1);
+    const keel::i32 nkids = t.term_row(terms, term, 3);
+    if (tag == as<i32>(Tag::Sym)) {
         const keel::StringRef s = t.str(valId);
         for (const Binding &b : bnd)
             if (b.name == s)
                 return mentionsVarRec(c, b.value, var);
-        return c.kind(var) == NodeKind::Symbol && c.symbolName(var) == s;
+        return c.kind(var) == NodeKind::Symbol && c.symbol_name(var) == s;
     }
     for (keel::i32 i = 0; i < nkids; ++i)
         if (termMentionsVar(t, terms, c, var, bnd, childOf(terms, term, i)))
@@ -1295,14 +1295,14 @@ bool termMentionsVar(const RuleTables &t, const keel::i32 *terms, Ctx &c,
     return false;
 }
 
-bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
+bool evalCondition(const RuleTables &t, keel::ArrayRef<keel::i32> terms, Ctx &c,
                    Expr currentE, Expr var, keel::ArrayRef<Binding> bnd,
                    keel::i32 term, keel::i32 depth)
 {
-    const keel::i32 tag = t.termRow(terms, term, 0);
-    const keel::i32 valId = t.termRow(terms, term, 1);
-    const keel::i32 nkids = t.termRow(terms, term, 3);
-    if (tag == kTagOp) {
+    const keel::i32 tag = t.term_row(terms, term, 0);
+    const keel::i32 valId = t.term_row(terms, term, 1);
+    const keel::i32 nkids = t.term_row(terms, term, 3);
+    if (tag == as<i32>(Tag::Op)) {
         const keel::StringRef op = t.str(valId);
         if ((op == "&&" || op == "||") && nkids == 2) {
             const bool l = evalCondition(
@@ -1321,12 +1321,12 @@ bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 0), depth);
             const Expr b = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 1), depth);
-            if (a.isNull() || b.isNull())
+            if (a.is_null() || b.is_null())
                 return false;
             if (c.kind(a) == NodeKind::Number &&
                 c.kind(b) == NodeKind::Number) {
-                const Rational &va = c.numberValue(a);
-                const Rational &vb = c.numberValue(b);
+                const Rational &va = c.number_value(a);
+                const Rational &vb = c.number_value(b);
                 if (op == "==") return va == vb;
                 if (op == "!=") return !(va == vb);
                 if (op == "<") return va < vb;
@@ -1335,17 +1335,17 @@ bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
                 return va >= vb;
             }
             const Expr diff = c.simplify(c.add({a, c.neg(b)}));
-            if (op == "==") return c.isZero(diff);
+            if (op == "==") return c.is_zero(diff);
             if (op == "!=")
-                return c.isAssumedPositive(diff) || c.isAssumedNegative(diff);
-            if (op == "<") return c.isAssumedNegative(diff);
-            if (op == ">") return c.isAssumedPositive(diff);
-            if (op == "<=") return c.isAssumedNonNegative(c.neg(diff));
-            return c.isAssumedNonNegative(diff);
+                return c.is_assumed_positive(diff) || c.is_assumed_negative(diff);
+            if (op == "<") return c.is_assumed_negative(diff);
+            if (op == ">") return c.is_assumed_positive(diff);
+            if (op == "<=") return c.is_assumed_non_negative(c.neg(diff));
+            return c.is_assumed_non_negative(diff);
         }
         return false;
     }
-    if (tag != kTagHead || nkids < 1)
+    if (tag != as<i32>(Tag::Head) || nkids < 1)
         return false;
     const keel::StringRef pred = t.str(valId);
     if (pred == "If" && nkids == 3) {
@@ -1367,7 +1367,7 @@ bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
     if (pred == "SumQ" && nkids == 1) {
         const Expr u = buildReplacement(
             t, terms, c, currentE, var, bnd, childOf(terms, term, 0), depth);
-        return !u.isNull() && c.kind(u) == NodeKind::Add;
+        return !u.is_null() && c.kind(u) == NodeKind::Add;
     }
     if ((pred == "SimplerQ" || pred == "SumSimplerQ") && nkids == 2)
         return false;
@@ -1376,18 +1376,18 @@ bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
             t, terms, c, currentE, var, bnd, childOf(terms, term, 0), depth);
         const Expr b = buildReplacement(
             t, terms, c, currentE, var, bnd, childOf(terms, term, 1), depth);
-        if (a.isNull() || b.isNull() || c.kind(a) != NodeKind::Number ||
+        if (a.is_null() || b.is_null() || c.kind(a) != NodeKind::Number ||
             c.kind(b) != NodeKind::Number)
             return false;
-        const Rational &va = c.numberValue(a);
-        const Rational &vb = c.numberValue(b);
+        const Rational &va = c.number_value(a);
+        const Rational &vb = c.number_value(b);
         if (va.signum() <= 0)
             return false;
         if (vb.signum() <= 0)
             return true;
         BigInt rna, rda, rnb, rdb;
-        const bool sqA = va.num().sqrtExact(rna) && va.den().sqrtExact(rda);
-        const bool sqB = vb.num().sqrtExact(rnb) && vb.den().sqrtExact(rdb);
+        const bool sqA = detail::sqrt_exact_into(va.num(), rna) && detail::sqrt_exact_into(va.den(), rda);
+        const bool sqB = detail::sqrt_exact_into(vb.num(), rnb) && detail::sqrt_exact_into(vb.den(), rdb);
         if (sqA != sqB)
             return sqA;
         return (va.num() + va.den()) < (vb.num() + vb.den());
@@ -1399,7 +1399,7 @@ bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
         for (keel::i32 i = 0; i < nkids; ++i) {
             const Expr a = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, i), depth);
-            if (a.isNull() || !c.isAssumedInteger(a))
+            if (a.is_null() || !c.is_assumed_integer(a))
                 return false;
         }
         return true;
@@ -1407,23 +1407,23 @@ bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
     if ((pred == "OddQ" || pred == "EvenQ") && nkids == 1) {
         const Expr a = buildReplacement(
             t, terms, c, currentE, var, bnd, childOf(terms, term, 0), depth);
-        if (a.isNull() || c.kind(a) != NodeKind::Number ||
-            !(c.numberValue(a).den() == BigInt(1)))
+        if (a.is_null() || c.kind(a) != NodeKind::Number ||
+            !(c.number_value(a).den() == BigInt(1)))
             return false;
         BigInt q, r;
-        BigInt::divMod(c.numberValue(a).num(), BigInt(2), q, r);
-        return pred == "OddQ" ? !r.isZero() : r.isZero();
+        BigInt::div_mod(c.number_value(a).num(), BigInt(2), q, r);
+        return pred == "OddQ" ? !r.is_zero() : r.is_zero();
     }
     if ((pred == "PerfectSquareQ" || pred == "NiceSqrtQ") && nkids == 1) {
         const Expr a = buildReplacement(
             t, terms, c, currentE, var, bnd, childOf(terms, term, 0), depth);
-        if (a.isNull() || c.kind(a) != NodeKind::Number)
+        if (a.is_null() || c.kind(a) != NodeKind::Number)
             return false;
-        const Rational &va = c.numberValue(a);
+        const Rational &va = c.number_value(a);
         if (pred == "NiceSqrtQ" ? va.signum() <= 0 : va.signum() < 0)
             return false;
         BigInt rn, rd;
-        return va.num().sqrtExact(rn) && va.den().sqrtExact(rd);
+        return detail::sqrt_exact_into(va.num(), rn) && detail::sqrt_exact_into(va.den(), rd);
     }
     if (pred == "LinearQ" && nkids == 2) {
         const Expr xArg = buildReplacement(
@@ -1434,15 +1434,15 @@ bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
         auto checkOneLinear = [&](keel::i32 subTerm) -> bool {
             const Expr u =
                 buildReplacement(t, terms, c, currentE, var, bnd, subTerm, depth);
-            if (u.isNull())
+            if (u.is_null())
                 return false;
             UPoly N, D;
-            return toRational(c, u, var, N, D) && D.isConst() && !D.isZero() &&
+            return detail::to_rational_into(c, u, var, N, D) && D.is_const() && !D.is_zero() &&
                    N.deg() == 1;
         };
-        if (t.termRow(terms, uTerm, 0) == kTagOp &&
-            keel::StringRef(t.str(t.termRow(terms, uTerm, 1))) == "list") {
-            const keel::i32 nItems = t.termRow(terms, uTerm, 3);
+        if (t.term_row(terms, uTerm, 0) == as<i32>(Tag::Op) &&
+            keel::StringRef(t.str(t.term_row(terms, uTerm, 1))) == "list") {
+            const keel::i32 nItems = t.term_row(terms, uTerm, 3);
             for (keel::i32 i = 0; i < nItems; ++i)
                 if (!checkOneLinear(childOf(terms, uTerm, i)))
                     return false;
@@ -1456,14 +1456,14 @@ bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
             t, terms, c, currentE, var, bnd, childOf(terms, term, 0), depth);
         const Expr xArg = buildReplacement(
             t, terms, c, currentE, var, bnd, childOf(terms, term, 1), depth);
-        if (u.isNull() || xArg.isNull())
+        if (u.is_null() || xArg.is_null())
             return false;
         keel::i64 step = 1;
         if (!(xArg == var)) {
             if (c.kind(xArg) == NodeKind::Pow && c.child(xArg, 0) == var &&
                 c.kind(c.child(xArg, 1)) == NodeKind::Number &&
-                c.numberValue(c.child(xArg, 1)).den() == BigInt(1) &&
-                c.numberValue(c.child(xArg, 1)).num().fitsInt64(step) &&
+                c.number_value(c.child(xArg, 1)).den() == BigInt(1) &&
+                detail::fits_i64_into(c.number_value(c.child(xArg, 1)).num(), step) &&
                 step >= 1) {
                 // polynomial in x^step
             } else {
@@ -1471,21 +1471,21 @@ bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
             }
         }
         UPoly N, D;
-        if (!toRational(c, u, var, N, D) || !D.isConst() || D.isZero() ||
+        if (!detail::to_rational_into(c, u, var, N, D) || !D.is_const() || D.is_zero() ||
             N.deg() < 1)
             return false;
         const keel::usize su = keel::as<keel::usize>(step);
         const keel::usize nDeg = keel::as<keel::usize>(N.deg());
         for (keel::usize i = 0; i <= nDeg; ++i)
-            if (!N.coeff(i).isZero() && (i % su != 0))
+            if (!N.coeff(i).is_zero() && (i % su != 0))
                 return false;
         if (nkids == 3) {
             const Expr dExpr = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, 2), depth);
             keel::i64 di = 0;
-            if (dExpr.isNull() || c.kind(dExpr) != NodeKind::Number ||
-                !(c.numberValue(dExpr).den() == BigInt(1)) ||
-                !c.numberValue(dExpr).num().fitsInt64(di) || di < 0)
+            if (dExpr.is_null() || c.kind(dExpr) != NodeKind::Number ||
+                !(c.number_value(dExpr).den() == BigInt(1)) ||
+                !detail::fits_i64_into(c.number_value(dExpr).num(), di) || di < 0)
                 return false;
             return nDeg == keel::as<keel::usize>(di * step);
         }
@@ -1496,9 +1496,9 @@ bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
         for (keel::i32 i = 0; i < 7; ++i) {
             const Expr ai = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, i), depth);
-            if (ai.isNull() || c.kind(ai) != NodeKind::Number)
+            if (ai.is_null() || c.kind(ai) != NodeKind::Number)
                 return false;
-            v[keel::as<keel::usize>(i)] = c.numberValue(ai);
+            v[keel::as<keel::usize>(i)] = c.number_value(ai);
         }
         const auto isInt = [](const Rational &r) {
             return r.den() == BigInt(1);
@@ -1512,10 +1512,10 @@ bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
         if (isInt(m) && isInt(p + Rational(1, BigInt(3))) &&
             ((cVal * cVal * d * d - b * cVal * d * e + b * b * e * e -
               Rational(3) * a * cVal * e * e)
-                 .isZero() ||
+                 .is_zero() ||
              (cVal * cVal * d * d - b * cVal * d * e - Rational(2) * b * b * e * e +
               Rational(9) * a * cVal * e * e)
-                 .isZero()))
+                 .is_zero()))
             return true;
         return false;
     }
@@ -1524,11 +1524,11 @@ bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
             t, terms, c, currentE, var, bnd, childOf(terms, term, 4), depth);
         const Expr en = buildReplacement(
             t, terms, c, currentE, var, bnd, childOf(terms, term, 5), depth);
-        if (em.isNull() || c.kind(em) != NodeKind::Number ||
-            en.isNull() || c.kind(en) != NodeKind::Number)
+        if (em.is_null() || c.kind(em) != NodeKind::Number ||
+            en.is_null() || c.kind(en) != NodeKind::Number)
             return false;
-        const Rational m = c.numberValue(em);
-        const Rational n = c.numberValue(en);
+        const Rational m = c.number_value(em);
+        const Rational n = c.number_value(en);
         const Rational zero(0);
         const auto isInt = [](const Rational &r) {
             return r.den() == BigInt(1);
@@ -1548,9 +1548,9 @@ bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
         for (keel::i32 i = 0; i < nkids - 1; ++i) {
             const Expr ai = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, i), depth);
-            if (ai.isNull() || c.kind(ai) != NodeKind::Number)
+            if (ai.is_null() || c.kind(ai) != NodeKind::Number)
                 return false;
-            v[keel::as<keel::usize>(i)] = c.numberValue(ai);
+            v[keel::as<keel::usize>(i)] = c.number_value(ai);
         }
         const auto isInt = [](const Rational &r) {
             return r.den() == BigInt(1);
@@ -1561,7 +1561,7 @@ bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
             const Rational &n = v[3], &m = v[4], &p = v[5];
             if (isInt(p) && p > zero) return true;
             if (isInt(n) && isInt(p * Rational(2))) return true;
-            if (!n.isZero() && isInt((m + Rational(1)) / n + p)) return true;
+            if (!n.is_zero() && isInt((m + Rational(1)) / n + p)) return true;
             if ((n == Rational(2) || n == Rational(4)) &&
                 isInt(m * Rational(2)) && isInt(p * Rational(4)))
                 return true;
@@ -1584,9 +1584,9 @@ bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
             if (n == Rational(2) &&
                 ((isInt(p * Rational(2)) && isInt(q * Rational(2))) ||
                  (isInt(p * Rational(3)) && isInt(q) &&
-                  (b * cVal + Rational(3) * a * d).isZero()) ||
+                  (b * cVal + Rational(3) * a * d).is_zero()) ||
                  (isInt(p) && isInt(q * Rational(3)) &&
-                  (Rational(3) * b * cVal + a * d).isZero())))
+                  (Rational(3) * b * cVal + a * d).is_zero())))
                 return true;
             if (n == Rational(3) &&
                 ((isInt(p + Rational(1, BigInt(3))) && isInt(q)) ||
@@ -1595,7 +1595,7 @@ bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
             if (n == Rational(3) &&
                 ((isInt(p + Rational(2, BigInt(3))) && isInt(q)) ||
                  (isInt(q + Rational(2, BigInt(3))) && isInt(p))) &&
-                (b * cVal + a * d).isZero())
+                (b * cVal + a * d).is_zero())
                 return true;
             return false;
         }
@@ -1619,7 +1619,7 @@ bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
         for (keel::i32 i = 0; i < nkids; ++i) {
             const Expr a = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, i), depth);
-            if (a.isNull() || c.kind(a) != NodeKind::Number)
+            if (a.is_null() || c.kind(a) != NodeKind::Number)
                 return false;
         }
         return true;
@@ -1630,14 +1630,14 @@ bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
             return false;
         const Expr a = buildReplacement(
             t, terms, c, currentE, var, bnd, childOf(terms, term, 0), depth);
-        if (a.isNull())
+        if (a.is_null())
             return false;
-        if (pred == "PosQ") return c.isAssumedPositive(a);
-        if (pred == "NegQ") return c.isAssumedNegative(a);
-        if (pred == "IntegerQ") return c.isAssumedInteger(a);
+        if (pred == "PosQ") return c.is_assumed_positive(a);
+        if (pred == "NegQ") return c.is_assumed_negative(a);
+        if (pred == "IntegerQ") return c.is_assumed_integer(a);
         if (c.kind(a) != NodeKind::Number)
             return false;
-        return !(c.numberValue(a).den() == BigInt(1)); // FractionQ
+        return !(c.number_value(a).den() == BigInt(1)); // FractionQ
     }
     if (pred == "NeQ" || pred == "EqQ" || pred == "GtQ" || pred == "LtQ" ||
         pred == "GeQ" || pred == "LeQ" || pred == "IGtQ" || pred == "ILtQ" ||
@@ -1650,11 +1650,11 @@ bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
         for (keel::i32 i = 0; i < nkids; ++i) {
             const Expr ai = buildReplacement(
                 t, terms, c, currentE, var, bnd, childOf(terms, term, i), depth);
-            if (ai.isNull())
+            if (ai.is_null())
                 return false;
             exprs[keel::as<keel::usize>(i)] = ai;
             if (c.kind(ai) == NodeKind::Number)
-                vals[keel::as<keel::usize>(i)] = c.numberValue(ai);
+                vals[keel::as<keel::usize>(i)] = c.number_value(ai);
             else
                 allNum = false;
         }
@@ -1662,26 +1662,26 @@ bool evalCondition(const RuleTables &t, const keel::i32 *terms, Ctx &c,
             if (nkids == 2 && (pred == "EqQ" || pred == "NeQ")) {
                 const bool eq =
                     (exprs[0] == exprs[1]) ||
-                    c.isZero(c.simplify(c.add({exprs[0], c.neg(exprs[1])})));
+                    c.is_zero(c.simplify(c.add({exprs[0], c.neg(exprs[1])})));
                 return pred == "EqQ" ? eq : !eq;
             }
             auto cmpSymbolic = [&](Expr x, Expr y) -> bool {
                 const Expr diff = c.simplify(c.add({x, c.neg(y)}));
                 if (pred == "GtQ" || pred == "IGtQ")
-                    return c.isAssumedPositive(diff);
+                    return c.is_assumed_positive(diff);
                 if (pred == "LtQ" || pred == "ILtQ")
-                    return c.isAssumedNegative(diff);
+                    return c.is_assumed_negative(diff);
                 if (pred == "GeQ" || pred == "IGeQ")
-                    return c.isAssumedNonNegative(diff);
+                    return c.is_assumed_non_negative(diff);
                 if (pred == "LeQ" || pred == "ILeQ")
-                    return c.isAssumedNonNegative(c.neg(diff));
+                    return c.is_assumed_non_negative(c.neg(diff));
                 return false;
             };
             if (pred == "IGtQ" || pred == "ILtQ" || pred == "IGeQ" ||
                 pred == "ILeQ") {
-                if (nkids == 2 && !c.isAssumedInteger(exprs[0]))
+                if (nkids == 2 && !c.is_assumed_integer(exprs[0]))
                     return false;
-                if (nkids == 3 && !c.isAssumedInteger(exprs[1]))
+                if (nkids == 3 && !c.is_assumed_integer(exprs[1]))
                     return false;
             }
             if (nkids == 2)
@@ -1732,18 +1732,18 @@ namespace {
 // 2^(-1/2)*3^(1/2).
 Expr factorRationalPower(Ctx &c, const Rational &v, const Rational &exp)
 {
-    if (v == Rational(keel::i64{1}) || exp.isZero())
+    if (v == Rational(keel::i64{1}) || exp.is_zero())
         return c.one();
     keel::Array<Expr> parts;
-    for (const auto &pk : BigInt::factorize(v.num())) {
+    for (const auto &pk : detail::factorize_or_empty(v.num())) {
         parts.push_back(
-            c.pow(c.number(Rational(pk.first, BigInt(1))),
-                  c.number(exp * Rational(keel::as<keel::i64>(pk.second)))));
+            c.pow(c.number(Rational(pk.prime, BigInt(1))),
+                  c.number(exp * Rational(keel::as<keel::i64>(pk.exponent)))));
     }
-    for (const auto &pk : BigInt::factorize(v.den())) {
+    for (const auto &pk : detail::factorize_or_empty(v.den())) {
         parts.push_back(
-            c.pow(c.number(Rational(pk.first, BigInt(1))),
-                  c.number(-exp * Rational(keel::as<keel::i64>(pk.second)))));
+            c.pow(c.number(Rational(pk.prime, BigInt(1))),
+                  c.number(-exp * Rational(keel::as<keel::i64>(pk.exponent)))));
     }
     return parts.empty() ? c.one() : c.mul(parts);
 }
@@ -1754,20 +1754,20 @@ Expr factorRationalPower(Ctx &c, const Rational &v, const Rational &exp)
 // content c > 0 as c^(p/q) * P_prim(x)^(p/q).
 Expr normalizeRadicals(Ctx &c, Expr e, Expr var)
 {
-    if (e.isNull())
+    if (e.is_null())
         return Expr();
     switch (c.kind(e)) {
     case NodeKind::Add: {
         keel::Array<Expr> items;
-        items.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        items.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             items.push_back(normalizeRadicals(c, c.child(e, i), var));
         return c.add(items);
     }
     case NodeKind::Mul: {
         keel::Array<Expr> items;
-        items.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        items.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             items.push_back(normalizeRadicals(c, c.child(e, i), var));
         return c.mul(items);
     }
@@ -1775,15 +1775,15 @@ Expr normalizeRadicals(Ctx &c, Expr e, Expr var)
         const Expr base = normalizeRadicals(c, c.child(e, 0), var);
         const Expr exp = c.child(e, 1);
         if (c.kind(exp) == NodeKind::Number) {
-            const Rational &r = c.numberValue(exp);
+            const Rational &r = c.number_value(exp);
             if (!(r.den() == BigInt(1))) {
                 if (c.kind(base) == NodeKind::Number &&
-                    c.numberValue(base).signum() > 0) {
-                    return factorRationalPower(c, c.numberValue(base), r);
+                    c.number_value(base).signum() > 0) {
+                    return factorRationalPower(c, c.number_value(base), r);
                 }
                 UPoly N, D;
-                if (toRational(c, base, var, N, D) && !D.isZero() &&
-                    D.isConst() && N.deg() >= 1) {
+                if (detail::to_rational_into(c, base, var, N, D) && !D.is_zero() &&
+                    D.is_const() && N.deg() >= 1) {
                     const UPoly P =
                         N * UPoly(Rational(keel::i64{1}) / D.coeff(0));
                     BigInt numGcd(0), denLcm(1);
@@ -1792,13 +1792,13 @@ Expr normalizeRadicals(Ctx &c, Expr e, Expr var)
                         denLcm = BigInt::lcm(denLcm, q.den());
                     }
                     const Rational content(numGcd, denLcm);
-                    if (!content.isZero()) {
+                    if (!content.is_zero()) {
                         keel::Array<Rational> primCoeffs;
                         primCoeffs.reserve(P.coeffs().size());
                         for (const Rational &q : P.coeffs())
                             primCoeffs.push_back(q / content);
                         const Expr primExpr =
-                            toExpr(c, UPoly(keel::move(primCoeffs)), var);
+                            to_expr(c, UPoly(keel::move(primCoeffs)), var);
                         return c.mul({factorRationalPower(c, content, r),
                                       c.pow(primExpr, exp)});
                     }
@@ -1821,7 +1821,7 @@ keel::i64 radicalExponentLcm(const Ctx &c, Expr q)
             c.kind(c.child(node, 1)) != NodeKind::Number)
             return 1;
         keel::i64 d = 1;
-        if (!c.numberValue(c.child(node, 1)).den().fitsInt64(d) || d <= 0)
+        if (!detail::fits_i64_into(c.number_value(c.child(node, 1)).den(), d) || d <= 0)
             return 0;
         return d;
     };
@@ -1829,7 +1829,7 @@ keel::i64 radicalExponentLcm(const Ctx &c, Expr q)
     if (c.kind(q) == NodeKind::Pow) {
         L = denomOf(q);
     } else if (c.kind(q) == NodeKind::Mul) {
-        for (keel::usize i = 0; i < c.childCount(q); ++i) {
+        for (keel::usize i = 0; i < c.child_count(q); ++i) {
             const keel::i64 d = denomOf(c.child(q, i));
             if (d <= 0)
                 return 0;
@@ -1848,12 +1848,12 @@ keel::i32 evalRadicalProductSign(Ctx &c, Expr e, keel::StringRef varName,
 {
     switch (c.kind(e)) {
     case NodeKind::Number:
-        return c.numberValue(e).signum();
+        return c.number_value(e).signum();
     case NodeKind::Symbol:
-        return c.symbolName(e) == varName ? x0.signum() : 0;
+        return c.symbol_name(e) == varName ? x0.signum() : 0;
     case NodeKind::Mul: {
         keel::i32 s = 1;
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             const keel::i32 cs = evalRadicalProductSign(c, c.child(e, i), varName, x0);
             if (cs == 0)
                 return 0;
@@ -1864,9 +1864,9 @@ keel::i32 evalRadicalProductSign(Ctx &c, Expr e, keel::StringRef varName,
     case NodeKind::Pow: {
         if (c.kind(c.child(e, 1)) != NodeKind::Number)
             return 0;
-        const Rational &exp = c.numberValue(c.child(e, 1));
+        const Rational &exp = c.number_value(c.child(e, 1));
         keel::i64 p = 0, q = 0;
-        if (!exp.num().fitsInt64(p) || !exp.den().fitsInt64(q) || q <= 0)
+        if (!detail::fits_i64_into(exp.num(), p) || !detail::fits_i64_into(exp.den(), q) || q <= 0)
             return 0;
         const keel::i32 bs = evalRadicalProductSign(c, c.child(e, 0), varName, x0);
         if (bs == 0)
@@ -1877,7 +1877,7 @@ keel::i32 evalRadicalProductSign(Ctx &c, Expr e, keel::StringRef varName,
     }
     case NodeKind::Add: {
         Rational val;
-        if (!c.evalExact(e, {{varName, x0}}, val))
+        if (!detail::eval_exact_into(c, e, {{varName, x0}}, val))
             return 0;
         return val.signum();
     }
@@ -1894,12 +1894,12 @@ bool collectSingleLinearRadical(Ctx &c, Expr e, Expr var, Expr &radBase,
     if (c.kind(e) == NodeKind::Pow && mentionsVarRec(c, c.child(e, 0), var)) {
         if (c.kind(c.child(e, 1)) != NodeKind::Number)
             return false;
-        const Rational &r = c.numberValue(c.child(e, 1));
+        const Rational &r = c.number_value(c.child(e, 1));
         if (!(r.den() == BigInt(1))) {
             keel::i64 q = 0;
-            if (!r.den().fitsInt64(q) || q < 2 || q > 12)
+            if (!detail::fits_i64_into(r.den(), q) || q < 2 || q > 12)
                 return false;
-            if (radBase.isNull())
+            if (radBase.is_null())
                 radBase = c.child(e, 0);
             else if (!(radBase == c.child(e, 0)))
                 return false;
@@ -1909,7 +1909,7 @@ bool collectSingleLinearRadical(Ctx &c, Expr e, Expr var, Expr &radBase,
             return true;
         }
     }
-    for (keel::usize i = 0; i < c.childCount(e); ++i)
+    for (keel::usize i = 0; i < c.child_count(e); ++i)
         if (!collectSingleLinearRadical(c, c.child(e, i), var, radBase, qLcm))
             return false;
     return true;
@@ -1922,14 +1922,14 @@ Expr substLinearRadical(Ctx &c, Expr e, Expr var, Expr radBase,
         return xOfT;
     if (c.kind(e) == NodeKind::Pow && c.child(e, 0) == radBase &&
         c.kind(c.child(e, 1)) == NodeKind::Number) {
-        const Rational &r = c.numberValue(c.child(e, 1));
+        const Rational &r = c.number_value(c.child(e, 1));
         const Rational newExp = r * Rational(qLcm);
         return c.pow(tSym, c.number(newExp));
     }
     if (c.kind(e) == NodeKind::Add || c.kind(e) == NodeKind::Mul) {
         keel::Array<Expr> kids;
-        kids.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        kids.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             kids.push_back(substLinearRadical(c, c.child(e, i), var, radBase,
                                               qLcm, tSym, xOfT));
         return c.kind(e) == NodeKind::Add ? c.add(kids) : c.mul(kids);
@@ -1944,31 +1944,31 @@ Expr substLinearRadical(Ctx &c, Expr e, Expr var, Expr radBase,
 
 bool checkNormalizedCertificate(Ctx &c, Expr dF, Expr e, Expr var)
 {
-    if (dF.isNull() || e.isNull() || c.isZero(e))
+    if (dF.is_null() || e.is_null() || c.is_zero(e))
         return false;
     if (dF == e)
         return true;
 
     UPoly n1, d1, n2, d2;
-    if (toRational(c, dF, var, n1, d1) && toRational(c, e, var, n2, d2))
+    if (detail::to_rational_into(c, dF, var, n1, d1) && detail::to_rational_into(c, e, var, n2, d2))
         return n1 * d2 == n2 * d1;
 
     const Expr invE = c.pow(e, c.number(keel::i64{-1}));
-    if (invE.isNull())
+    if (invE.is_null())
         return false;
     const Expr Q = distributeMul(c, dF, invE);
     UPoly nQ, dQ;
-    if (toRational(c, Q, var, nQ, dQ) && !dQ.isZero())
+    if (detail::to_rational_into(c, Q, var, nQ, dQ) && !dQ.is_zero())
         return nQ == dQ;
 
     const keel::i64 L = radicalExponentLcm(c, Q);
     if (L >= 2) {
         const Expr QL = c.pow(Q, c.number(L));
         UPoly nQL, dQL;
-        if (toRational(c, QL, var, nQL, dQL) && !dQL.isZero() && nQL == dQL) {
+        if (detail::to_rational_into(c, QL, var, nQL, dQL) && !dQL.is_zero() && nQL == dQL) {
             if (L % 2 != 0)
                 return true;
-            const keel::String &varName = c.symbolName(var);
+            const keel::StringRef varName = c.symbol_name(var);
             const keel::StaticArray<Rational, 10> kSignSamples = {{
                 Rational(keel::i64{0}),
                 Rational(keel::i64{1}, BigInt(8)),
@@ -1999,15 +1999,15 @@ Expr rewriteTrigToSinCos(Ctx &c, Expr e)
         return e;
     case NodeKind::Add: {
         keel::Array<Expr> ch;
-        ch.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        ch.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             ch.push_back(rewriteTrigToSinCos(c, c.child(e, i)));
         return c.add(ch);
     }
     case NodeKind::Mul: {
         keel::Array<Expr> ch;
-        ch.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        ch.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             ch.push_back(rewriteTrigToSinCos(c, c.child(e, i)));
         return c.mul(ch);
     }
@@ -2015,15 +2015,15 @@ Expr rewriteTrigToSinCos(Ctx &c, Expr e)
         return c.pow(rewriteTrigToSinCos(c, c.child(e, 0)),
                      rewriteTrigToSinCos(c, c.child(e, 1)));
     case NodeKind::Func: {
-        if (c.childCount(e) != 1) {
+        if (c.child_count(e) != 1) {
             keel::Array<Expr> args;
-            args.reserve(c.childCount(e));
-            for (keel::usize i = 0; i < c.childCount(e); ++i)
+            args.reserve(c.child_count(e));
+            for (keel::usize i = 0; i < c.child_count(e); ++i)
                 args.push_back(rewriteTrigToSinCos(c, c.child(e, i)));
-            return c.func(c.funcName(e), args);
+            return c.func(c.func_name(e), args);
         }
         const Expr u = rewriteTrigToSinCos(c, c.child(e, 0));
-        const keel::String &fn = c.funcName(e);
+        const keel::StringRef fn = c.func_name(e);
         if (fn == "tan")
             return c.mul(
                 {c.func("sin", u), c.pow(c.func("cos", u), c.number(-1))});
@@ -2060,15 +2060,15 @@ Expr clearNestedDenominators(Ctx &c, Expr e)
         return e;
     case NodeKind::Add: {
         keel::Array<Expr> ch;
-        ch.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        ch.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             ch.push_back(clearNestedDenominators(c, c.child(e, i)));
         return c.add(ch);
     }
     case NodeKind::Mul: {
         keel::Array<Expr> ch;
-        ch.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        ch.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             ch.push_back(clearNestedDenominators(c, c.child(e, i)));
         return c.mul(ch);
     }
@@ -2076,14 +2076,14 @@ Expr clearNestedDenominators(Ctx &c, Expr e)
         const Expr b = clearNestedDenominators(c, c.child(e, 0));
         const Expr p = clearNestedDenominators(c, c.child(e, 1));
         if (c.kind(b) == NodeKind::Add && c.kind(p) == NodeKind::Number) {
-            const Rational &pr = c.numberValue(p);
-            if (pr.den() == BigInt(1) && pr.num().isNegative()) {
+            const Rational &pr = c.number_value(p);
+            if (pr.den() == BigInt(1) && pr.num().is_negative()) {
                 keel::Array<keel::Pair<Expr, Rational>> denBases;
                 auto recordFactor = [&](Expr f) {
                     if (c.kind(f) == NodeKind::Pow &&
                         c.kind(c.child(f, 1)) == NodeKind::Number) {
-                        const Rational &fr = c.numberValue(c.child(f, 1));
-                        if (fr.den() == BigInt(1) && fr.num().isNegative()) {
+                        const Rational &fr = c.number_value(c.child(f, 1));
+                        if (fr.den() == BigInt(1) && fr.num().is_negative()) {
                             const Expr db = c.child(f, 0);
                             const Rational posExp = -fr;
                             for (auto &kv : denBases) {
@@ -2097,10 +2097,10 @@ Expr clearNestedDenominators(Ctx &c, Expr e)
                         }
                     }
                 };
-                for (keel::usize i = 0; i < c.childCount(b); ++i) {
+                for (keel::usize i = 0; i < c.child_count(b); ++i) {
                     const Expr term = c.child(b, i);
                     if (c.kind(term) == NodeKind::Mul) {
-                        for (keel::usize j = 0; j < c.childCount(term); ++j)
+                        for (keel::usize j = 0; j < c.child_count(term); ++j)
                             recordFactor(c.child(term, j));
                     } else {
                         recordFactor(term);
@@ -2123,10 +2123,10 @@ Expr clearNestedDenominators(Ctx &c, Expr e)
     }
     case NodeKind::Func: {
         keel::Array<Expr> args;
-        args.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        args.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             args.push_back(clearNestedDenominators(c, c.child(e, i)));
-        return c.func(c.funcName(e), args);
+        return c.func(c.func_name(e), args);
     }
     case NodeKind::RootOf:
         return e;
@@ -2136,10 +2136,10 @@ Expr clearNestedDenominators(Ctx &c, Expr e)
 
 bool isZeroOrClearedZero(Ctx &c, Expr delta, Expr var)
 {
-    if (c.isZero(delta))
+    if (c.is_zero(delta))
         return true;
     UPoly nD, dD;
-    if (toRational(c, delta, var, nD, dD) && !dD.isZero() && nD.isZero())
+    if (detail::to_rational_into(c, delta, var, nD, dD) && !dD.is_zero() && nD.is_zero())
         return true;
 
     if (c.kind(delta) == NodeKind::Add) {
@@ -2147,8 +2147,8 @@ bool isZeroOrClearedZero(Ctx &c, Expr delta, Expr var)
         auto recordNegPow = [&](Expr f) {
             if (c.kind(f) == NodeKind::Pow &&
                 c.kind(c.child(f, 1)) == NodeKind::Number) {
-                const Rational &fr = c.numberValue(c.child(f, 1));
-                if (fr.num().isNegative()) {
+                const Rational &fr = c.number_value(c.child(f, 1));
+                if (fr.num().is_negative()) {
                     const Expr db = c.child(f, 0);
                     const Rational posExp = -fr;
                     for (auto &kv : denBases) {
@@ -2162,10 +2162,10 @@ bool isZeroOrClearedZero(Ctx &c, Expr delta, Expr var)
                 }
             }
         };
-        for (keel::usize i = 0; i < c.childCount(delta); ++i) {
+        for (keel::usize i = 0; i < c.child_count(delta); ++i) {
             const Expr term = c.child(delta, i);
             if (c.kind(term) == NodeKind::Mul) {
-                for (keel::usize j = 0; j < c.childCount(term); ++j)
+                for (keel::usize j = 0; j < c.child_count(term); ++j)
                     recordNegPow(c.child(term, j));
             } else {
                 recordNegPow(term);
@@ -2179,10 +2179,10 @@ bool isZeroOrClearedZero(Ctx &c, Expr delta, Expr var)
             const Expr D = c.mul(dFactors);
             const Expr cleared =
                 c.simplify(c.expand(distributeMul(c, delta, D)));
-            if (c.isZero(cleared))
+            if (c.is_zero(cleared))
                 return true;
-            if (toRational(c, cleared, var, nD, dD) && !dD.isZero() &&
-                nD.isZero())
+            if (detail::to_rational_into(c, cleared, var, nD, dD) && !dD.is_zero() &&
+                nD.is_zero())
                 return true;
         }
     }
@@ -2210,11 +2210,11 @@ bool checkSimplifiedDelta(Ctx &c, Expr dF, Expr e, Expr var)
 
 bool certificateHolds(Ctx &c, Expr F, Expr e, Expr var)
 {
-    if (F.isNull() || c.isZero(e))
+    if (F.is_null() || c.is_zero(e))
         return false;
 
     const Expr dF = c.diff(F, var);
-    if (dF.isNull())
+    if (dF.is_null())
         return false;
     if (checkNormalizedCertificate(c, dF, e, var))
         return true;
@@ -2229,10 +2229,10 @@ bool certificateHolds(Ctx &c, Expr F, Expr e, Expr var)
     keel::i64 qLcm = 1;
     if (collectSingleLinearRadical(c, dFNorm, var, radBase, qLcm) &&
         collectSingleLinearRadical(c, eNorm, var, radBase, qLcm) &&
-        !radBase.isNull() && qLcm >= 2) {
+        !radBase.is_null() && qLcm >= 2) {
         UPoly nB, dB;
-        if (toRational(c, radBase, var, nB, dB) && dB.isConst() &&
-            !dB.isZero() && nB.deg() == 1) {
+        if (detail::to_rational_into(c, radBase, var, nB, dB) && dB.is_const() &&
+            !dB.is_zero() && nB.deg() == 1) {
             const Rational c0 = nB.coeff(0) / dB.coeff(0);
             const Rational c1 = nB.coeff(1) / dB.coeff(0);
             const Expr tSym = c.symbol("_t_rad");
@@ -2260,7 +2260,7 @@ Expr rubiLinearityFallback(const RuleTables &t, Ctx &c, Expr e, Expr var,
     if (depth >= kMaxRubiDepth)
         return Expr();
     if (budget &&
-        (!budget->step() || !budget->recordArenaBytes(c.nodeCount() * 32)))
+        (!budget->step() || !budget->record_arena_bytes(c.node_count() * 32)))
         return Expr();
     Expr F;
     if (c.kind(e) == NodeKind::Number) {
@@ -2271,19 +2271,19 @@ Expr rubiLinearityFallback(const RuleTables &t, Ctx &c, Expr e, Expr var,
     } else if (c.kind(e) == NodeKind::Mul &&
                c.kind(c.child(e, 0)) == NodeKind::Number) {
         keel::Array<Expr> rest;
-        for (keel::usize i = 1; i < c.childCount(e); ++i)
+        for (keel::usize i = 1; i < c.child_count(e); ++i)
             rest.push_back(c.child(e, i));
         const Expr inner =
             rubiApplyDepth(t, c, c.mul(rest), var, depth + 1, budget);
-        if (inner.isNull())
+        if (inner.is_null())
             return Expr();
         F = c.mul({c.child(e, 0), inner});
     } else if (c.kind(e) == NodeKind::Add) {
         keel::Array<Expr> pieces;
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             const Expr p =
                 rubiApplyDepth(t, c, c.child(e, i), var, depth + 1, budget);
-            if (p.isNull())
+            if (p.is_null())
                 return Expr();
             pieces.push_back(p);
         }
@@ -2300,22 +2300,22 @@ Expr rubiApplyDepth(const RuleTables &t, Ctx &c, Expr e, Expr var, keel::i32 dep
     if (depth > kMaxRubiDepth)
         return Expr();
     if (budget &&
-        (!budget->step() || !budget->recordArenaBytes(c.nodeCount() * 32)))
+        (!budget->step() || !budget->record_arena_bytes(c.node_count() * 32)))
         return Expr();
     // Rubi 9.1 constant-factor pull-out FIRST: canonical Mul sorts its
     // lone numeric factor at child(0), and pulling it out before trie
     // matching ensures (c*x)^m * (...) (where Ctx::pow distributed c^m
     // into a separate Number child) presents the exact factor count
     // the binomial rules expect.
-    if (c.kind(e) == NodeKind::Mul && c.childCount(e) >= 2 &&
+    if (c.kind(e) == NodeKind::Mul && c.child_count(e) >= 2 &&
         c.kind(c.child(e, 0)) == NodeKind::Number) {
         keel::Array<Expr> rest;
-        rest.reserve(c.childCount(e) - 1);
-        for (keel::usize i = 1; i < c.childCount(e); ++i)
+        rest.reserve(c.child_count(e) - 1);
+        for (keel::usize i = 1; i < c.child_count(e); ++i)
             rest.push_back(c.child(e, i));
         const Expr inner =
             rubiApplyDepth(t, c, c.mul(rest), var, depth + 1, budget);
-        if (inner.isNull())
+        if (inner.is_null())
             return Expr();
         const Expr F = c.mul({c.child(e, 0), inner});
         return certificateHolds(c, F, e, var) ? F : Expr();
@@ -2333,7 +2333,7 @@ Expr rubiApplyDepth(const RuleTables &t, Ctx &c, Expr e, Expr var, keel::i32 dep
         t, c, var, 0, work, acc,
         [&](keel::i32 firstRule, keel::ArrayRef<Binding> bnd) {
             for (keel::i32 rule = firstRule; rule >= 0;
-                 rule = t.ruleRow(rule, 3)) {
+                 rule = t.rule_row(rule, 3)) {
                 hits.push_back(CandidateHit{rule, keel::Array<Binding>::from(bnd)});
             }
             return false;
@@ -2344,16 +2344,16 @@ Expr rubiApplyDepth(const RuleTables &t, Ctx &c, Expr e, Expr var, keel::i32 dep
                      });
     for (const CandidateHit &h : hits) {
         if (budget &&
-            (!budget->step() || !budget->recordArenaBytes(c.nodeCount() * 32)))
+            (!budget->step() || !budget->record_arena_bytes(c.node_count() * 32)))
             return Expr();
-        const keel::i32 repOff = t.ruleRow(h.rule, 0);
-        const keel::i32 condOff = t.ruleRow(h.rule, 1);
+        const keel::i32 repOff = t.rule_row(h.rule, 0);
+        const keel::i32 condOff = t.rule_row(h.rule, 1);
         if (condOff >= 0 &&
-            !evalCondition(t, t.condTerms, c, e, var, h.bnd, condOff, depth))
+            !evalCondition(t, t.cond_terms, c, e, var, h.bnd, condOff, depth))
             continue;
         const Expr F = buildReplacement(
-            t, t.repTerms, c, e, var, h.bnd, repOff, depth, budget);
-        if (F.isNull())
+            t, t.rep_terms, c, e, var, h.bnd, repOff, depth, budget);
+        if (F.is_null())
             continue;
         if (certificateHolds(c, F, e, var))
             return F;
@@ -2363,9 +2363,16 @@ Expr rubiApplyDepth(const RuleTables &t, Ctx &c, Expr e, Expr var, keel::i32 dep
 
 } // namespace
 
-Expr rubiApply(const RuleTables &t, Ctx &c, Expr e, Expr var, Budget *budget)
+Result<Expr> rubi_apply(const RuleTables &t, Ctx &c, Expr e, Expr var, Budget *budget)
 {
-    return rubiApplyDepth(t, c, e, var, 0, budget);
+    const Expr out = rubiApplyDepth(t, c, e, var, 0, budget);
+    if (out.is_null()) {
+        if (budget && !budget->is_ok()) {
+            return budget->to_error();
+        }
+        return Error{ErrorCode::NotFound};
+    }
+    return out;
 }
 
 } // namespace keel::cas::rubi

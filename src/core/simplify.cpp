@@ -1,14 +1,16 @@
 #include "keel/core.h"
 #include "keel/algo.h"
 #include "keel/math.h"
-#include "keel/cas/core/simplify.hpp"
+#include "keel/cas/core/simplify.h"
 
-#include "keel/cas/integrate/ratint.hpp"
-#include "keel/cas/linalg/symmatrix.hpp"
-#include "keel/cas/poly/zassenhaus.hpp"
+#include "keel/cas/integrate/ratint.h"
+#include "keel/cas/linalg/symmatrix.h"
+#include "keel/cas/poly/zassenhaus.h"
 
 #include "keel/string.h"
 #include "keel/array.h"
+
+#include "cas_internal.h"
 
 namespace keel::cas {
 
@@ -18,26 +20,26 @@ bool checkSimplifyBudget(const Ctx &c, Budget *budget)
 {
     if (!budget)
         return true;
-    return budget->step() && budget->recordArenaBytes(c.nodeCount() * 32);
+    return budget->step() && budget->record_arena_bytes(c.node_count() * 32);
 }
 
 // Compare two valid non-null candidates by (exprCost, leafCount).
 Expr pickBest(const Ctx &c, Expr a, Expr b)
 {
-    if (a.isNull())
+    if (a.is_null())
         return b;
-    if (b.isNull())
+    if (b.is_null())
         return a;
     if (a == b)
         return a;
-    const keel::usize costA = c.exprCost(a);
-    const keel::usize costB = c.exprCost(b);
+    const keel::usize costA = c.expr_cost(a);
+    const keel::usize costB = c.expr_cost(b);
     if (costB < costA)
         return b;
     if (costA < costB)
         return a;
-    const keel::usize leafA = c.leafCount(a);
-    const keel::usize leafB = c.leafCount(b);
+    const keel::usize leafA = c.leaf_count(a);
+    const keel::usize leafB = c.leaf_count(b);
     if (leafB < leafA)
         return b;
     return a;
@@ -47,15 +49,15 @@ Expr pickBest(const Ctx &c, Expr a, Expr b)
 // returning `true` and setting `posOut = -e` if so.
 bool extractNegativeArg(Ctx &c, Expr e, Expr &posOut)
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
-    if (c.kind(e) == NodeKind::Number && c.numberValue(e).signum() < 0) {
+    if (c.kind(e) == NodeKind::Number && c.number_value(e).signum() < 0) {
         posOut = c.neg(e);
         return true;
     }
-    if (c.kind(e) == NodeKind::Mul && c.childCount(e) >= 2 &&
+    if (c.kind(e) == NodeKind::Mul && c.child_count(e) >= 2 &&
         c.kind(c.child(e, 0)) == NodeKind::Number &&
-        c.numberValue(c.child(e, 0)).signum() < 0) {
+        c.number_value(c.child(e, 0)).signum() < 0) {
         posOut = c.neg(e);
         return true;
     }
@@ -90,12 +92,12 @@ bool matchSqTrigFactor(Ctx &c, Expr f, SqTrigKind &kindOut, Expr &argOut,
     const Expr exp = c.child(f, 1);
     if (c.kind(base) != NodeKind::Func || c.kind(exp) != NodeKind::Number)
         return false;
-    const Rational &re = c.numberValue(exp);
+    const Rational &re = c.number_value(exp);
     keel::i64 k = 0;
-    if (!(re.den() == BigInt(1)) || !re.num().fitsInt64(k) || k < 2)
+    if (!(re.den() == BigInt(1)) || !detail::fits_i64_into(re.num(), k) || k < 2)
         return false;
 
-    const keel::String &fn = c.funcName(base);
+    const keel::StringRef fn = c.func_name(base);
     if (fn == "sin") {
         kindOut = SqTrigKind::Sin2;
     } else if (fn == "cos") {
@@ -125,12 +127,12 @@ keel::Array<SqTrigTerm> analyzeSqTrigTerm(Ctx &c, Expr term)
         return out;
     }
     if (c.kind(term) == NodeKind::Mul) {
-        for (keel::usize i = 0; i < c.childCount(term); ++i) {
+        for (keel::usize i = 0; i < c.child_count(term); ++i) {
             if (matchSqTrigFactor(c, c.child(term, i), k, u, residual, exactSq)) {
                 keel::Array<Expr> rest;
                 if (residual != c.one())
                     rest.push_back(residual);
-                for (keel::usize j = 0; j < c.childCount(term); ++j)
+                for (keel::usize j = 0; j < c.child_count(term); ++j)
                     if (j != i)
                         rest.push_back(c.child(term, j));
                 const Expr cof = rest.empty() ? c.one() : c.mul(rest);
@@ -150,8 +152,8 @@ Expr simplifyAddNode(Ctx &c, Expr e)
         return e;
 
     keel::Array<Expr> terms;
-    terms.reserve(c.childCount(e));
-    for (keel::usize i = 0; i < c.childCount(e); ++i)
+    terms.reserve(c.child_count(e));
+    for (keel::usize i = 0; i < c.child_count(e); ++i)
         terms.push_back(c.child(e, i));
 
     bool changed = true;
@@ -289,16 +291,16 @@ Expr simplifyAddNode(Ctx &c, Expr e)
             Expr uLog;
             keel::i32 signI = 0;
             if (c.kind(terms[i]) == NodeKind::Func &&
-                c.funcName(terms[i]) == "log") {
+                c.func_name(terms[i]) == "log") {
                 uLog = c.child(terms[i], 0);
                 signI = 1;
             } else if (c.kind(terms[i]) == NodeKind::Mul &&
-                       c.childCount(terms[i]) == 2 &&
+                       c.child_count(terms[i]) == 2 &&
                        c.kind(c.child(terms[i], 0)) == NodeKind::Number &&
-                       c.numberValue(c.child(terms[i], 0)) ==
+                       c.number_value(c.child(terms[i], 0)) ==
                            Rational(keel::i64{-1}) &&
                        c.kind(c.child(terms[i], 1)) == NodeKind::Func &&
-                       c.funcName(c.child(terms[i], 1)) == "log") {
+                       c.func_name(c.child(terms[i], 1)) == "log") {
                 uLog = c.child(c.child(terms[i], 1), 0);
                 signI = -1;
             }
@@ -309,16 +311,16 @@ Expr simplifyAddNode(Ctx &c, Expr e)
                 Expr vLog;
                 keel::i32 signJ = 0;
                 if (c.kind(terms[j]) == NodeKind::Func &&
-                    c.funcName(terms[j]) == "log") {
+                    c.func_name(terms[j]) == "log") {
                     vLog = c.child(terms[j], 0);
                     signJ = 1;
                 } else if (c.kind(terms[j]) == NodeKind::Mul &&
-                           c.childCount(terms[j]) == 2 &&
+                           c.child_count(terms[j]) == 2 &&
                            c.kind(c.child(terms[j], 0)) == NodeKind::Number &&
-                           c.numberValue(c.child(terms[j], 0)) ==
+                           c.number_value(c.child(terms[j], 0)) ==
                                Rational(keel::i64{-1}) &&
                            c.kind(c.child(terms[j], 1)) == NodeKind::Func &&
-                           c.funcName(c.child(terms[j], 1)) == "log") {
+                           c.func_name(c.child(terms[j], 1)) == "log") {
                     vLog = c.child(c.child(terms[j], 1), 0);
                     signJ = -1;
                 }
@@ -328,25 +330,25 @@ Expr simplifyAddNode(Ctx &c, Expr e)
                 Expr combinedArg;
                 keel::i32 outSign = 1;
                 if (signI == 1 && signJ == 1) {
-                    combinedArg = simplifyRationalExpr(c, c.mul({uLog, vLog}));
+                    combinedArg = simplify_rational_expr(c, c.mul({uLog, vLog}));
                 } else if (signI == 1 && signJ == -1) {
-                    combinedArg = simplifyRationalExpr(c, c.div(uLog, vLog));
+                    combinedArg = simplify_rational_expr(c, c.div(uLog, vLog));
                 } else if (signI == -1 && signJ == 1) {
-                    combinedArg = simplifyRationalExpr(c, c.div(vLog, uLog));
+                    combinedArg = simplify_rational_expr(c, c.div(vLog, uLog));
                 } else {
-                    combinedArg = simplifyRationalExpr(c, c.mul({uLog, vLog}));
+                    combinedArg = simplify_rational_expr(c, c.mul({uLog, vLog}));
                     outSign = -1;
                 }
-                if (combinedArg.isNull())
+                if (combinedArg.is_null())
                     continue;
                 Expr merged = c.func("log", combinedArg);
                 Rational r;
-                if (c.evalExact(merged, {}, r))
+                if (detail::eval_exact_into(c, merged, {}, r))
                     merged = c.number(r);
                 if (outSign < 0)
                     merged = c.neg(merged);
                 const Expr pairSum = c.add({terms[i], terms[j]});
-                if (c.exprCost(merged) <= c.exprCost(pairSum)) {
+                if (c.expr_cost(merged) <= c.expr_cost(pairSum)) {
                     terms[i] = merged;
                     terms.remove_at(j);
                     changed = true;
@@ -361,9 +363,9 @@ Expr simplifyAddNode(Ctx &c, Expr e)
         auto matchErfTerm = [&](Expr t, Expr &coefOut, keel::StringRef &fnOut,
                                 Expr &argOut) -> bool {
             if (c.kind(t) == NodeKind::Func &&
-                (c.funcName(t) == "erf" || c.funcName(t) == "erfc")) {
+                (c.func_name(t) == "erf" || c.func_name(t) == "erfc")) {
                 coefOut = c.one();
-                fnOut = c.funcName(t);
+                fnOut = c.func_name(t);
                 argOut = c.child(t, 0);
                 return true;
             }
@@ -371,11 +373,11 @@ Expr simplifyAddNode(Ctx &c, Expr e)
                 keel::Array<Expr> others;
                 keel::StringRef fn;
                 Expr arg;
-                for (keel::usize k = 0; k < c.childCount(t); ++k) {
+                for (keel::usize k = 0; k < c.child_count(t); ++k) {
                     const Expr ch = c.child(t, k);
                     if (fn.empty() && c.kind(ch) == NodeKind::Func &&
-                        (c.funcName(ch) == "erf" || c.funcName(ch) == "erfc")) {
-                        fn = c.funcName(ch);
+                        (c.func_name(ch) == "erf" || c.func_name(ch) == "erfc")) {
+                        fn = c.func_name(ch);
                         arg = c.child(ch, 0);
                     } else {
                         others.push_back(ch);
@@ -423,8 +425,8 @@ Expr simplifyAddNode(Ctx &c, Expr e)
         //    k*dilog(u) + k*dilog(v) -> k*((1/6)*pi^2 - log(u)*log(v)) when u + v == 1.
         auto matchDilogTerm = [&](Expr t, Expr &coefOut, Expr &argOut) -> bool {
             if (c.kind(t) == NodeKind::Func &&
-                (c.funcName(t) == "dilog" || c.funcName(t) == "Li2" ||
-                 c.funcName(t) == "polylog2")) {
+                (c.func_name(t) == "dilog" || c.func_name(t) == "Li2" ||
+                 c.func_name(t) == "polylog2")) {
                 coefOut = c.one();
                 argOut = c.child(t, 0);
                 return true;
@@ -433,11 +435,11 @@ Expr simplifyAddNode(Ctx &c, Expr e)
                 keel::Array<Expr> others;
                 Expr arg;
                 bool hasDilog = false;
-                for (keel::usize k = 0; k < c.childCount(t); ++k) {
+                for (keel::usize k = 0; k < c.child_count(t); ++k) {
                     const Expr ch = c.child(t, k);
                     if (!hasDilog && c.kind(ch) == NodeKind::Func &&
-                        (c.funcName(ch) == "dilog" || c.funcName(ch) == "Li2" ||
-                         c.funcName(ch) == "polylog2")) {
+                        (c.func_name(ch) == "dilog" || c.func_name(ch) == "Li2" ||
+                         c.func_name(ch) == "polylog2")) {
                         hasDilog = true;
                         arg = c.child(ch, 0);
                     } else {
@@ -454,16 +456,16 @@ Expr simplifyAddNode(Ctx &c, Expr e)
         };
         for (keel::usize i = 0; i < terms.size() && !changed; ++i) {
             Expr coefI, argI;
-            if (!matchDilogTerm(terms[i], coefI, argI) || c.isZero(argI))
+            if (!matchDilogTerm(terms[i], coefI, argI) || c.is_zero(argI))
                 continue;
             for (keel::usize j = i + 1; j < terms.size() && !changed; ++j) {
                 Expr coefJ, argJ;
-                if (!matchDilogTerm(terms[j], coefJ, argJ) || c.isZero(argJ) ||
+                if (!matchDilogTerm(terms[j], coefJ, argJ) || c.is_zero(argJ) ||
                     !(coefI == coefJ))
                     continue;
-                const Expr sumMinus1 = simplifyRationalExpr(
+                const Expr sumMinus1 = simplify_rational_expr(
                     c, c.add({argI, argJ, c.number(keel::i64{-1})}));
-                if (!sumMinus1.isNull() && c.isZero(sumMinus1)) {
+                if (!sumMinus1.is_null() && c.is_zero(sumMinus1)) {
                     const Expr pi2Over6 = c.mul(
                         {c.number(Rational(keel::i64{1}, BigInt(6))),
                          c.pow(c.symbol("pi"), c.number(keel::i64{2}))});
@@ -488,10 +490,10 @@ Expr simplifyAddNode(Ctx &c, Expr e)
         auto matchPolygammaTerm = [&](Expr t, Expr &coefOut, keel::StringRef &fnOut,
                                       Expr &argOut) -> bool {
             if (c.kind(t) == NodeKind::Func &&
-                (c.funcName(t) == "digamma" || c.funcName(t) == "psi" ||
-                 c.funcName(t) == "trigamma")) {
+                (c.func_name(t) == "digamma" || c.func_name(t) == "psi" ||
+                 c.func_name(t) == "trigamma")) {
                 coefOut = c.one();
-                fnOut = (c.funcName(t) == "psi") ? keel::StringRef("digamma") : c.funcName(t).as_ref();
+                fnOut = (c.func_name(t) == "psi") ? keel::StringRef("digamma") : c.func_name(t);
                 argOut = c.child(t, 0);
                 return true;
             }
@@ -499,12 +501,12 @@ Expr simplifyAddNode(Ctx &c, Expr e)
                 keel::Array<Expr> others;
                 keel::StringRef fn;
                 Expr arg;
-                for (keel::usize k = 0; k < c.childCount(t); ++k) {
+                for (keel::usize k = 0; k < c.child_count(t); ++k) {
                     const Expr ch = c.child(t, k);
                     if (fn.empty() && c.kind(ch) == NodeKind::Func &&
-                        (c.funcName(ch) == "digamma" || c.funcName(ch) == "psi" ||
-                         c.funcName(ch) == "trigamma")) {
-                        fn = (c.funcName(ch) == "psi") ? keel::StringRef("digamma") : c.funcName(ch).as_ref();
+                        (c.func_name(ch) == "digamma" || c.func_name(ch) == "psi" ||
+                         c.func_name(ch) == "trigamma")) {
+                        fn = (c.func_name(ch) == "psi") ? keel::StringRef("digamma") : c.func_name(ch);
                         arg = c.child(ch, 0);
                     } else {
                         others.push_back(ch);
@@ -543,11 +545,11 @@ Expr simplifyAddNode(Ctx &c, Expr e)
                     fnJ != fnI)
                     continue;
                 const Expr diffJI =
-                    simplifyRationalExpr(c, c.add({argJ, c.neg(argI)}));
+                    simplify_rational_expr(c, c.add({argJ, c.neg(argI)}));
                 keel::i64 m = 0;
-                if (!diffJI.isNull() && c.kind(diffJI) == NodeKind::Number &&
-                    c.numberValue(diffJI).den() == BigInt(1) &&
-                    c.numberValue(diffJI).num().fitsInt64(m) &&
+                if (!diffJI.is_null() && c.kind(diffJI) == NodeKind::Number &&
+                    c.number_value(diffJI).den() == BigInt(1) &&
+                    detail::fits_i64_into(c.number_value(diffJI).num(), m) &&
                     keel::abs(m) <= 16) {
                     coset.push_back({j, coefJ, argJ, m});
                     if (m != 0)
@@ -571,7 +573,7 @@ Expr simplifyAddNode(Ctx &c, Expr e)
                         for (keel::i64 r = 0; r < shift; ++r) {
                             const Expr denomBase =
                                 r == 0 ? minArg
-                                       : simplifyRationalExpr(
+                                       : simplify_rational_expr(
                                              c, c.add({minArg, c.number(r)}));
                             const Expr step =
                                 (fnI == "digamma")
@@ -587,11 +589,11 @@ Expr simplifyAddNode(Ctx &c, Expr e)
                     }
                 }
                 Expr combinedCoef =
-                    simplifyRationalExpr(c, c.add(totalCoefTerms));
-                if (combinedCoef.isNull())
+                    simplify_rational_expr(c, c.add(totalCoefTerms));
+                if (combinedCoef.is_null())
                     combinedCoef = c.add(totalCoefTerms);
                 keel::Array<Expr> replacementTerms;
-                if (!c.isZero(combinedCoef)) {
+                if (!c.is_zero(combinedCoef)) {
                     replacementTerms.push_back(
                         c.mul({combinedCoef, c.func(fnI, minArg)}));
                 }
@@ -618,10 +620,10 @@ Expr simplifyAddNode(Ctx &c, Expr e)
                                      Expr &arg2Out) -> bool {
             if (c.kind(t) == NodeKind::Pow &&
                 c.kind(c.child(t, 0)) == NodeKind::Func &&
-                c.childCount(c.child(t, 0)) == 1 &&
+                c.child_count(c.child(t, 0)) == 1 &&
                 c.kind(c.child(t, 1)) == NodeKind::Number &&
-                c.numberValue(c.child(t, 1)) == Rational(keel::i64{2})) {
-                const keel::String &fn = c.funcName(c.child(t, 0));
+                c.number_value(c.child(t, 1)) == Rational(keel::i64{2})) {
+                const keel::StringRef fn = c.func_name(c.child(t, 0));
                 if (fn == "ellipticK" || fn == "ellipticE") {
                     coefOut = c.one();
                     fn1Out = fn;
@@ -634,21 +636,21 @@ Expr simplifyAddNode(Ctx &c, Expr e)
             if (c.kind(t) == NodeKind::Mul) {
                 keel::Array<keel::Pair<keel::StringRef, Expr>> ellFactors;
                 keel::Array<Expr> others;
-                for (keel::usize i = 0; i < c.childCount(t); ++i) {
+                for (keel::usize i = 0; i < c.child_count(t); ++i) {
                     const Expr ch = c.child(t, i);
-                    if (c.kind(ch) == NodeKind::Func && c.childCount(ch) == 1 &&
-                        (c.funcName(ch) == "ellipticK" ||
-                         c.funcName(ch) == "ellipticE")) {
-                        ellFactors.push_back({c.funcName(ch), c.child(ch, 0)});
+                    if (c.kind(ch) == NodeKind::Func && c.child_count(ch) == 1 &&
+                        (c.func_name(ch) == "ellipticK" ||
+                         c.func_name(ch) == "ellipticE")) {
+                        ellFactors.push_back({c.func_name(ch), c.child(ch, 0)});
                     } else if (c.kind(ch) == NodeKind::Pow &&
                                c.kind(c.child(ch, 0)) == NodeKind::Func &&
-                               c.childCount(c.child(ch, 0)) == 1 &&
-                               (c.funcName(c.child(ch, 0)) == "ellipticK" ||
-                                c.funcName(c.child(ch, 0)) == "ellipticE") &&
+                               c.child_count(c.child(ch, 0)) == 1 &&
+                               (c.func_name(c.child(ch, 0)) == "ellipticK" ||
+                                c.func_name(c.child(ch, 0)) == "ellipticE") &&
                                c.kind(c.child(ch, 1)) == NodeKind::Number &&
-                               c.numberValue(c.child(ch, 1)) ==
+                               c.number_value(c.child(ch, 1)) ==
                                    Rational(keel::i64{2})) {
-                        const keel::String &fn = c.funcName(c.child(ch, 0));
+                        const keel::StringRef fn = c.func_name(c.child(ch, 0));
                         const Expr a0 = c.child(c.child(ch, 0), 0);
                         ellFactors.push_back({fn, a0});
                         ellFactors.push_back({fn, a0});
@@ -682,9 +684,9 @@ Expr simplifyAddNode(Ctx &c, Expr e)
             }
             if (!(f1I == "ellipticE" && f2I == "ellipticK"))
                 continue;
-            const Expr sumArgs = simplifyRationalExpr(
+            const Expr sumArgs = simplify_rational_expr(
                 c, c.add({a1I, a2I, c.number(keel::i64{-1})}));
-            if (sumArgs.isNull() || !c.isZero(sumArgs))
+            if (sumArgs.is_null() || !c.is_zero(sumArgs))
                 continue;
 
             const Expr halfPi = c.mul(
@@ -700,7 +702,7 @@ Expr simplifyAddNode(Ctx &c, Expr e)
                         continue;
                     if (f1J == "ellipticK" && f2J == "ellipticK" &&
                         a1J == a1I && a2J == a1I &&
-                        c.isZero(simplifyRationalExpr(
+                        c.is_zero(simplify_rational_expr(
                             c, c.add({cI, c.mul({c.number(2), cJ})})))) {
                         const Expr scale = c.neg(cJ);
                         terms[i] = c.mul({scale, halfPi});
@@ -729,12 +731,12 @@ Expr simplifyAddNode(Ctx &c, Expr e)
                 }
                 if (f1J == "ellipticE" && f2J == "ellipticK" && a1J == a2I &&
                     a2J == a1I &&
-                    c.isZero(simplifyRationalExpr(c, c.add({cJ, c.neg(cI)})))) {
+                    c.is_zero(simplify_rational_expr(c, c.add({cJ, c.neg(cI)})))) {
                     idxEK2 = j;
                 } else if (f1J == "ellipticK" && f2J == "ellipticK" &&
                            ((a1J == a1I && a2J == a2I) ||
                             (a1J == a2I && a2J == a1I)) &&
-                           c.isZero(simplifyRationalExpr(c, c.add({cJ, cI})))) {
+                           c.is_zero(simplify_rational_expr(c, c.add({cJ, cI})))) {
                     idxKK = j;
                 }
             }
@@ -758,7 +760,7 @@ Expr simplifyAddNode(Ctx &c, Expr e)
                                Expr &nOut, Expr &xOut) -> bool {
             keel::Array<Expr> facs;
             if (c.kind(t) == NodeKind::Mul) {
-                for (keel::usize i = 0; i < c.childCount(t); ++i)
+                for (keel::usize i = 0; i < c.child_count(t); ++i)
                     facs.push_back(c.child(t, i));
             } else {
                 facs.push_back(t);
@@ -766,19 +768,19 @@ Expr simplifyAddNode(Ctx &c, Expr e)
             Expr fnNode;
             keel::Array<Expr> rest;
             for (const Expr &f : facs) {
-                if (fnNode.isNull() && c.kind(f) == NodeKind::Func &&
-                    c.childCount(f) == 2 &&
-                    (c.funcName(f) == "bernoulliB" ||
-                     c.funcName(f) == "eulerE")) {
+                if (fnNode.is_null() && c.kind(f) == NodeKind::Func &&
+                    c.child_count(f) == 2 &&
+                    (c.func_name(f) == "bernoulliB" ||
+                     c.func_name(f) == "eulerE")) {
                     fnNode = f;
                 } else {
                     rest.push_back(f);
                 }
             }
-            if (fnNode.isNull())
+            if (fnNode.is_null())
                 return false;
             coefOut = rest.empty() ? c.one() : c.mul(rest);
-            fnOut = c.funcName(fnNode);
+            fnOut = c.func_name(fnNode);
             nOut = c.child(fnNode, 0);
             xOut = c.child(fnNode, 1);
             return true;
@@ -801,11 +803,11 @@ Expr simplifyAddNode(Ctx &c, Expr e)
                         fnJ != fnI || !(nJ == nI))
                         continue;
                     const Expr xDiff =
-                        simplifyRationalExpr(c, c.add({xI, c.neg(xJ)}));
+                        simplify_rational_expr(c, c.add({xI, c.neg(xJ)}));
                     if (xDiff != c.one())
                         continue;
                     if (fnI == "bernoulliB" &&
-                        c.isZero(simplifyRationalExpr(c, c.add({cI, cJ})))) {
+                        c.is_zero(simplify_rational_expr(c, c.add({cI, cJ})))) {
                         terms[i] = c.mul({
                             cI, nI,
                             c.pow(xJ, c.add({nI, c.number(keel::i64{-1})}))});
@@ -814,8 +816,8 @@ Expr simplifyAddNode(Ctx &c, Expr e)
                         break;
                     }
                     if (fnI == "eulerE" &&
-                        c.isZero(
-                            simplifyRationalExpr(c, c.add({cI, c.neg(cJ)})))) {
+                        c.is_zero(
+                            simplify_rational_expr(c, c.add({cI, c.neg(cJ)})))) {
                         terms[i] =
                             c.mul({c.number(keel::i64{2}), cI, c.pow(xJ, nI)});
                         terms.remove_at(j);
@@ -832,26 +834,26 @@ Expr simplifyAddNode(Ctx &c, Expr e)
     {
         bool hasEta = false, hasZeta = false;
         auto scanEtaZeta = [&](auto &self, Expr node) -> void {
-            if (node.isNull())
+            if (node.is_null())
                 return;
-            if (c.kind(node) == NodeKind::Func && c.childCount(node) == 1) {
-                if (c.funcName(node) == "dirichletEta")
+            if (c.kind(node) == NodeKind::Func && c.child_count(node) == 1) {
+                if (c.func_name(node) == "dirichletEta")
                     hasEta = true;
-                else if (c.funcName(node) == "zeta")
+                else if (c.func_name(node) == "zeta")
                     hasZeta = true;
             }
-            for (keel::usize i = 0; i < c.childCount(node); ++i)
+            for (keel::usize i = 0; i < c.child_count(node); ++i)
                 self(self, c.child(node, i));
         };
         for (const Expr &t : terms)
             scanEtaZeta(scanEtaZeta, t);
         if (hasEta && hasZeta) {
             auto replaceEta = [&](auto &self, Expr node) -> Expr {
-                if (node.isNull())
+                if (node.is_null())
                     return node;
                 if (c.kind(node) == NodeKind::Func &&
-                    c.childCount(node) == 1 &&
-                    c.funcName(node) == "dirichletEta") {
+                    c.child_count(node) == 1 &&
+                    c.func_name(node) == "dirichletEta") {
                     const Expr s = c.child(node, 0);
                     return c.mul({
                         c.add({c.one(),
@@ -859,11 +861,11 @@ Expr simplifyAddNode(Ctx &c, Expr e)
                                            c.add({c.one(), c.neg(s)})))}),
                         c.func("zeta", s)});
                 }
-                if (c.childCount(node) == 0)
+                if (c.child_count(node) == 0)
                     return node;
                 keel::Array<Expr> ch;
-                ch.reserve(c.childCount(node));
-                for (keel::usize i = 0; i < c.childCount(node); ++i)
+                ch.reserve(c.child_count(node));
+                for (keel::usize i = 0; i < c.child_count(node); ++i)
                     ch.push_back(self(self, c.child(node, i)));
                 if (c.kind(node) == NodeKind::Add)
                     return c.add(ch);
@@ -871,11 +873,11 @@ Expr simplifyAddNode(Ctx &c, Expr e)
                     return c.mul(ch);
                 if (c.kind(node) == NodeKind::Pow)
                     return c.pow(ch[0], ch[1]);
-                return c.func(c.funcName(node), ch);
+                return c.func(c.func_name(node), ch);
             };
             const Expr replaced =
                 c.expand(replaceEta(replaceEta, c.add(terms)));
-            if (!replaced.isNull())
+            if (!replaced.is_null())
                 return replaced;
         }
     }
@@ -889,7 +891,7 @@ Expr simplifyAddNode(Ctx &c, Expr e)
                                  Expr &sOut, Expr &xOut) -> bool {
             keel::Array<Expr> facs;
             if (c.kind(t) == NodeKind::Mul) {
-                for (keel::usize i = 0; i < c.childCount(t); ++i)
+                for (keel::usize i = 0; i < c.child_count(t); ++i)
                     facs.push_back(c.child(t, i));
             } else {
                 facs.push_back(t);
@@ -897,19 +899,19 @@ Expr simplifyAddNode(Ctx &c, Expr e)
             Expr fnNode;
             keel::Array<Expr> rest;
             for (const Expr &f : facs) {
-                if (fnNode.isNull() && c.kind(f) == NodeKind::Func &&
-                    c.childCount(f) == 2 &&
-                    (c.funcName(f) == "igamma" ||
-                     c.funcName(f) == "gammainc")) {
+                if (fnNode.is_null() && c.kind(f) == NodeKind::Func &&
+                    c.child_count(f) == 2 &&
+                    (c.func_name(f) == "igamma" ||
+                     c.func_name(f) == "gammainc")) {
                     fnNode = f;
                 } else {
                     rest.push_back(f);
                 }
             }
-            if (fnNode.isNull())
+            if (fnNode.is_null())
                 return false;
             coefOut = rest.empty() ? c.one() : c.mul(rest);
-            fnOut = c.funcName(fnNode);
+            fnOut = c.func_name(fnNode);
             sOut = c.child(fnNode, 0);
             xOut = c.child(fnNode, 1);
             return true;
@@ -933,8 +935,8 @@ Expr simplifyAddNode(Ctx &c, Expr e)
                         continue;
                     // Complementarity: igamma(s, x) + gammainc(s, x) -> gamma(s)
                     if (fnI != fnJ && sI == sJ &&
-                        c.isZero(
-                            simplifyRationalExpr(c, c.add({cI, c.neg(cJ)})))) {
+                        c.is_zero(
+                            simplify_rational_expr(c, c.add({cI, c.neg(cJ)})))) {
                         terms[i] = c.mul(
                             {cI, simplifyFuncNode(c, c.func("gamma", sI))});
                         terms.remove_at(j);
@@ -944,9 +946,9 @@ Expr simplifyAddNode(Ctx &c, Expr e)
                     // Recurrence: f(s + 1, x) - s * f(s, x) -> +/- x^s * exp(-x)
                     if (fnI == fnJ) {
                         const Expr sDiff =
-                            simplifyRationalExpr(c, c.add({sI, c.neg(sJ)}));
+                            simplify_rational_expr(c, c.add({sI, c.neg(sJ)}));
                         if (sDiff == c.one() &&
-                            c.isZero(simplifyRationalExpr(
+                            c.is_zero(simplify_rational_expr(
                                 c, c.add({cJ, c.mul({sJ, cI})})))) {
                             const Expr tail = c.mul(
                                 {cI, c.pow(xI, sJ),
@@ -978,15 +980,15 @@ Expr simplifyMulNode(Ctx &c, Expr e)
 
     keel::Array<Expr> factors;
     keel::Array<Expr> expArgs;
-    for (keel::usize i = 0; i < c.childCount(e); ++i) {
+    for (keel::usize i = 0; i < c.child_count(e); ++i) {
         const Expr ch = c.child(e, i);
-        if (c.kind(ch) == NodeKind::Func && c.childCount(ch) == 1 &&
-            c.funcName(ch) == "exp") {
+        if (c.kind(ch) == NodeKind::Func && c.child_count(ch) == 1 &&
+            c.func_name(ch) == "exp") {
             expArgs.push_back(c.child(ch, 0));
         } else if (c.kind(ch) == NodeKind::Pow &&
                    c.kind(c.child(ch, 0)) == NodeKind::Func &&
-                   c.childCount(c.child(ch, 0)) == 1 &&
-                   c.funcName(c.child(ch, 0)) == "exp") {
+                   c.child_count(c.child(ch, 0)) == 1 &&
+                   c.func_name(c.child(ch, 0)) == "exp") {
             expArgs.push_back(
                 c.mul({c.child(ch, 1), c.child(c.child(ch, 0), 0)}));
         } else {
@@ -997,10 +999,10 @@ Expr simplifyMulNode(Ctx &c, Expr e)
         const Expr sumExp =
             expArgs.size() == 1
                 ? expArgs[0]
-                : simplifyRationalExpr(c, c.add(expArgs));
+                : simplify_rational_expr(c, c.add(expArgs));
         Expr expNode = c.func("exp", sumExp);
         Rational r;
-        if (c.evalExact(expNode, {}, r))
+        if (detail::eval_exact_into(c, expNode, {}, r))
             expNode = c.number(r);
         factors.push_back(expNode);
     }
@@ -1012,9 +1014,9 @@ Expr simplifyMulNode(Ctx &c, Expr e)
         keel::usize numIdx = factors.size();
         for (keel::usize i = 0; i < factors.size(); ++i) {
             if (c.kind(factors[i]) == NodeKind::Number) {
-                const Rational &rv = c.numberValue(factors[i]);
+                const Rational &rv = c.number_value(factors[i]);
                 keel::i64 p = 0;
-                if (rv.num().fitsInt64(p) && p != 0 && p % 2 == 0) {
+                if (detail::fits_i64_into(rv.num(), p) && p != 0 && p % 2 == 0) {
                     numIdx = i;
                     break;
                 }
@@ -1023,18 +1025,18 @@ Expr simplifyMulNode(Ctx &c, Expr e)
         if (numIdx < factors.size()) {
             for (keel::usize i = 0; i < factors.size() && !mergedDoubleSin; ++i) {
                 if (c.kind(factors[i]) != NodeKind::Func ||
-                    c.childCount(factors[i]) != 1 ||
-                    c.funcName(factors[i]) != "sin")
+                    c.child_count(factors[i]) != 1 ||
+                    c.func_name(factors[i]) != "sin")
                     continue;
                 const Expr u = c.child(factors[i], 0);
                 for (keel::usize j = 0; j < factors.size() && !mergedDoubleSin; ++j) {
                     if (i == j || c.kind(factors[j]) != NodeKind::Func ||
-                        c.childCount(factors[j]) != 1 ||
-                        c.funcName(factors[j]) != "cos" ||
+                        c.child_count(factors[j]) != 1 ||
+                        c.func_name(factors[j]) != "cos" ||
                         !(c.child(factors[j], 0) == u))
                         continue;
                     const Rational halfNum =
-                        c.numberValue(factors[numIdx]) / Rational(keel::i64{2});
+                        c.number_value(factors[numIdx]) / Rational(keel::i64{2});
                     factors[numIdx] = c.number(halfNum);
                     factors[i] = c.func("sin", c.mul({c.number(keel::i64{2}), u}));
                     factors.remove_at(j);
@@ -1047,19 +1049,19 @@ Expr simplifyMulNode(Ctx &c, Expr e)
     // Fold sin(u)^k * cos(u)^(-k) -> tan(u)^k and sinh(u)^k * cosh(u)^(-k) -> tanh(u)^k.
     auto extractTrigPow = [&](Expr f, keel::StringRef &fnOut, Expr &argOut,
                               Rational &expOut) -> bool {
-        if (c.kind(f) == NodeKind::Func && c.childCount(f) == 1) {
-            fnOut = c.funcName(f);
+        if (c.kind(f) == NodeKind::Func && c.child_count(f) == 1) {
+            fnOut = c.func_name(f);
             argOut = c.child(f, 0);
             expOut = Rational(keel::i64{1});
             return true;
         }
         if (c.kind(f) == NodeKind::Pow &&
             c.kind(c.child(f, 0)) == NodeKind::Func &&
-            c.childCount(c.child(f, 0)) == 1 &&
+            c.child_count(c.child(f, 0)) == 1 &&
             c.kind(c.child(f, 1)) == NodeKind::Number) {
-            fnOut = c.funcName(c.child(f, 0));
+            fnOut = c.func_name(c.child(f, 0));
             argOut = c.child(c.child(f, 0), 0);
-            expOut = c.numberValue(c.child(f, 1));
+            expOut = c.number_value(c.child(f, 1));
             return true;
         }
         return false;
@@ -1124,12 +1126,12 @@ Expr simplifyMulNode(Ctx &c, Expr e)
                     const Expr numArg = isPosUnitI ? uI : uJ;
                     const Expr denArg = isPosUnitI ? uJ : uI;
                     const Expr diffArgs =
-                        simplifyRationalExpr(c, c.add({numArg, c.neg(denArg)}));
+                        simplify_rational_expr(c, c.add({numArg, c.neg(denArg)}));
                     keel::i64 m = 0;
-                    if (!diffArgs.isNull() &&
+                    if (!diffArgs.is_null() &&
                         c.kind(diffArgs) == NodeKind::Number &&
-                        c.numberValue(diffArgs).den() == BigInt(1) &&
-                        c.numberValue(diffArgs).num().fitsInt64(m) &&
+                        c.number_value(diffArgs).den() == BigInt(1) &&
+                        detail::fits_i64_into(c.number_value(diffArgs).num(), m) &&
                         keel::abs(m) <= 12) {
                         keel::Array<Expr> pochFactors;
                         bool okGamma = true;
@@ -1137,9 +1139,9 @@ Expr simplifyMulNode(Ctx &c, Expr e)
                             for (keel::i64 k = 0; k < m; ++k) {
                                 const Expr step =
                                     k == 0 ? denArg
-                                           : simplifyRationalExpr(
+                                           : simplify_rational_expr(
                                                  c, c.add({denArg, c.number(k)}));
-                                if (step.isNull()) {
+                                if (step.is_null()) {
                                     okGamma = false;
                                     break;
                                 }
@@ -1149,9 +1151,9 @@ Expr simplifyMulNode(Ctx &c, Expr e)
                             for (keel::i64 k = 0; k < -m; ++k) {
                                 const Expr step =
                                     k == 0 ? numArg
-                                           : simplifyRationalExpr(
+                                           : simplify_rational_expr(
                                                  c, c.add({numArg, c.number(k)}));
-                                if (step.isNull() || c.isZero(step)) {
+                                if (step.is_null() || c.is_zero(step)) {
                                     okGamma = false;
                                     break;
                                 }
@@ -1171,12 +1173,12 @@ Expr simplifyMulNode(Ctx &c, Expr e)
                 // Case 2: equal unit exponents -> Euler reflection when uI + uJ in Z
                 if (expI == expJ) {
                     const Expr sumArgs =
-                        simplifyRationalExpr(c, c.add({uI, uJ}));
+                        simplify_rational_expr(c, c.add({uI, uJ}));
                     keel::i64 m = 0;
-                    if (!sumArgs.isNull() &&
+                    if (!sumArgs.is_null() &&
                         c.kind(sumArgs) == NodeKind::Number &&
-                        c.numberValue(sumArgs).den() == BigInt(1) &&
-                        c.numberValue(sumArgs).num().fitsInt64(m) &&
+                        c.number_value(sumArgs).den() == BigInt(1) &&
+                        detail::fits_i64_into(c.number_value(sumArgs).num(), m) &&
                         keel::abs(m - 1) <= 12) {
                         // Choose canonical argument u for sin(pi * u):
                         // if rational, shift into (0, 1); otherwise pick lower-cost arg.
@@ -1184,8 +1186,8 @@ Expr simplifyMulNode(Ctx &c, Expr e)
                         Expr vOther = uJ;
                         if (c.kind(uI) == NodeKind::Number &&
                             c.kind(uJ) == NodeKind::Number) {
-                            const Rational &rI = c.numberValue(uI);
-                            const Rational &rJ = c.numberValue(uJ);
+                            const Rational &rI = c.number_value(uI);
+                            const Rational &rJ = c.number_value(uJ);
                             if (rI.den() == BigInt(1) || rJ.den() == BigInt(1))
                                 continue;
                             if (!(rI > Rational(keel::i64{0}) &&
@@ -1194,20 +1196,20 @@ Expr simplifyMulNode(Ctx &c, Expr e)
                                  rJ < Rational(keel::i64{1}))) {
                                 keel::swap(uBase, vOther);
                             }
-                        } else if (c.exprCost(uJ) < c.exprCost(uI)) {
+                        } else if (c.expr_cost(uJ) < c.expr_cost(uI)) {
                             keel::swap(uBase, vOther);
                         }
                         // Shift uBase by integer if rational outside (0, 1), or shift vOther
                         // relative to (1 - uBase): vOther = (1 - uBase) + (m - 1).
-                        const Expr oneMinusU = simplifyRationalExpr(
+                        const Expr oneMinusU = simplify_rational_expr(
                             c, c.add({c.one(), c.neg(uBase)}));
-                        const Expr sinArg = simplifyRationalExpr(
+                        const Expr sinArg = simplify_rational_expr(
                             c, c.mul({c.symbol("pi"), uBase}));
                         const Expr sinVal = simplifyFuncNode(
-                            c, c.func("sin", sinArg.isNull()
+                            c, c.func("sin", sinArg.is_null()
                                                  ? c.mul({c.symbol("pi"), uBase})
                                                  : sinArg));
-                        if (c.isZero(sinVal))
+                        if (c.is_zero(sinVal))
                             continue;
                         keel::Array<Expr> reflFactors;
                         reflFactors.push_back(c.symbol("pi"));
@@ -1217,9 +1219,9 @@ Expr simplifyMulNode(Ctx &c, Expr e)
                         bool okRefl = true;
                         if (shiftM > 0) {
                             for (keel::i64 k = 0; k < shiftM; ++k) {
-                                const Expr step = simplifyRationalExpr(
+                                const Expr step = simplify_rational_expr(
                                     c, c.add({oneMinusU, c.number(k)}));
-                                if (step.isNull()) {
+                                if (step.is_null()) {
                                     okRefl = false;
                                     break;
                                 }
@@ -1227,9 +1229,9 @@ Expr simplifyMulNode(Ctx &c, Expr e)
                             }
                         } else if (shiftM < 0) {
                             for (keel::i64 k = 0; k < -shiftM; ++k) {
-                                const Expr step = simplifyRationalExpr(
+                                const Expr step = simplify_rational_expr(
                                     c, c.add({vOther, c.number(k)}));
-                                if (step.isNull() || c.isZero(step)) {
+                                if (step.is_null() || c.is_zero(step)) {
                                     okRefl = false;
                                     break;
                                 }
@@ -1240,7 +1242,7 @@ Expr simplifyMulNode(Ctx &c, Expr e)
                         if (!okRefl)
                             continue;
                         const Expr prodRefl = c.mul(reflFactors);
-                        if (!isPosUnitI && c.isZero(prodRefl))
+                        if (!isPosUnitI && c.is_zero(prodRefl))
                             continue;
                         factors[i] = isPosUnitI
                                          ? prodRefl
@@ -1261,14 +1263,14 @@ Expr simplifyMulNode(Ctx &c, Expr e)
         mergedAbsSign = false;
         for (keel::usize i = 0; i < factors.size() && !mergedAbsSign; ++i) {
             if (c.kind(factors[i]) != NodeKind::Func ||
-                c.childCount(factors[i]) != 1 ||
-                c.funcName(factors[i]) != "abs")
+                c.child_count(factors[i]) != 1 ||
+                c.func_name(factors[i]) != "abs")
                 continue;
             const Expr u = c.child(factors[i], 0);
             for (keel::usize j = 0; j < factors.size() && !mergedAbsSign; ++j) {
                 if (i == j || c.kind(factors[j]) != NodeKind::Func ||
-                    c.childCount(factors[j]) != 1 ||
-                    c.funcName(factors[j]) != "sign")
+                    c.child_count(factors[j]) != 1 ||
+                    c.func_name(factors[j]) != "sign")
                     continue;
                 const Expr v = c.child(factors[j], 0);
                 if (u == v || c.neg(u) == v) {
@@ -1287,24 +1289,24 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
 {
     if (c.kind(e) != NodeKind::Func)
         return e;
-    const keel::String &fn = c.funcName(e);
+    const keel::StringRef fn = c.func_name(e);
 
     Rational r;
-    if (c.evalExact(e, {}, r))
+    if (detail::eval_exact_into(c, e, {}, r))
         return c.number(r);
 
-    if (c.childCount(e) == 4) {
+    if (c.child_count(e) == 4) {
         if (fn == "hypergeom2F1") {
             const Expr a = c.child(e, 0);
             const Expr b = c.child(e, 1);
             const Expr cc = c.child(e, 2);
             const Expr z = c.child(e, 3);
-            if (c.isZero(a) || c.isZero(b) || c.isZero(z))
+            if (c.is_zero(a) || c.is_zero(b) || c.is_zero(z))
                 return c.one();
             if (c.kind(a) == NodeKind::Number ||
                 c.kind(b) == NodeKind::Number) {
                 const Expr expd = c.expand(e);
-                if (!expd.isNull() && !(expd == e))
+                if (!expd.is_null() && !(expd == e))
                     return expd;
             }
             if (a == cc)
@@ -1318,7 +1320,7 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
                 c.number(Rational(keel::i64{3}, BigInt(2)));
             const Expr two = c.number(keel::i64{2});
             // hypergeom2F1(1, 1, 2, z) -> -log(1 - z) / z
-            if (a == c.one() && b == c.one() && cc == two && !c.isZero(z)) {
+            if (a == c.one() && b == c.one() && cc == two && !c.is_zero(z)) {
                 return c.neg(c.mul({
                     simplifyFuncNode(c,
                                      c.func("log", c.add({c.one(), c.neg(z)}))),
@@ -1340,7 +1342,7 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
                     simplifyFuncNode(c, c.func("ellipticE", z))});
             }
             // hypergeom2F1(1/2, 1/2, 3/2, z) -> asin(sqrt(z)) / sqrt(z)
-            if (a == half && b == half && cc == threeHalf && !c.isZero(z)) {
+            if (a == half && b == half && cc == threeHalf && !c.is_zero(z)) {
                 const Expr sqZ = c.pow(z, half);
                 return c.mul({
                     simplifyFuncNode(c, c.func("asin", sqZ)),
@@ -1349,16 +1351,16 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
             // Gauss's summation theorem at z = 1 when Re(c - a - b) > 0:
             //   2F1(a, b; c; 1) = gamma(c)*gamma(c - a - b) / (gamma(c - a)*gamma(c - b))
             if (z == c.one()) {
-                const Expr cab = simplifyRationalExpr(
+                const Expr cab = simplify_rational_expr(
                     c, c.add({cc, c.neg(a), c.neg(b)}));
-                if (!cab.isNull() &&
+                if (!cab.is_null() &&
                     ((c.kind(cab) == NodeKind::Number &&
-                      c.numberValue(cab) > Rational(0)) ||
-                     c.isAssumedPositive(cab))) {
+                      c.number_value(cab) > Rational(0)) ||
+                     c.is_assumed_positive(cab))) {
                     const Expr ca =
-                        simplifyRationalExpr(c, c.add({cc, c.neg(a)}));
+                        simplify_rational_expr(c, c.add({cc, c.neg(a)}));
                     const Expr cb =
-                        simplifyRationalExpr(c, c.add({cc, c.neg(b)}));
+                        simplify_rational_expr(c, c.add({cc, c.neg(b)}));
                     const Expr gProd = c.mul({
                         simplifyFuncNode(c, c.func("gamma", cc)),
                         simplifyFuncNode(c, c.func("gamma", cab)),
@@ -1375,22 +1377,22 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
         return e;
     }
 
-    if (c.childCount(e) == 3) {
+    if (c.child_count(e) == 3) {
         if (fn == "hypergeom1F1") {
             const Expr a = c.child(e, 0);
             const Expr b = c.child(e, 1);
             const Expr z = c.child(e, 2);
-            if (c.isZero(a) || c.isZero(z))
+            if (c.is_zero(a) || c.is_zero(z))
                 return c.one();
             if (a == b)
                 return simplifyFuncNode(c, c.func("exp", z));
             if (c.kind(a) == NodeKind::Number) {
                 const Expr expd = c.expand(e);
-                if (!expd.isNull() && !(expd == e))
+                if (!expd.is_null() && !(expd == e))
                     return expd;
             }
             if (a == c.one() && b == c.number(keel::i64{2}) &&
-                !c.isZero(z)) {
+                !c.is_zero(z)) {
                 return c.mul({
                     c.add({simplifyFuncNode(c, c.func("exp", z)),
                            c.number(keel::i64{-1})}),
@@ -1400,7 +1402,7 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
         return e;
     }
 
-    if (c.childCount(e) == 2) {
+    if (c.child_count(e) == 2) {
         const Expr nArg = c.child(e, 0);
         const Expr xArg = c.child(e, 1);
 
@@ -1408,7 +1410,7 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
             fn == "hermiteH" || fn == "laguerreL") {
             if (c.kind(nArg) == NodeKind::Number) {
                 const Expr expd = c.expand(e);
-                if (!expd.isNull() && !(expd == e))
+                if (!expd.is_null() && !(expd == e))
                     return expd;
             }
             if (fn == "legendreP" && xArg == c.one())
@@ -1416,8 +1418,8 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
             if (fn == "chebyshevT") {
                 if (xArg == c.one())
                     return c.one();
-                if (c.kind(xArg) == NodeKind::Func && c.childCount(xArg) == 1) {
-                    const keel::String &innerFn = c.funcName(xArg);
+                if (c.kind(xArg) == NodeKind::Func && c.child_count(xArg) == 1) {
+                    const keel::StringRef innerFn = c.func_name(xArg);
                     const Expr innerU = c.child(xArg, 0);
                     if (innerFn == "cos")
                         return simplifyFuncNode(
@@ -1429,27 +1431,27 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
             }
             if (fn == "chebyshevU" && xArg == c.one())
                 return c.add({nArg, c.one()});
-            if (fn == "laguerreL" && c.isZero(xArg))
+            if (fn == "laguerreL" && c.is_zero(xArg))
                 return c.one();
             return e;
         }
 
         if (fn == "besselj" || fn == "bessely" || fn == "besseli" ||
             fn == "besselk") {
-            if (c.isZero(xArg) && (fn == "besselj" || fn == "besseli")) {
-                if (c.isZero(nArg))
+            if (c.is_zero(xArg) && (fn == "besselj" || fn == "besseli")) {
+                if (c.is_zero(nArg))
                     return c.one();
-                if (c.isAssumedPositive(nArg))
+                if (c.is_assumed_positive(nArg))
                     return c.zero();
             }
             if (fn == "besselk") {
-                if (c.isAssumedNegative(nArg))
+                if (c.is_assumed_negative(nArg))
                     return c.func("besselk", c.neg(nArg), xArg);
             }
             if (c.kind(nArg) == NodeKind::Number) {
-                const Rational &rn = c.numberValue(nArg);
+                const Rational &rn = c.number_value(nArg);
                 keel::i64 k = 0;
-                if (rn.den() == BigInt(1) && rn.num().fitsInt64(k) && k < 0) {
+                if (rn.den() == BigInt(1) && detail::fits_i64_into(rn.num(), k) && k < 0) {
                     const keel::i64 absK = -k;
                     if (fn == "besselj" || fn == "bessely") {
                         const Expr posF = c.func(fn, c.number(absK), xArg);
@@ -1460,7 +1462,7 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
                     }
                 }
                 keel::i64 p = 0;
-                if (rn.den() == BigInt(2) && rn.num().fitsInt64(p) &&
+                if (rn.den() == BigInt(2) && detail::fits_i64_into(rn.num(), p) &&
                     keel::abs(p) <= 9) {
                     // Half-integer order nu = p/2 (odd p = 2*m + 1)
                     const Expr half =
@@ -1557,9 +1559,9 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
         }
 
         if (fn == "ellipticF" || fn == "ellipticEInc") {
-            if (c.isZero(nArg))
+            if (c.is_zero(nArg))
                 return c.zero();
-            if (c.isZero(xArg))
+            if (c.is_zero(xArg))
                 return nArg;
             if (fn == "ellipticEInc" && xArg == c.one())
                 return simplifyFuncNode(c, c.func("sin", nArg));
@@ -1576,10 +1578,10 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
                 piMul = Rational(keel::i64{1});
                 isRatPi = true;
             } else if (c.kind(nArg) == NodeKind::Mul &&
-                       c.childCount(nArg) == 2 &&
+                       c.child_count(nArg) == 2 &&
                        c.kind(c.child(nArg, 0)) == NodeKind::Number &&
                        c.child(nArg, 1) == piSym) {
-                piMul = c.numberValue(c.child(nArg, 0));
+                piMul = c.number_value(c.child(nArg, 0));
                 isRatPi = true;
             }
             if (isRatPi) {
@@ -1596,9 +1598,9 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
         }
 
         if (fn == "ellipticPi") {
-            if (c.isZero(nArg))
+            if (c.is_zero(nArg))
                 return simplifyFuncNode(c, c.func("ellipticK", xArg));
-            if (c.isZero(xArg)) {
+            if (c.is_zero(xArg)) {
                 return c.mul({
                     c.number(Rational(keel::i64{1}, BigInt(2))),
                     c.symbol("pi"),
@@ -1617,16 +1619,16 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
         if (fn == "bernoulliB" || fn == "eulerE") {
             if (c.kind(nArg) == NodeKind::Number) {
                 const Expr expd = c.expand(e);
-                if (!expd.isNull() && !(expd == e))
+                if (!expd.is_null() && !(expd == e))
                     return expd;
             }
-            if (fn == "bernoulliB" && c.isZero(xArg))
+            if (fn == "bernoulliB" && c.is_zero(xArg))
                 return simplifyFuncNode(c, c.func("bernoulliB", nArg));
             return e;
         }
 
         if (fn == "polylog") {
-            if (c.isZero(xArg))
+            if (c.is_zero(xArg))
                 return c.zero();
             if (nArg == c.number(keel::i64{2}))
                 return simplifyFuncNode(c, c.func("dilog", xArg));
@@ -1635,9 +1637,9 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
                     c, c.func("log", c.add({c.one(), c.neg(xArg)}))));
             }
             if (c.kind(nArg) == NodeKind::Number) {
-                const Rational &rn = c.numberValue(nArg);
+                const Rational &rn = c.number_value(nArg);
                 keel::i64 sInt = 0;
-                if (rn.den() == BigInt(1) && rn.num().fitsInt64(sInt) &&
+                if (rn.den() == BigInt(1) && detail::fits_i64_into(rn.num(), sInt) &&
                     sInt <= 0 && sInt >= -12) {
                     const keel::i64 m = -sInt;
                     const Expr oneMinusX = c.add({c.one(), c.neg(xArg)});
@@ -1669,16 +1671,16 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
             }
             if (xArg == c.one()) {
                 if ((c.kind(nArg) == NodeKind::Number &&
-                     c.numberValue(nArg) > Rational(1)) ||
-                    c.isAssumedPositive(
+                     c.number_value(nArg) > Rational(1)) ||
+                    c.is_assumed_positive(
                         c.add({nArg, c.number(keel::i64{-1})}))) {
                     return simplifyFuncNode(c, c.func("zeta", nArg));
                 }
             }
             if (xArg == c.number(keel::i64{-1})) {
                 if ((c.kind(nArg) == NodeKind::Number &&
-                     c.numberValue(nArg) > Rational(0)) ||
-                    c.isAssumedPositive(nArg)) {
+                     c.number_value(nArg) > Rational(0)) ||
+                    c.is_assumed_positive(nArg)) {
                     return c.neg(
                         simplifyFuncNode(c, c.func("dirichletEta", nArg)));
                 }
@@ -1687,13 +1689,13 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
         }
 
         if (fn == "pochhammer") {
-            if (c.isZero(xArg))
+            if (c.is_zero(xArg))
                 return c.one();
             if (xArg == c.one())
                 return nArg;
             if (c.kind(xArg) == NodeKind::Number) {
                 const Expr expd = c.expand(e);
-                if (!expd.isNull() && !(expd == e))
+                if (!expd.is_null() && !(expd == e))
                     return expd;
             }
             return e;
@@ -1702,8 +1704,8 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
         if (fn == "beta") {
             if (c.kind(nArg) == NodeKind::Number &&
                 c.kind(xArg) == NodeKind::Number) {
-                const Rational &rx = c.numberValue(nArg);
-                const Rational &ry = c.numberValue(xArg);
+                const Rational &rx = c.number_value(nArg);
+                const Rational &ry = c.number_value(xArg);
                 if (rx > Rational(0) && ry > Rational(0) &&
                     (rx.den() == BigInt(1) || rx.den() == BigInt(2)) &&
                     (ry.den() == BigInt(1) || ry.den() == BigInt(2))) {
@@ -1721,15 +1723,15 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
             if (c.kind(nArg) == NodeKind::Number ||
                 c.kind(xArg) == NodeKind::Number) {
                 const Expr expd = c.expand(e);
-                if (!expd.isNull() && !(expd == e))
+                if (!expd.is_null() && !(expd == e))
                     return expd;
             }
-            const Expr sumM1 = simplifyRationalExpr(
+            const Expr sumM1 = simplify_rational_expr(
                 c, c.add({nArg, xArg, c.number(keel::i64{-1})}));
-            if (!sumM1.isNull() && c.isZero(sumM1)) {
+            if (!sumM1.is_null() && c.is_zero(sumM1)) {
                 const Expr sinVal = simplifyFuncNode(
                     c, c.func("sin", c.mul({c.symbol("pi"), nArg})));
-                if (!c.isZero(sinVal)) {
+                if (!c.is_zero(sinVal)) {
                     return c.mul({
                         c.symbol("pi"),
                         c.pow(sinVal, c.number(keel::i64{-1}))});
@@ -1741,17 +1743,17 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
         if (fn == "igamma" || fn == "gammainc") {
             const bool posS =
                 (c.kind(nArg) == NodeKind::Number &&
-                 c.numberValue(nArg) > Rational(0)) ||
-                c.isAssumedPositive(nArg);
-            if (c.isZero(xArg) && posS) {
+                 c.number_value(nArg) > Rational(0)) ||
+                c.is_assumed_positive(nArg);
+            if (c.is_zero(xArg) && posS) {
                 return (fn == "gammainc")
                            ? c.zero()
                            : simplifyFuncNode(c, c.func("gamma", nArg));
             }
             if (c.kind(nArg) == NodeKind::Number) {
-                const Rational &rn = c.numberValue(nArg);
+                const Rational &rn = c.number_value(nArg);
                 keel::i64 nInt = 0;
-                if (rn.den() == BigInt(1) && rn.num().fitsInt64(nInt) &&
+                if (rn.den() == BigInt(1) && detail::fits_i64_into(rn.num(), nInt) &&
                     nInt >= 1 && nInt <= 20) {
                     BigInt nFact(1);
                     for (keel::i64 k = 2; k <= nInt - 1; ++k)
@@ -1778,8 +1780,8 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
                     c.number(Rational(keel::i64{1}, BigInt(2)));
                 if (nArg == half &&
                     ((c.kind(xArg) == NodeKind::Number &&
-                      c.numberValue(xArg) >= Rational(0)) ||
-                     c.isAssumedNonNegative(xArg))) {
+                      c.number_value(xArg) >= Rational(0)) ||
+                     c.is_assumed_non_negative(xArg))) {
                     const Expr sqPi = c.pow(c.symbol("pi"), half);
                     const Expr sqX = c.pow(xArg, half);
                     return c.mul({
@@ -1792,7 +1794,7 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
         }
 
         if (fn == "hypergeom0F1") {
-            if (c.isZero(xArg))
+            if (c.is_zero(xArg))
                 return c.one();
             const Expr half = c.number(Rational(keel::i64{1}, BigInt(2)));
             const Expr mHalf = c.number(Rational(keel::i64{-1}, BigInt(2)));
@@ -1804,15 +1806,15 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
                 const Expr twoSq = c.mul({two, c.pow(posX, half)});
                 if (nArg == half)
                     return simplifyFuncNode(c, c.func("cos", twoSq));
-                if (nArg == threeHalf && !c.isZero(posX)) {
+                if (nArg == threeHalf && !c.is_zero(posX)) {
                     return c.mul({
                         simplifyFuncNode(c, c.func("sin", twoSq)),
                         c.pow(two, c.number(keel::i64{-1})),
                         c.pow(posX, mHalf)});
                 }
             } else if ((c.kind(xArg) == NodeKind::Number &&
-                        c.numberValue(xArg) > Rational(0)) ||
-                       c.isAssumedPositive(xArg)) {
+                        c.number_value(xArg) > Rational(0)) ||
+                       c.is_assumed_positive(xArg)) {
                 const Expr twoSq = c.mul({two, c.pow(xArg, half)});
                 if (nArg == half)
                     return simplifyFuncNode(c, c.func("cosh", twoSq));
@@ -1829,7 +1831,7 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
         if (fn == "stirlingS1" || fn == "stirlingS2") {
             if (nArg == xArg)
                 return c.one();
-            const Expr diffNK = simplifyRationalExpr(
+            const Expr diffNK = simplify_rational_expr(
                 c, c.add({nArg, c.neg(xArg)}));
             if (diffNK == c.one()) {
                 // s(n, n - 1) = -n*(n - 1)/2,  S(n, n - 1) = n*(n - 1)/2
@@ -1839,11 +1841,11 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
                 return c.mul({coef, nArg, c.add({nArg, c.number(-1)})});
             }
             if (fn == "stirlingS2" && xArg == c.one() &&
-                c.isAssumedPositive(nArg)) {
+                c.is_assumed_positive(nArg)) {
                 return c.one();
             }
             if (fn == "stirlingS2" && xArg == c.number(2) &&
-                c.isAssumedPositive(nArg)) {
+                c.is_assumed_positive(nArg)) {
                 // S(n, 2) = 2^(n - 1) - 1 for integer n >= 1
                 return c.add({
                     c.pow(c.number(2), c.add({nArg, c.number(-1)})),
@@ -1854,23 +1856,23 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
         return e;
     }
 
-    if (c.childCount(e) != 1)
+    if (c.child_count(e) != 1)
         return e;
 
     const Expr arg = c.child(e, 0);
 
     if (fn == "zeta" && c.kind(arg) == NodeKind::Number) {
-        const Rational &ra = c.numberValue(arg);
+        const Rational &ra = c.number_value(arg);
         keel::i64 sInt = 0;
-        if (ra.den() == BigInt(1) && ra.num().fitsInt64(sInt) && sInt >= 2 &&
+        if (ra.den() == BigInt(1) && detail::fits_i64_into(ra.num(), sInt) && sInt >= 2 &&
             (sInt % 2 == 0) && sInt <= 30) {
             Rational b2k;
-            if (c.evalExact(c.func("bernoulliB", arg), {}, b2k)) {
+            if (detail::eval_exact_into(c, c.func("bernoulliB", arg), {}, b2k)) {
                 const keel::i64 k = sInt / 2;
                 BigInt fact2k(1);
                 for (keel::i64 j = 2; j <= sInt; ++j)
                     fact2k = fact2k * BigInt(j);
-                const BigInt twoPow = BigInt::powUInt(
+                const BigInt twoPow = BigInt::pow_u64(
                     BigInt(2), keel::as<keel::usize>(sInt - 1));
                 const Rational sign(k % 2 == 1 ? 1 : -1);
                 const Rational coef =
@@ -1883,14 +1885,14 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
     }
 
     if (fn == "dirichletEta" && c.kind(arg) == NodeKind::Number) {
-        const Rational &ra = c.numberValue(arg);
+        const Rational &ra = c.number_value(arg);
         if (ra == Rational(1))
             return c.func("log", c.number(keel::i64{2}));
         keel::i64 sInt = 0;
-        if (ra.den() == BigInt(1) && ra.num().fitsInt64(sInt) && sInt >= 2 &&
+        if (ra.den() == BigInt(1) && detail::fits_i64_into(ra.num(), sInt) && sInt >= 2 &&
             sInt <= 30) {
             const BigInt twoPow =
-                BigInt::powUInt(BigInt(2), keel::as<keel::usize>(sInt - 1));
+                BigInt::pow_u64(BigInt(2), keel::as<keel::usize>(sInt - 1));
             const Rational etaFactor(twoPow - BigInt(1), twoPow);
             return c.mul({
                 c.number(etaFactor),
@@ -1898,7 +1900,7 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
         }
     }
 
-    if (c.isZero(arg)) {
+    if (c.is_zero(arg)) {
         if (fn == "ellipticK" || fn == "ellipticE") {
             return c.mul({
                 c.number(Rational(keel::i64{1}, BigInt(2))),
@@ -1964,9 +1966,9 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
         return simplifyFuncNode(c, c.func("digamma", arg));
     }
     if (fn == "gamma" && c.kind(arg) == NodeKind::Number) {
-        const Rational &ra = c.numberValue(arg);
+        const Rational &ra = c.number_value(arg);
         keel::i64 p = 0;
-        if (ra.den() == BigInt(2) && ra.num().fitsInt64(p) &&
+        if (ra.den() == BigInt(2) && detail::fits_i64_into(ra.num(), p) &&
             keel::abs(p) <= 41) {
             const Expr sqrtPi = c.pow(
                 c.symbol("pi"), c.number(Rational(keel::i64{1}, BigInt(2))));
@@ -1990,9 +1992,9 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
         }
     }
     if (fn == "lgamma" && c.kind(arg) == NodeKind::Number) {
-        const Rational &ra = c.numberValue(arg);
+        const Rational &ra = c.number_value(arg);
         keel::i64 k = 0;
-        if (ra.den() == BigInt(1) && ra.num().fitsInt64(k) && k >= 3 &&
+        if (ra.den() == BigInt(1) && detail::fits_i64_into(ra.num(), k) && k >= 3 &&
             k <= 31) {
             BigInt fact(1);
             for (keel::i64 i = 2; i <= k - 1; ++i)
@@ -2005,9 +2007,9 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
         }
     }
     if (fn == "digamma" && c.kind(arg) == NodeKind::Number) {
-        const Rational &ra = c.numberValue(arg);
+        const Rational &ra = c.number_value(arg);
         keel::i64 p = 0, q = 0;
-        if (ra.num().fitsInt64(p) && ra.den().fitsInt64(q) && p > 0 &&
+        if (detail::fits_i64_into(ra.num(), p) && detail::fits_i64_into(ra.den(), q) && p > 0 &&
             p <= 80 && (q == 1 || q == 2 || q == 3 || q == 4)) {
             const Expr negEG = c.neg(c.symbol("euler_gamma"));
             const keel::i64 n = (p - 1) / q;
@@ -2018,7 +2020,7 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
                     harmShift + Rational(q, BigInt(rem + k * q));
             }
             keel::Array<Expr> terms{negEG};
-            if (!harmShift.isZero())
+            if (!harmShift.is_zero())
                 terms.push_back(c.number(harmShift));
             if (q == 2) {
                 terms.push_back(c.mul(
@@ -2047,9 +2049,9 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
         }
     }
     if (fn == "trigamma" && c.kind(arg) == NodeKind::Number) {
-        const Rational &ra = c.numberValue(arg);
+        const Rational &ra = c.number_value(arg);
         keel::i64 p = 0, q = 0;
-        if (ra.num().fitsInt64(p) && ra.den().fitsInt64(q) && p > 0 &&
+        if (detail::fits_i64_into(ra.num(), p) && detail::fits_i64_into(ra.den(), q) && p > 0 &&
             p <= 80 && (q == 1 || q == 2)) {
             const Expr pi2 = c.pow(c.symbol("pi"), c.number(keel::i64{2}));
             const keel::i64 n = (p - 1) / q;
@@ -2066,7 +2068,7 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
                              pi2})
                     : c.mul({c.number(Rational(keel::i64{1}, BigInt(2))),
                              pi2});
-            return shiftSum.isZero()
+            return shiftSum.is_zero()
                        ? lead
                        : c.add({c.number(shiftSum), lead});
         }
@@ -2074,23 +2076,23 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
 
     // Assumption-driven abs(u), sign(u), heaviside(u) simplification.
     if (fn == "abs") {
-        if (c.isAssumedNonNegative(arg))
+        if (c.is_assumed_non_negative(arg))
             return arg;
-        if (c.isAssumedNegative(arg))
+        if (c.is_assumed_negative(arg))
             return c.neg(arg);
     }
     if (fn == "sign") {
-        if (c.isZero(arg))
+        if (c.is_zero(arg))
             return c.zero();
-        if (c.isAssumedPositive(arg))
+        if (c.is_assumed_positive(arg))
             return c.one();
-        if (c.isAssumedNegative(arg))
+        if (c.is_assumed_negative(arg))
             return c.number(keel::i64{-1});
     }
     if (fn == "heaviside") {
-        if (c.isAssumedPositive(arg))
+        if (c.is_assumed_positive(arg))
             return c.one();
-        if (c.isAssumedNegative(arg))
+        if (c.is_assumed_negative(arg))
             return c.zero();
     }
 
@@ -2119,14 +2121,14 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
         if (arg == piSym) {
             piMul = Rational(keel::i64{1});
             isRatPi = true;
-        } else if (c.kind(arg) == NodeKind::Mul && c.childCount(arg) == 2 &&
+        } else if (c.kind(arg) == NodeKind::Mul && c.child_count(arg) == 2 &&
                    c.kind(c.child(arg, 0)) == NodeKind::Number &&
                    c.child(arg, 1) == piSym) {
-            piMul = c.numberValue(c.child(arg, 0));
+            piMul = c.number_value(c.child(arg, 0));
             isRatPi = true;
         }
         keel::i64 p = 0, q = 0;
-        if (isRatPi && piMul.num().fitsInt64(p) && piMul.den().fitsInt64(q) &&
+        if (isRatPi && detail::fits_i64_into(piMul.num(), p) && detail::fits_i64_into(piMul.den(), q) &&
             (q == 1 || q == 2 || q == 3 || q == 4 || q == 6)) {
             const keel::i64 twoQ = 2 * q;
             const keel::i64 m = ((p % twoQ) + twoQ) % twoQ;
@@ -2195,18 +2197,18 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
                     break;
                 }
             }
-            if (!sinVal.isNull() && !cosVal.isNull()) {
+            if (!sinVal.is_null() && !cosVal.is_null()) {
                 if (fn == "sin")
                     return sinVal;
                 if (fn == "cos")
                     return cosVal;
-                if (fn == "tan" && !c.isZero(cosVal))
+                if (fn == "tan" && !c.is_zero(cosVal))
                     return c.div(sinVal, cosVal);
-                if (fn == "cot" && !c.isZero(sinVal))
+                if (fn == "cot" && !c.is_zero(sinVal))
                     return c.div(cosVal, sinVal);
-                if (fn == "sec" && !c.isZero(cosVal))
+                if (fn == "sec" && !c.is_zero(cosVal))
                     return c.pow(cosVal, c.number(keel::i64{-1}));
-                if (fn == "csc" && !c.isZero(sinVal))
+                if (fn == "csc" && !c.is_zero(sinVal))
                     return c.pow(sinVal, c.number(keel::i64{-1}));
             }
         }
@@ -2215,7 +2217,7 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
         if (!isRatPi && c.kind(arg) == NodeKind::Mul) {
             keel::Array<Expr> otherFactors;
             bool hasPi = false;
-            for (keel::usize i = 0; i < c.childCount(arg); ++i) {
+            for (keel::usize i = 0; i < c.child_count(arg); ++i) {
                 const Expr ch = c.child(arg, i);
                 if (!hasPi && ch == piSym)
                     hasPi = true;
@@ -2225,16 +2227,16 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
             if (hasPi && !otherFactors.empty()) {
                 const Expr kExpr =
                     otherFactors.size() == 1 ? otherFactors[0] : c.mul(otherFactors);
-                if (c.isAssumedInteger(kExpr)) {
+                if (c.is_assumed_integer(kExpr)) {
                     if (fn == "sin" || fn == "tan")
                         return c.zero();
                     if (fn == "cos" || fn == "sec") {
                         const bool isEven =
                             c.kind(kExpr) == NodeKind::Mul &&
                             c.kind(c.child(kExpr, 0)) == NodeKind::Number &&
-                            c.numberValue(c.child(kExpr, 0)).den() == BigInt(1) &&
-                            (c.numberValue(c.child(kExpr, 0)).num() % BigInt(2))
-                                .isZero();
+                            c.number_value(c.child(kExpr, 0)).den() == BigInt(1) &&
+                            (c.number_value(c.child(kExpr, 0)).num() % BigInt(2))
+                                .is_zero();
                         if (isEven)
                             return c.one();
                         return c.pow(c.number(keel::i64{-1}), kExpr);
@@ -2258,7 +2260,7 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
         }
         if (arg == c.number(keel::i64{-1}) && fn == "acos")
             return piSym;
-        if (c.isZero(arg) && (fn == "acos" || fn == "acot"))
+        if (c.is_zero(arg) && (fn == "acos" || fn == "acot"))
             return c.mul({half, piSym});
         if (arg == half) {
             if (fn == "asin")
@@ -2310,8 +2312,8 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
     }
 
     // Inverse function compositions
-    if (c.kind(arg) == NodeKind::Func && c.childCount(arg) == 1) {
-        const keel::String &innerFn = c.funcName(arg);
+    if (c.kind(arg) == NodeKind::Func && c.child_count(arg) == 1) {
+        const keel::StringRef innerFn = c.func_name(arg);
         const Expr u = c.child(arg, 0);
         if ((fn == "exp" && innerFn == "log") ||
             (fn == "log" && innerFn == "exp") ||
@@ -2328,13 +2330,13 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
         }
         if (((fn == "asinh" && innerFn == "sinh") ||
              (fn == "atanh" && innerFn == "tanh")) &&
-            c.isAssumedReal(u)) {
+            c.is_assumed_real(u)) {
             return u;
         }
         if (fn == "acosh" && innerFn == "cosh") {
-            if (c.isAssumedNonNegative(u))
+            if (c.is_assumed_non_negative(u))
                 return u;
-            if (c.isAssumedNegative(u))
+            if (c.is_assumed_negative(u))
                 return c.neg(u);
         }
         // Cross-trig of inverse trig
@@ -2360,16 +2362,16 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
     }
 
     // exp(k * log(u)) -> u^k
-    if (fn == "exp" && c.kind(arg) == NodeKind::Mul && c.childCount(arg) == 2 &&
+    if (fn == "exp" && c.kind(arg) == NodeKind::Mul && c.child_count(arg) == 2 &&
         c.kind(c.child(arg, 0)) == NodeKind::Number &&
         c.kind(c.child(arg, 1)) == NodeKind::Func &&
-        c.funcName(c.child(arg, 1)) == "log") {
+        c.func_name(c.child(arg, 1)) == "log") {
         return c.pow(c.child(c.child(arg, 1), 0), c.child(arg, 0));
     }
 
     // log(1/q) -> -log(q) for integer q > 1.
     if (fn == "log" && c.kind(arg) == NodeKind::Number) {
-        const Rational &ra = c.numberValue(arg);
+        const Rational &ra = c.number_value(arg);
         if (ra.num() == BigInt(1) && ra.den() > BigInt(1)) {
             return c.neg(
                 c.func("log", c.number(Rational(ra.den(), BigInt(1)))));
@@ -2381,14 +2383,14 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
     if (fn == "log" && c.kind(arg) == NodeKind::Pow) {
         const Expr b = c.child(arg, 0);
         const Expr ex = c.child(arg, 1);
-        if (c.kind(b) == NodeKind::Symbol && c.symbolName(b) == "e")
+        if (c.kind(b) == NodeKind::Symbol && c.symbol_name(b) == "e")
             return ex;
-        if (c.isAssumedPositive(b) && c.isAssumedReal(ex))
+        if (c.is_assumed_positive(b) && c.is_assumed_real(ex))
             return c.mul({ex, c.func("log", b)});
         if (c.kind(ex) == NodeKind::Number) {
             keel::i64 k = 0;
-            if (c.numberValue(ex).den() == BigInt(1) &&
-                c.numberValue(ex).num().fitsInt64(k) && (k % 2 != 0)) {
+            if (c.number_value(ex).den() == BigInt(1) &&
+                detail::fits_i64_into(c.number_value(ex).num(), k) && (k % 2 != 0)) {
                 return c.mul({ex, c.func("log", b)});
             }
         }
@@ -2399,10 +2401,10 @@ Expr simplifyFuncNode(Ctx &c, Expr e)
 
 Expr rewriteBottomUp(Ctx &c, Expr e)
 {
-    if (e.isNull())
+    if (e.is_null())
         return Expr();
     Rational r;
-    if (c.evalExact(e, {}, r))
+    if (detail::eval_exact_into(c, e, {}, r))
         return c.number(r);
 
     switch (c.kind(e)) {
@@ -2412,10 +2414,10 @@ Expr rewriteBottomUp(Ctx &c, Expr e)
         return e;
     case NodeKind::Func: {
         keel::Array<Expr> args;
-        args.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        args.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             args.push_back(rewriteBottomUp(c, c.child(e, i)));
-        return simplifyFuncNode(c, c.func(c.funcName(e), args));
+        return simplifyFuncNode(c, c.func(c.func_name(e), args));
     }
     case NodeKind::Pow: {
         const Expr b = rewriteBottomUp(c, c.child(e, 0));
@@ -2423,35 +2425,35 @@ Expr rewriteBottomUp(Ctx &c, Expr e)
         if (b == c.one())
             return c.one();
         const Expr p = c.pow(b, ex);
-        if (c.evalExact(p, {}, r))
+        if (detail::eval_exact_into(c, p, {}, r))
             return c.number(r);
         // Exact rational square root folding and square-factor extraction:
         // (p/q)^(k/2) = (s/q)^k * m^(k/2) when p*q = s^2 * m with s > 1.
         if (c.kind(b) == NodeKind::Number && c.kind(ex) == NodeKind::Number) {
-            const Rational &rb = c.numberValue(b);
-            const Rational &re = c.numberValue(ex);
-            if (rb.isZero() && re.signum() > 0)
+            const Rational &rb = c.number_value(b);
+            const Rational &re = c.number_value(ex);
+            if (rb.is_zero() && re.signum() > 0)
                 return c.zero();
             if (rb.signum() > 0 && re.den() == BigInt(2)) {
                 const BigInt nq = rb.num() * rb.den();
                 BigInt root;
-                if (nq.sqrtExact(root)) {
+                if (detail::sqrt_exact_into(nq, root)) {
                     const Expr sq = c.number(Rational(root, rb.den()));
                     return c.pow(sq, c.number(Rational(re.num(), BigInt(1))));
                 }
-                if (nq.bitLength() <= 64) {
-                    const auto pf = BigInt::factorize(nq);
+                if (nq.bit_length() <= 64) {
+                    const auto pf = detail::factorize_or_empty(nq);
                     BigInt sPart(1);
                     BigInt mPart(1);
                     for (const auto &pe : pf) {
-                        if (pe.second >= 2) {
-                            sPart = sPart * BigInt::powUInt(
-                                                pe.first,
+                        if (pe.exponent >= 2) {
+                            sPart = sPart * BigInt::pow_u64(
+                                                pe.prime,
                                                 keel::as<keel::u64>(
-                                                    pe.second / 2));
+                                                    pe.exponent / 2));
                         }
-                        if (pe.second % 2 == 1)
-                            mPart = mPart * pe.first;
+                        if (pe.exponent % 2 == 1)
+                            mPart = mPart * pe.prime;
                     }
                     if (sPart > BigInt(1) || rb.den() > BigInt(1)) {
                         const Expr ratFactor = c.pow(
@@ -2467,18 +2469,18 @@ Expr rewriteBottomUp(Ctx &c, Expr e)
             }
         }
         // abs(u)^(2*k) -> u^(2*k) for even integer exponents
-        if (c.kind(b) == NodeKind::Func && c.funcName(b) == "abs" &&
+        if (c.kind(b) == NodeKind::Func && c.func_name(b) == "abs" &&
             c.kind(ex) == NodeKind::Number &&
-            c.numberValue(ex).den() == BigInt(1) &&
-            (c.numberValue(ex).num() % BigInt(2)).isZero()) {
+            c.number_value(ex).den() == BigInt(1) &&
+            (c.number_value(ex).num() % BigInt(2)).is_zero()) {
             return rewriteBottomUp(c, c.pow(c.child(b, 0), ex));
         }
         // (-1)^(2*k*n) -> 1 when ex is an even integer multiple of an Integer expression
-        if (b == c.number(keel::i64{-1}) && c.isAssumedInteger(ex) &&
+        if (b == c.number(keel::i64{-1}) && c.is_assumed_integer(ex) &&
             c.kind(ex) == NodeKind::Mul &&
             c.kind(c.child(ex, 0)) == NodeKind::Number &&
-            c.numberValue(c.child(ex, 0)).den() == BigInt(1) &&
-            (c.numberValue(c.child(ex, 0)).num() % BigInt(2)).isZero()) {
+            c.number_value(c.child(ex, 0)).den() == BigInt(1) &&
+            (c.number_value(c.child(ex, 0)).num() % BigInt(2)).is_zero()) {
             return c.one();
         }
         // Assumption-driven power-of-power rules:
@@ -2490,25 +2492,25 @@ Expr rewriteBottomUp(Ctx &c, Expr e)
             const Expr u = c.child(inner, 0);
             const Expr a = c.child(inner, 1);
             const Expr outerEx = c.child(p, 1);
-            if ((c.isAssumedPositive(u) && c.isAssumedReal(a) &&
-                 c.isAssumedReal(outerEx)) ||
-                (c.isAssumedNonNegative(u) && c.isAssumedPositive(a) &&
-                 c.isAssumedPositive(outerEx))) {
+            if ((c.is_assumed_positive(u) && c.is_assumed_real(a) &&
+                 c.is_assumed_real(outerEx)) ||
+                (c.is_assumed_non_negative(u) && c.is_assumed_positive(a) &&
+                 c.is_assumed_positive(outerEx))) {
                 return rewriteBottomUp(c, c.pow(u, c.mul({a, outerEx})));
             }
             if (c.kind(a) == NodeKind::Number &&
                 c.kind(outerEx) == NodeKind::Number) {
-                const Rational &ra = c.numberValue(a);
-                const Rational &re = c.numberValue(outerEx);
+                const Rational &ra = c.number_value(a);
+                const Rational &re = c.number_value(outerEx);
                 if (ra.den() == BigInt(1) &&
-                    (ra.num() % BigInt(4)).isZero() &&
+                    (ra.num() % BigInt(4)).is_zero() &&
                     re.den() == BigInt(2)) {
                     const Rational newExp(
                         (ra.num() / BigInt(2)) * re.num(), BigInt(1));
                     return rewriteBottomUp(c, c.pow(u, c.number(newExp)));
                 }
-                if (c.isAssumedNegative(u) && ra.den() == BigInt(1) &&
-                    (ra.num() % BigInt(2)).isZero() &&
+                if (c.is_assumed_negative(u) && ra.den() == BigInt(1) &&
+                    (ra.num() % BigInt(2)).is_zero() &&
                     re.den() == BigInt(2)) {
                     const Rational newExp(
                         (ra.num() / BigInt(2)) * re.num(), BigInt(1));
@@ -2522,20 +2524,20 @@ Expr rewriteBottomUp(Ctx &c, Expr e)
         if (c.kind(p) == NodeKind::Pow &&
             c.kind(c.child(p, 0)) == NodeKind::Mul &&
             c.kind(c.child(p, 1)) == NodeKind::Number &&
-            !(c.numberValue(c.child(p, 1)).den() == BigInt(1))) {
+            !(c.number_value(c.child(p, 1)).den() == BigInt(1))) {
             const Expr mulBase = c.child(p, 0);
             const Expr outerEx = c.child(p, 1);
-            const Rational &re = c.numberValue(outerEx);
+            const Rational &re = c.number_value(outerEx);
             keel::Array<Expr> extracted;
             keel::Array<Expr> remaining;
-            for (keel::usize i = 0; i < c.childCount(mulBase); ++i) {
+            for (keel::usize i = 0; i < c.child_count(mulBase); ++i) {
                 const Expr ch = c.child(mulBase, i);
                 if (c.kind(ch) == NodeKind::Number &&
-                    c.numberValue(ch).signum() > 0 && re.den() == BigInt(2)) {
-                    const Rational &rb = c.numberValue(ch);
+                    c.number_value(ch).signum() > 0 && re.den() == BigInt(2)) {
+                    const Rational &rb = c.number_value(ch);
                     const BigInt nq = rb.num() * rb.den();
                     BigInt root;
-                    if (nq.sqrtExact(root)) {
+                    if (detail::sqrt_exact_into(nq, root)) {
                         extracted.push_back(c.pow(
                             c.number(Rational(root, rb.den())),
                             c.number(Rational(re.num(), BigInt(1)))));
@@ -2550,17 +2552,17 @@ Expr rewriteBottomUp(Ctx &c, Expr e)
                 if (c.kind(ch) == NodeKind::Pow &&
                     c.kind(c.child(ch, 1)) == NodeKind::Number) {
                     const Expr u = c.child(ch, 0);
-                    const Rational &ra = c.numberValue(c.child(ch, 1));
+                    const Rational &ra = c.number_value(c.child(ch, 1));
                     const Rational prodExp = ra * re;
-                    if ((c.isAssumedPositive(u) ||
-                         (c.isAssumedNonNegative(u) && ra.signum() > 0 &&
+                    if ((c.is_assumed_positive(u) ||
+                         (c.is_assumed_non_negative(u) && ra.signum() > 0 &&
                           re.signum() > 0)) &&
                         prodExp.den() == BigInt(1)) {
                         extracted.push_back(c.pow(u, c.number(prodExp)));
                         continue;
                     }
-                    if (c.isAssumedNegative(u) && ra.den() == BigInt(1) &&
-                        (ra.num() % BigInt(2)).isZero() &&
+                    if (c.is_assumed_negative(u) && ra.den() == BigInt(1) &&
+                        (ra.num() % BigInt(2)).is_zero() &&
                         re.den() == BigInt(2)) {
                         const Rational newExp(
                             (ra.num() / BigInt(2)) * re.num(), BigInt(1));
@@ -2569,7 +2571,7 @@ Expr rewriteBottomUp(Ctx &c, Expr e)
                         continue;
                     }
                 }
-                if (c.kind(ch) != NodeKind::Number && c.isAssumedPositive(ch)) {
+                if (c.kind(ch) != NodeKind::Number && c.is_assumed_positive(ch)) {
                     extracted.push_back(
                         rewriteBottomUp(c, c.pow(ch, outerEx)));
                     continue;
@@ -2589,7 +2591,7 @@ Expr rewriteBottomUp(Ctx &c, Expr e)
         // exp(u)^v -> exp(u * v)
         if (c.kind(p) == NodeKind::Pow &&
             c.kind(c.child(p, 0)) == NodeKind::Func &&
-            c.funcName(c.child(p, 0)) == "exp") {
+            c.func_name(c.child(p, 0)) == "exp") {
             return simplifyFuncNode(
                 c, c.func("exp", c.mul({c.child(c.child(p, 0), 0), c.child(p, 1)})));
         }
@@ -2597,15 +2599,15 @@ Expr rewriteBottomUp(Ctx &c, Expr e)
     }
     case NodeKind::Mul: {
         keel::Array<Expr> kids;
-        kids.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        kids.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             kids.push_back(rewriteBottomUp(c, c.child(e, i)));
         return simplifyMulNode(c, c.mul(kids));
     }
     case NodeKind::Add: {
         keel::Array<Expr> kids;
-        kids.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        kids.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             kids.push_back(rewriteBottomUp(c, c.child(e, i)));
         return simplifyAddNode(c, c.add(kids));
     }
@@ -2615,21 +2617,21 @@ Expr rewriteBottomUp(Ctx &c, Expr e)
 
 void collectTrigArgs(const Ctx &c, Expr e, keel::Array<Expr> &args)
 {
-    if (e.isNull())
+    if (e.is_null())
         return;
     if (c.kind(e) == NodeKind::Func) {
-        const keel::String &fn = c.funcName(e);
+        const keel::StringRef fn = c.func_name(e);
         if (fn == "sin" || fn == "cos" || fn == "tan" || fn == "cot" ||
             fn == "sec" || fn == "csc" || fn == "sinh" || fn == "cosh" ||
             fn == "tanh" || fn == "coth" || fn == "sech" || fn == "csch") {
-            if (c.childCount(e) != 1)
+            if (c.child_count(e) != 1)
                 return;
             const Expr arg = c.child(e, 0);
             if (keel::find(args.begin(), args.end(), arg) == args.end())
                 args.push_back(arg);
         }
     }
-    for (keel::usize i = 0; i < c.childCount(e); ++i)
+    for (keel::usize i = 0; i < c.child_count(e); ++i)
         collectTrigArgs(c, c.child(e, i), args);
 }
 
@@ -2641,7 +2643,7 @@ void collectTrigArgs(const Ctx &c, Expr e, keel::Array<Expr> &args)
 Expr toSinCosRec(Ctx &c, Expr e, bool expandDoubleAngle,
                  const keel::Array<Expr> &trigArgs)
 {
-    if (e.isNull())
+    if (e.is_null())
         return Expr();
     switch (c.kind(e)) {
     case NodeKind::Number:
@@ -2649,31 +2651,31 @@ Expr toSinCosRec(Ctx &c, Expr e, bool expandDoubleAngle,
     case NodeKind::RootOf:
         return e;
     case NodeKind::Func: {
-        if (c.childCount(e) != 1) {
+        if (c.child_count(e) != 1) {
             keel::Array<Expr> args;
-            args.reserve(c.childCount(e));
-            for (keel::usize i = 0; i < c.childCount(e); ++i)
+            args.reserve(c.child_count(e));
+            for (keel::usize i = 0; i < c.child_count(e); ++i)
                 args.push_back(
                     toSinCosRec(c, c.child(e, i), expandDoubleAngle, trigArgs));
-            return c.func(c.funcName(e), args);
+            return c.func(c.func_name(e), args);
         }
         const Expr u = toSinCosRec(c, c.child(e, 0), expandDoubleAngle, trigArgs);
-        const keel::String &fn = c.funcName(e);
+        const keel::StringRef fn = c.func_name(e);
 
         // Check if `u` is `2 * v` (even integer coefficient in Mul) when expandDoubleAngle is true
         Expr halfU;
         bool isDouble = false;
         if (expandDoubleAngle && trigArgs.size() >= 2 &&
-            c.kind(u) == NodeKind::Mul && c.childCount(u) >= 2 &&
+            c.kind(u) == NodeKind::Mul && c.child_count(u) >= 2 &&
             c.kind(c.child(u, 0)) == NodeKind::Number) {
-            const Rational &rv = c.numberValue(c.child(u, 0));
+            const Rational &rv = c.number_value(c.child(u, 0));
             keel::i64 p = 0;
-            if (rv.den() == BigInt(1) && rv.num().fitsInt64(p) && p != 0 &&
+            if (rv.den() == BigInt(1) && detail::fits_i64_into(rv.num(), p) && p != 0 &&
                 p % 2 == 0) {
                 keel::Array<Expr> rest;
                 if (p / 2 != 1)
                     rest.push_back(c.number(p / 2));
-                for (keel::usize i = 1; i < c.childCount(u); ++i)
+                for (keel::usize i = 1; i < c.child_count(u); ++i)
                     rest.push_back(c.child(u, i));
                 halfU = rest.empty() ? c.one() : c.mul(rest);
                 for (const Expr &ta : trigArgs) {
@@ -2731,8 +2733,8 @@ Expr toSinCosRec(Ctx &c, Expr e, bool expandDoubleAngle,
     case NodeKind::Add:
     case NodeKind::Mul: {
         keel::Array<Expr> kids;
-        kids.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        kids.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             kids.push_back(
                 toSinCosRec(c, c.child(e, i), expandDoubleAngle, trigArgs));
         return c.kind(e) == NodeKind::Add ? c.add(kids) : c.mul(kids);
@@ -2751,14 +2753,14 @@ Expr toSinCos(Ctx &c, Expr e, bool expandDoubleAngle)
 
 void collectSymbols(const Ctx &c, Expr e, keel::Array<Expr> &syms)
 {
-    if (e.isNull())
+    if (e.is_null())
         return;
     if (c.kind(e) == NodeKind::Symbol) {
         if (keel::find(syms.begin(), syms.end(), e) == syms.end())
             syms.push_back(e);
         return;
     }
-    for (keel::usize i = 0; i < c.childCount(e); ++i)
+    for (keel::usize i = 0; i < c.child_count(e); ++i)
         collectSymbols(c, c.child(e, i), syms);
 }
 
@@ -2779,14 +2781,14 @@ bool isThreeTermRecurrenceFunc(keel::StringRef fn, keel::usize arity)
 
 void collectRecurrenceFuncNodes(const Ctx &c, Expr e, keel::Array<Expr> &nodes)
 {
-    if (e.isNull())
+    if (e.is_null())
         return;
     if (c.kind(e) == NodeKind::Func &&
-        isThreeTermRecurrenceFunc(c.funcName(e), c.childCount(e))) {
+        isThreeTermRecurrenceFunc(c.func_name(e), c.child_count(e))) {
         if (keel::find(nodes.begin(), nodes.end(), e) == nodes.end())
             nodes.push_back(e);
     }
-    for (keel::usize i = 0; i < c.childCount(e); ++i)
+    for (keel::usize i = 0; i < c.child_count(e); ++i)
         collectRecurrenceFuncNodes(c, c.child(e, i), nodes);
 }
 
@@ -2809,11 +2811,11 @@ Expr reduceThreeTermRecurrences(Ctx &c, Expr e)
         if (used[i])
             continue;
         used[i] = true;
-        const keel::StringRef fn = c.funcName(nodes[i]);
-        const keel::usize arity = c.childCount(nodes[i]);
+        const keel::StringRef fn = c.func_name(nodes[i]);
+        const keel::usize arity = c.child_count(nodes[i]);
         const keel::usize nParams = arity - 1;
         const Expr uArg = c.child(nodes[i], nParams);
-        if (c.isZero(uArg))
+        if (c.is_zero(uArg))
             continue;
 
         struct ShiftNode {
@@ -2828,19 +2830,19 @@ Expr reduceThreeTermRecurrences(Ctx &c, Expr e)
         for (keel::usize j = i + 1; j < nodes.size(); ++j) {
             if (used[j])
                 continue;
-            if (c.funcName(nodes[j]) != fn || c.childCount(nodes[j]) != arity ||
+            if (c.func_name(nodes[j]) != fn || c.child_count(nodes[j]) != arity ||
                 !(c.child(nodes[j], nParams) == uArg))
                 continue;
             keel::i64 m = 0;
             bool sameShift = true;
             for (keel::usize p = 0; p < nParams; ++p) {
-                const Expr diffJI = simplifyRationalExpr(
+                const Expr diffJI = simplify_rational_expr(
                     c, c.add({c.child(nodes[j], p),
                               c.neg(c.child(nodes[i], p))}));
                 keel::i64 mp = 0;
-                if (diffJI.isNull() || c.kind(diffJI) != NodeKind::Number ||
-                    c.numberValue(diffJI).den() != BigInt(1) ||
-                    !c.numberValue(diffJI).num().fitsInt64(mp) ||
+                if (diffJI.is_null() || c.kind(diffJI) != NodeKind::Number ||
+                    c.number_value(diffJI).den() != BigInt(1) ||
+                    !detail::fits_i64_into(c.number_value(diffJI).num(), mp) ||
                     keel::abs(mp) > 8 || (p > 0 && mp != m)) {
                     sameShift = false;
                     break;
@@ -2871,9 +2873,9 @@ Expr reduceThreeTermRecurrences(Ctx &c, Expr e)
                 if (shift == 0) {
                     args.push_back(baseP);
                 } else {
-                    const Expr sp = simplifyRationalExpr(
+                    const Expr sp = simplify_rational_expr(
                         c, c.add({baseP, c.number(shift)}));
-                    args.push_back(sp.isNull() ? c.add({baseP, c.number(shift)})
+                    args.push_back(sp.is_null() ? c.add({baseP, c.number(shift)})
                                                : sp);
                 }
             }
@@ -2888,9 +2890,9 @@ Expr reduceThreeTermRecurrences(Ctx &c, Expr e)
         const Expr minOrd = c.child(minNode, 0);
         bool ok = true;
         for (keel::i64 r = 1; r < span; ++r) {
-            const Expr mu = simplifyRationalExpr(
+            const Expr mu = simplify_rational_expr(
                 c, c.add({minOrd, c.number(r)}));
-            const Expr muExpr = mu.isNull() ? c.add({minOrd, c.number(r)}) : mu;
+            const Expr muExpr = mu.is_null() ? c.add({minOrd, c.number(r)}) : mu;
             const Expr fPrev = seq[keel::as<keel::usize>(r - 1)];
             const Expr fCur = seq[keel::as<keel::usize>(r)];
             Expr fNext;
@@ -2914,7 +2916,7 @@ Expr reduceThreeTermRecurrences(Ctx &c, Expr e)
                     c.neg(c.mul({c.number(2), muExpr, fPrev}))});
             } else if (fn == "legendreP") {
                 const Expr den = c.add({muExpr, c.one()});
-                if (c.isZero(den)) { ok = false; break; }
+                if (c.is_zero(den)) { ok = false; break; }
                 const Expr twoMuP1 =
                     c.add({c.mul({c.number(2), muExpr}), c.one()});
                 fNext = c.mul({
@@ -2923,7 +2925,7 @@ Expr reduceThreeTermRecurrences(Ctx &c, Expr e)
                            c.neg(c.mul({muExpr, fPrev}))})});
             } else if (fn == "laguerreL") {
                 const Expr den = c.add({muExpr, c.one()});
-                if (c.isZero(den)) { ok = false; break; }
+                if (c.is_zero(den)) { ok = false; break; }
                 const Expr twoMuP1MinusU = c.add({
                     c.mul({c.number(2), muExpr}), c.one(), c.neg(uArg)});
                 fNext = c.mul({
@@ -2937,7 +2939,7 @@ Expr reduceThreeTermRecurrences(Ctx &c, Expr e)
                     c.add({fPrev, c.neg(fCur)})});
             } else if (fn == "hypergeom1F1") {
                 const Expr alpha1 = muExpr;
-                if (c.isZero(alpha1)) { ok = false; break; }
+                if (c.is_zero(alpha1)) { ok = false; break; }
                 const Expr beta = c.add({c.child(minNode, 1), c.number(r - 1)});
                 const Expr beta1 = c.add({c.child(minNode, 1), c.number(r)});
                 fNext = c.mul({
@@ -2954,7 +2956,7 @@ Expr reduceThreeTermRecurrences(Ctx &c, Expr e)
                 const Expr gamma1 = c.add({c.child(minNode, 2), c.number(r)});
                 const Expr oneMinusU = c.add({c.one(), c.neg(uArg)});
                 const Expr den = c.mul({alpha1, beta1, uArg, oneMinusU});
-                if (c.isZero(den)) { ok = false; break; }
+                if (c.is_zero(den)) { ok = false; break; }
                 const Expr curCoef = c.add({
                     gamma,
                     c.neg(c.mul({c.add({alpha, beta, c.one()}), uArg}))});
@@ -2987,7 +2989,7 @@ Expr reduceThreeTermRecurrences(Ctx &c, Expr e)
 
 Expr singleSimplifyPass(Ctx &c, Expr e, Budget *budget)
 {
-    if (e.isNull() || !checkSimplifyBudget(c, budget))
+    if (e.is_null() || !checkSimplifyBudget(c, budget))
         return e;
 
     const Expr rw = rewriteBottomUp(c, e);
@@ -2995,20 +2997,20 @@ Expr singleSimplifyPass(Ctx &c, Expr e, Budget *budget)
 
     // Candidate 2: Rational normal form (common denominator + univariate GCD) + bottom-up rewrite.
     if (checkSimplifyBudget(c, budget)) {
-        const Expr rat = simplifyRationalExpr(c, rw);
-        if (!rat.isNull()) {
+        const Expr rat = simplify_rational_expr(c, rw);
+        if (!rat.is_null()) {
             const Expr ratRw = rewriteBottomUp(c, rat);
             best = pickBest(c, best, rat);
             best = pickBest(c, best, ratRw);
         }
         const Expr recReduced = reduceThreeTermRecurrences(c, rw);
-        if (!recReduced.isNull() && !(recReduced == rw)) {
+        if (!recReduced.is_null() && !(recReduced == rw)) {
             const Expr recExp =
                 rewriteBottomUp(c, c.expand(c.expand(recReduced)));
             best = pickBest(c, best, recExp);
-            if (!c.isZero(best)) {
-                const Expr recRat = simplifyRationalExpr(c, recReduced);
-                if (!recRat.isNull()) {
+            if (!c.is_zero(best)) {
+                const Expr recRat = simplify_rational_expr(c, recReduced);
+                if (!recRat.is_null()) {
                     const Expr recRw = rewriteBottomUp(c, recRat);
                     best = pickBest(c, best, recRat);
                     best = pickBest(c, best, recRw);
@@ -3020,7 +3022,7 @@ Expr singleSimplifyPass(Ctx &c, Expr e, Budget *budget)
     // Candidate 3: Polynomial expansion + bottom-up rewrite (catches (sin(x)+cos(x))^2 - 2*sin(x)*cos(x) -> 1).
     if (checkSimplifyBudget(c, budget)) {
         const Expr expd = c.expand(rw);
-        if (!expd.isNull()) {
+        if (!expd.is_null()) {
             const Expr expdRw = rewriteBottomUp(c, expd);
             best = pickBest(c, best, expdRw);
         }
@@ -3032,18 +3034,18 @@ Expr singleSimplifyPass(Ctx &c, Expr e, Budget *budget)
         if (!checkSimplifyBudget(c, budget))
             break;
         const Expr sc = toSinCos(c, rw, expandDA);
-        if (!sc.isNull() && !(sc == rw)) {
+        if (!sc.is_null() && !(sc == rw)) {
             if (expandDA) {
                 const Expr scExp = c.expand(sc);
-                if (!scExp.isNull())
+                if (!scExp.is_null())
                     best = pickBest(c, best, rewriteBottomUp(c, scExp));
             }
-            const Expr scRat = simplifyRationalExpr(c, sc);
-            if (!scRat.isNull()) {
+            const Expr scRat = simplify_rational_expr(c, sc);
+            if (!scRat.is_null()) {
                 const Expr scRw = rewriteBottomUp(c, scRat);
                 best = pickBest(c, best, scRw);
-                const Expr scRat2 = simplifyRationalExpr(c, scRw);
-                if (!scRat2.isNull())
+                const Expr scRat2 = simplify_rational_expr(c, scRw);
+                if (!scRat2.is_null())
                     best = pickBest(c, best, rewriteBottomUp(c, scRat2));
             }
         }
@@ -3055,7 +3057,7 @@ Expr singleSimplifyPass(Ctx &c, Expr e, Budget *budget)
         collectSymbols(c, best, syms);
         if (syms.size() == 1) {
             Expr factored;
-            if (factorExpr(c, best, syms[0], factored) && !factored.isNull()) {
+            if (detail::factor_expr_into(c, best, syms[0], factored) && !factored.is_null()) {
                 best = pickBest(c, best, factored);
             }
         }
@@ -3068,14 +3070,14 @@ Expr singleSimplifyPass(Ctx &c, Expr e, Budget *budget)
 
 Expr simplify(Ctx &c, Expr e, Budget *budget)
 {
-    if (e.isNull())
+    if (e.is_null())
         return Expr();
     Expr cur = e;
     for (keel::i32 pass = 0; pass < 3; ++pass) {
         if (!checkSimplifyBudget(c, budget))
             break;
         const Expr next = singleSimplifyPass(c, cur, budget);
-        if (next.isNull() || next == cur)
+        if (next.is_null() || next == cur)
             break;
         cur = next;
     }
@@ -3095,20 +3097,20 @@ namespace {
 
 BigInt lcmAdditiveTermDenominators(const Ctx &c, Expr e)
 {
-    if (e.isNull())
+    if (e.is_null())
         return BigInt(1);
     auto termDen = [&](Expr t) -> BigInt {
         if (c.kind(t) == NodeKind::Number)
-            return c.numberValue(t).den();
-        if (c.kind(t) == NodeKind::Mul && c.childCount(t) > 0 &&
+            return c.number_value(t).den();
+        if (c.kind(t) == NodeKind::Mul && c.child_count(t) > 0 &&
             c.kind(c.child(t, 0)) == NodeKind::Number) {
-            return c.numberValue(c.child(t, 0)).den();
+            return c.number_value(c.child(t, 0)).den();
         }
         return BigInt(1);
     };
     if (c.kind(e) == NodeKind::Add) {
         BigInt L(1);
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             const BigInt d = termDen(c.child(e, i));
             if (d > BigInt(1)) {
                 const BigInt g = BigInt::gcd(L, d);
@@ -3122,17 +3124,17 @@ BigInt lcmAdditiveTermDenominators(const Ctx &c, Expr e)
 
 bool hasNegativeLeadingRational(const Ctx &c, Expr e)
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
     const Expr lead =
-        (c.kind(e) == NodeKind::Add && c.childCount(e) > 0)
-            ? c.child(e, c.childCount(e) - 1)
+        (c.kind(e) == NodeKind::Add && c.child_count(e) > 0)
+            ? c.child(e, c.child_count(e) - 1)
             : e;
     if (c.kind(lead) == NodeKind::Number)
-        return c.numberValue(lead).signum() < 0;
-    if (c.kind(lead) == NodeKind::Mul && c.childCount(lead) > 0 &&
+        return c.number_value(lead).signum() < 0;
+    if (c.kind(lead) == NodeKind::Mul && c.child_count(lead) > 0 &&
         c.kind(c.child(lead, 0)) == NodeKind::Number) {
-        return c.numberValue(c.child(lead, 0)).signum() < 0;
+        return c.number_value(c.child(lead, 0)).signum() < 0;
     }
     return false;
 }
@@ -3141,15 +3143,15 @@ bool hasNegativeLeadingRational(const Ctx &c, Expr e)
 
 NumDenResult numden(Ctx &c, Expr e, Budget *budget)
 {
-    if (e.isNull())
+    if (e.is_null())
         return {Expr(), Expr()};
 
-    Expr norm = simplifyRationalExpr(c, e);
-    if (norm.isNull())
+    Expr norm = simplify_rational_expr(c, e);
+    if (norm.is_null())
         norm = simplify(c, e, budget);
 
     if (c.kind(norm) == NodeKind::Number) {
-        const Rational &rv = c.numberValue(norm);
+        const Rational &rv = c.number_value(norm);
         return {c.number(Rational(rv.num(), BigInt(1))),
                 c.number(Rational(rv.den(), BigInt(1)))};
     }
@@ -3159,7 +3161,7 @@ NumDenResult numden(Ctx &c, Expr e, Budget *budget)
 
     auto classifyFactor = [&](Expr f) {
         if (c.kind(f) == NodeKind::Number) {
-            const Rational &rv = c.numberValue(f);
+            const Rational &rv = c.number_value(f);
             if (!(rv.num() == BigInt(1)))
                 numFactors.push_back(c.number(Rational(rv.num(), BigInt(1))));
             if (rv.den() > BigInt(1))
@@ -3168,7 +3170,7 @@ NumDenResult numden(Ctx &c, Expr e, Budget *budget)
         }
         if (c.kind(f) == NodeKind::Pow &&
             c.kind(c.child(f, 1)) == NodeKind::Number) {
-            const Rational &re = c.numberValue(c.child(f, 1));
+            const Rational &re = c.number_value(c.child(f, 1));
             if (re.signum() < 0) {
                 denFactors.push_back(c.pow(c.child(f, 0), c.number(-re)));
                 return;
@@ -3178,7 +3180,7 @@ NumDenResult numden(Ctx &c, Expr e, Budget *budget)
     };
 
     if (c.kind(norm) == NodeKind::Mul) {
-        for (keel::usize i = 0; i < c.childCount(norm); ++i)
+        for (keel::usize i = 0; i < c.child_count(norm); ++i)
             classifyFactor(c.child(norm, i));
     } else {
         classifyFactor(norm);
@@ -3215,16 +3217,16 @@ NumDenResult numden(Ctx &c, Expr e, Budget *budget)
 PolyCoeffsResult coeffs(Ctx &c, Expr e, Expr var)
 {
     PolyCoeffsResult res;
-    if (e.isNull() || var.isNull())
+    if (e.is_null() || var.is_null())
         return res;
 
     const Expr expd = c.expand(e);
-    if (c.isZero(expd))
+    if (c.is_zero(expd))
         return res;
 
     keel::Array<Expr> terms;
     if (c.kind(expd) == NodeKind::Add) {
-        for (keel::usize i = 0; i < c.childCount(expd); ++i)
+        for (keel::usize i = 0; i < c.child_count(expd); ++i)
             terms.push_back(c.child(expd, i));
     } else {
         terms.push_back(expd);
@@ -3235,7 +3237,7 @@ PolyCoeffsResult coeffs(Ctx &c, Expr e, Expr var)
     buckets.reserve(terms.size());
 
     for (const Expr &t : terms) {
-        if (c.isZero(t))
+        if (c.is_zero(t))
             continue;
         keel::i64 deg = 0;
         keel::Array<Expr> rest;
@@ -3246,9 +3248,9 @@ PolyCoeffsResult coeffs(Ctx &c, Expr e, Expr var)
             }
             if (c.kind(f) == NodeKind::Pow && c.child(f, 0) == var &&
                 c.kind(c.child(f, 1)) == NodeKind::Number) {
-                const Rational &rv = c.numberValue(c.child(f, 1));
+                const Rational &rv = c.number_value(c.child(f, 1));
                 keel::i64 k = 0;
-                if (rv.den() == BigInt(1) && rv.num().fitsInt64(k) && k >= 0 &&
+                if (rv.den() == BigInt(1) && detail::fits_i64_into(rv.num(), k) && k >= 0 &&
                     k <= 256) {
                     deg += k;
                     return;
@@ -3257,7 +3259,7 @@ PolyCoeffsResult coeffs(Ctx &c, Expr e, Expr var)
             rest.push_back(f);
         };
         if (c.kind(t) == NodeKind::Mul) {
-            for (keel::usize i = 0; i < c.childCount(t); ++i)
+            for (keel::usize i = 0; i < c.child_count(t); ++i)
                 splitFactor(c.child(t, i));
         } else {
             splitFactor(t);
@@ -3277,7 +3279,7 @@ PolyCoeffsResult coeffs(Ctx &c, Expr e, Expr var)
 
     for (keel::usize k = 0; k < res.dense.size(); ++k) {
         res.dense[k] = simplify(c, res.dense[k]);
-        if (!c.isZero(res.dense[k])) {
+        if (!c.is_zero(res.dense[k])) {
             res.coefficients.push_back(res.dense[k]);
             const Expr monom =
                 (k == 0)
@@ -3289,7 +3291,7 @@ PolyCoeffsResult coeffs(Ctx &c, Expr e, Expr var)
         }
     }
 
-    while (!res.dense.empty() && c.isZero(res.dense.back()))
+    while (!res.dense.empty() && c.is_zero(res.dense.back()))
         res.dense.pop_back();
 
     return res;
@@ -3297,7 +3299,7 @@ PolyCoeffsResult coeffs(Ctx &c, Expr e, Expr var)
 
 Expr collect(Ctx &c, Expr e, Expr var)
 {
-    if (e.isNull() || var.isNull())
+    if (e.is_null() || var.is_null())
         return e;
     const PolyCoeffsResult cr = coeffs(c, e, var);
     if (cr.coefficients.empty())
@@ -3313,48 +3315,48 @@ Expr collect(Ctx &c, Expr e, Expr var)
 
 Expr partfrac(Ctx &c, Expr e, Expr var, Budget *budget)
 {
-    if (e.isNull() || var.isNull())
+    if (e.is_null() || var.is_null())
         return e;
 
     UPoly N, D;
-    if (!toRational(c, e, var, N, D) || D.isZero())
+    if (!detail::to_rational_into(c, e, var, N, D) || D.is_zero())
         return simplify(c, e, budget);
 
-    if (N.isZero())
+    if (N.is_zero())
         return c.zero();
 
     if (D.deg() <= 0)
-        return toExpr(c, N * (Rational(1) / D.lc()), var);
+        return to_expr(c, N * (Rational(1) / D.lc()), var);
 
     const Rational lcD = D.lc();
     UPoly nNorm = N * (Rational(1) / lcD);
     UPoly dMonic = D;
-    dMonic.makeMonic();
+    dMonic.make_monic();
 
     const UPoly g = UPoly::gcd(nNorm, dMonic);
     if (g.deg() > 0) {
         UPoly remG;
-        UPoly::divMod(nNorm, g, nNorm, remG);
-        UPoly::divMod(dMonic, g, dMonic, remG);
-        dMonic.makeMonic();
+        UPoly::div_mod(nNorm, g, nNorm, remG);
+        UPoly::div_mod(dMonic, g, dMonic, remG);
+        dMonic.make_monic();
     }
 
     if (dMonic.deg() <= 0)
-        return toExpr(c, nNorm, var);
+        return to_expr(c, nNorm, var);
 
     UPoly quot, rem;
-    UPoly::divMod(nNorm, dMonic, quot, rem);
+    UPoly::div_mod(nNorm, dMonic, quot, rem);
 
     keel::Array<Expr> pfTerms;
-    if (!quot.isZero())
-        pfTerms.push_back(toExpr(c, quot, var));
-    if (rem.isZero())
+    if (!quot.is_zero())
+        pfTerms.push_back(to_expr(c, quot, var));
+    if (rem.is_zero())
         return pfTerms.empty() ? c.zero() : pfTerms[0];
 
-    const keel::Array<UPoly> irreds = factorOverQ(dMonic, budget);
+    const keel::Array<UPoly> irreds = factor_over_q(dMonic, budget);
     if (irreds.empty()) {
         pfTerms.push_back(
-            c.div(toExpr(c, rem, var), toExpr(c, dMonic, var)));
+            c.div(to_expr(c, rem, var), to_expr(c, dMonic, var)));
         return pfTerms.size() == 1 ? pfTerms[0] : c.add(pfTerms);
     }
 
@@ -3381,24 +3383,24 @@ Expr partfrac(Ctx &c, Expr e, Expr var, Budget *budget)
         }
         const UPoly Ui = (groups.size() == 1)
                              ? UPoly(Rational(1))
-                             : UPoly::invMod(Qi, groups[i].Pm);
+                             : UPoly::inv_mod(Qi, groups[i].Pm);
         UPoly Ai = (rem * Ui) % groups[i].Pm;
 
         keel::Array<keel::Pair<keel::u64, UPoly>> padicNumerators;
         for (keel::u64 k = groups[i].mult; k >= 1; --k) {
             UPoly qk, rk;
-            UPoly::divMod(Ai, groups[i].P, qk, rk);
-            if (!rk.isZero())
+            UPoly::div_mod(Ai, groups[i].P, qk, rk);
+            if (!rk.is_zero())
                 padicNumerators.emplace_back(k, rk);
             Ai = qk;
-            if (Ai.isZero())
+            if (Ai.is_zero())
                 break;
         }
 
-        const Expr baseExpr = toExpr(c, groups[i].P, var);
+        const Expr baseExpr = to_expr(c, groups[i].P, var);
         for (keel::usize pi = padicNumerators.size(); pi-- > 0;) {
             const auto *it = &padicNumerators[pi];
-            const Expr numExpr = toExpr(c, it->second, var);
+            const Expr numExpr = to_expr(c, it->second, var);
             const Expr denPow = c.pow(
                 baseExpr, c.number(-keel::as<keel::i64>(it->first)));
             pfTerms.push_back(c.mul({numExpr, denPow}));
@@ -3449,7 +3451,7 @@ bool needsLatexParensInPowBase(const Ctx &c, Expr b)
     if (k == NodeKind::Add || k == NodeKind::Mul || k == NodeKind::Pow)
         return true;
     if (k == NodeKind::Number) {
-        const Rational &rv = c.numberValue(b);
+        const Rational &rv = c.number_value(b);
         return rv.signum() < 0 || rv.den() > BigInt(1);
     }
     return false;
@@ -3457,31 +3459,31 @@ bool needsLatexParensInPowBase(const Ctx &c, Expr b)
 
 } // namespace
 
-keel::String toLatex(const Ctx &c, Expr e)
+keel::String to_latex(const Ctx &c, Expr e, Allocator* alloc)
 {
-    if (e.isNull())
-        return keel::String();
+    if (e.is_null())
+        return keel::String(alloc);
 
     switch (c.kind(e)) {
     case NodeKind::Number: {
-        const Rational &rv = c.numberValue(e);
+        const Rational &rv = c.number_value(e);
         if (rv.den() == BigInt(1))
-            return rv.num().toString();
+            return rv.num().to_string();
         if (rv.signum() < 0) {
-            return strCat("-\\frac{", (-rv.num()).toString(), "}{",
-                          rv.den().toString(), "}");
+            return strCat("-\\frac{", (-rv.num()).to_string(), "}{",
+                          rv.den().to_string(), "}");
         }
-        return strCat("\\frac{", rv.num().toString(), "}{",
-                      rv.den().toString(), "}");
+        return strCat("\\frac{", rv.num().to_string(), "}{",
+                      rv.den().to_string(), "}");
     }
     case NodeKind::Symbol:
-        return symbolToLatex(c.symbolName(e));
+        return symbolToLatex(c.symbol_name(e));
     case NodeKind::RootOf:
         return keel::String::from("\\operatorname{RootOf}");
     case NodeKind::Add: {
         keel::String out;
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
-            const keel::String t = toLatex(c, c.child(e, i));
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
+            const keel::String t = to_latex(c, c.child(e, i));
             if (i == 0) {
                 out.append(t);
             } else if (!t.empty() && t[0] == '-') {
@@ -3498,25 +3500,25 @@ keel::String toLatex(const Ctx &c, Expr e)
         keel::i32 sign = 1;
         keel::Array<keel::Pair<keel::String, bool>> numFacs;
         keel::Array<keel::Pair<keel::String, bool>> denFacs;
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             const Expr f = c.child(e, i);
             if (c.kind(f) == NodeKind::Number) {
-                const Rational &rv = c.numberValue(f);
+                const Rational &rv = c.number_value(f);
                 if (rv.signum() < 0)
                     sign = -sign;
                 const BigInt absNum = rv.num().abs();
                 if (absNum != BigInt(1))
-                    numFacs.emplace_back(absNum.toString(), false);
+                    numFacs.emplace_back(absNum.to_string(), false);
                 if (rv.den() > BigInt(1))
-                    denFacs.emplace_back(rv.den().toString(), false);
+                    denFacs.emplace_back(rv.den().to_string(), false);
                 continue;
             }
             if (c.kind(f) == NodeKind::Pow &&
                 c.kind(c.child(f, 1)) == NodeKind::Number &&
-                c.numberValue(c.child(f, 1)).signum() < 0) {
+                c.number_value(c.child(f, 1)).signum() < 0) {
                 const Expr b = c.child(f, 0);
-                const Rational posRe = -c.numberValue(c.child(f, 1));
-                keel::String bStr = toLatex(c, b);
+                const Rational posRe = -c.number_value(c.child(f, 1));
+                keel::String bStr = to_latex(c, b);
                 if (posRe == Rational(1, 2)) {
                     denFacs.emplace_back(strCat("\\sqrt{", bStr, "}"), false);
                 } else if (posRe == Rational(1, 1)) {
@@ -3526,14 +3528,14 @@ keel::String toLatex(const Ctx &c, Expr e)
                         bStr = strCat("\\left(", bStr, "\\right)");
                     const keel::String expStr =
                         posRe.den() == BigInt(1)
-                            ? posRe.num().toString()
-                            : strCat("\\frac{", posRe.num().toString(), "}{",
-                                     posRe.den().toString(), "}");
+                            ? posRe.num().to_string()
+                            : strCat("\\frac{", posRe.num().to_string(), "}{",
+                                     posRe.den().to_string(), "}");
                     denFacs.emplace_back(strCat(bStr, "^{", expStr, "}"), false);
                 }
                 continue;
             }
-            numFacs.emplace_back(toLatex(c, f), c.kind(f) == NodeKind::Add);
+            numFacs.emplace_back(to_latex(c, f), c.kind(f) == NodeKind::Add);
         }
 
         auto joinFactors =
@@ -3568,35 +3570,35 @@ keel::String toLatex(const Ctx &c, Expr e)
         const Expr b = c.child(e, 0);
         const Expr ex = c.child(e, 1);
         if (c.kind(ex) == NodeKind::Number) {
-            const Rational &re = c.numberValue(ex);
+            const Rational &re = c.number_value(ex);
             if (re == Rational(1, 2))
-                return strCat("\\sqrt{", toLatex(c, b), "}");
+                return strCat("\\sqrt{", to_latex(c, b), "}");
             if (re == Rational(-1, 2))
-                return strCat("\\frac{1}{\\sqrt{", toLatex(c, b), "}}");
+                return strCat("\\frac{1}{\\sqrt{", to_latex(c, b), "}}");
             if (re.signum() < 0) {
                 const Rational posRe = -re;
-                keel::String bStr = toLatex(c, b);
+                keel::String bStr = to_latex(c, b);
                 if (posRe == Rational(1, 1))
                     return strCat("\\frac{1}{", bStr, "}");
                 if (needsLatexParensInPowBase(c, b))
                     bStr = strCat("\\left(", bStr, "\\right)");
                 const keel::String expStr =
                     posRe.den() == BigInt(1)
-                        ? posRe.num().toString()
-                        : strCat("\\frac{", posRe.num().toString(), "}{",
-                                 posRe.den().toString(), "}");
+                        ? posRe.num().to_string()
+                        : strCat("\\frac{", posRe.num().to_string(), "}{",
+                                 posRe.den().to_string(), "}");
                 return strCat("\\frac{1}{", bStr, "^{", expStr, "}}");
             }
         }
-        keel::String bStr = toLatex(c, b);
+        keel::String bStr = to_latex(c, b);
         if (needsLatexParensInPowBase(c, b))
             bStr = strCat("\\left(", bStr, "\\right)");
-        return strCat(bStr, "^{", toLatex(c, ex), "}");
+        return strCat(bStr, "^{", to_latex(c, ex), "}");
     }
     case NodeKind::Func: {
-        const keel::String &fn = c.funcName(e);
-        if (c.childCount(e) == 1) {
-            const keel::String a0 = toLatex(c, c.child(e, 0));
+        const keel::StringRef fn = c.func_name(e);
+        if (c.child_count(e) == 1) {
+            const keel::String a0 = to_latex(c, c.child(e, 0));
             if (fn == "sqrt")
                 return strCat("\\sqrt{", a0, "}");
             if (fn == "abs")
@@ -3619,10 +3621,10 @@ keel::String toLatex(const Ctx &c, Expr e)
             }
         }
         keel::String args;
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             if (i > 0)
                 args.append(", ");
-            args.append(toLatex(c, c.child(e, i)));
+            args.append(to_latex(c, c.child(e, i)));
         }
         return strCat("\\operatorname{", fn, "}\\left(", args, "\\right)");
     }
@@ -3634,31 +3636,31 @@ namespace {
 
 keel::String toCCodeRec(const Ctx &c, Expr e, keel::i32 parentPrec)
 {
-    if (e.isNull())
+    if (e.is_null())
         return keel::String::from("0.0");
 
     switch (c.kind(e)) {
     case NodeKind::Number: {
-        const Rational &rv = c.numberValue(e);
+        const Rational &rv = c.number_value(e);
         if (rv.den() == BigInt(1)) {
-            keel::String s = strCat(rv.num().toString(), ".0");
+            keel::String s = strCat(rv.num().to_string(), ".0");
             return (rv.signum() < 0 && parentPrec > 1) ? strCat("(", s, ")") : keel::move(s);
         }
-        return strCat("(", rv.num().toString(), ".0 / ", rv.den().toString(), ".0)");
+        return strCat("(", rv.num().to_string(), ".0 / ", rv.den().to_string(), ".0)");
     }
     case NodeKind::Symbol: {
-        const keel::String &name = c.symbolName(e);
+        const keel::StringRef name = c.symbol_name(e);
         if (name == "pi")
             return keel::String::from("keel::kPi");
         if (name == "e")
             return keel::String::from("keel::kE");
-        return name.clone();
+        return keel::String::from(name);
     }
     case NodeKind::RootOf:
         return keel::String::from("0.0");
     case NodeKind::Add: {
         keel::String out;
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             const keel::String t = toCCodeRec(c, c.child(e, i), 1);
             if (i == 0) {
                 out.append(t);
@@ -3674,7 +3676,7 @@ keel::String toCCodeRec(const Ctx &c, Expr e, keel::i32 parentPrec)
     }
     case NodeKind::Mul: {
         keel::String out;
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             if (i > 0)
                 out.append(" * ");
             out.append(toCCodeRec(c, c.child(e, i), 2));
@@ -3685,7 +3687,7 @@ keel::String toCCodeRec(const Ctx &c, Expr e, keel::i32 parentPrec)
         const Expr b = c.child(e, 0);
         const Expr ex = c.child(e, 1);
         if (c.kind(ex) == NodeKind::Number) {
-            const Rational &re = c.numberValue(ex);
+            const Rational &re = c.number_value(ex);
             if (re == Rational(1, 2))
                 return strCat("std::sqrt(", toCCodeRec(c, b, 0), ")");
             if (re == Rational(-1, 2))
@@ -3697,9 +3699,9 @@ keel::String toCCodeRec(const Ctx &c, Expr e, keel::i32 parentPrec)
                       toCCodeRec(c, ex, 0), ")");
     }
     case NodeKind::Func: {
-        const keel::String &fn = c.funcName(e);
+        const keel::StringRef fn = c.func_name(e);
         keel::String args;
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             if (i > 0)
                 args.append(", ");
             args.append(toCCodeRec(c, c.child(e, i), 0));
@@ -3725,9 +3727,13 @@ keel::String toCCodeRec(const Ctx &c, Expr e, keel::i32 parentPrec)
 
 } // namespace
 
-keel::String toCCode(const Ctx &c, Expr e)
+keel::String to_c_code(const Ctx &c, Expr e, Allocator* alloc)
 {
-    return toCCodeRec(c, e, 0);
+    keel::String res = toCCodeRec(c, e, 0);
+    if (alloc) {
+        return keel::String::from(res.as_ref(), alloc);
+    }
+    return res;
 }
 
 } // namespace keel::cas

@@ -1,14 +1,16 @@
 // src/poly/groebner.cpp — Buchberger's algorithm for reduced Groebner bases over Q[x_1, ..., x_k].
 #include "keel/core.h"
-#include "keel/cas/poly/groebner.hpp"
+#include "keel/cas/poly/groebner.h"
 
-#include "keel/cas/linalg/symmatrix.hpp"
-#include "keel/cas/poly/upoly.hpp"
-#include "keel/cas/poly/zassenhaus.hpp"
+#include "keel/cas/linalg/symmatrix.h"
+#include "keel/cas/poly/upoly.h"
+#include "keel/cas/poly/zassenhaus.h"
 
 #include "keel/algo.h"
 #include "keel/string.h"
 #include "keel/array.h"
+
+#include "cas_internal.h"
 
 namespace keel::cas {
 namespace {
@@ -17,7 +19,7 @@ bool checkGroebnerBudget(const Ctx &c, Budget *budget, keel::String &reason)
 {
     if (!budget)
         return true;
-    if (budget->step() && budget->recordArenaBytes(c.nodeCount() * 32))
+    if (budget->step() && budget->record_arena_bytes(c.node_count() * 32))
         return true;
     reason.assign(budget->status() == BudgetStatus::StepExhausted
                  ? "step budget exhausted"
@@ -142,7 +144,7 @@ struct MPoly
     MPoly(MPoly &&) noexcept = default;
     MPoly &operator=(MPoly &&) noexcept = default;
 
-    bool isZero() const { return terms.empty(); }
+    bool is_zero() const { return terms.empty(); }
     const MTerm &lt() const { return terms.front(); }
 };
 
@@ -157,11 +159,11 @@ void normalizeMPoly(MPoly &p, MonomialOrder order)
     keel::Array<MTerm> merged;
     merged.reserve(p.terms.size());
     for (const MTerm &t : p.terms) {
-        if (t.coeff.isZero())
+        if (t.coeff.is_zero())
             continue;
         if (!merged.empty() && merged.back().exp == t.exp) {
             merged.back().coeff = merged.back().coeff + t.coeff;
-            if (merged.back().coeff.isZero())
+            if (merged.back().coeff.is_zero())
                 merged.pop_back();
         } else {
             merged.push_back(t);
@@ -183,7 +185,7 @@ MPoly mpolyAdd(const MPoly &a, const MPoly &b, MonomialOrder order)
             out.terms.push_back(b.terms[j++]);
         } else {
             const Rational c = a.terms[i].coeff + b.terms[j].coeff;
-            if (!c.isZero())
+            if (!c.is_zero())
                 out.terms.push_back(MTerm{c, a.terms[i].exp.clone()});
             ++i;
             ++j;
@@ -208,7 +210,7 @@ MPoly mpolyMulTerm(const MPoly &a, const Rational &c,
                    const keel::Array<keel::i32> &expShift)
 {
     MPoly out;
-    if (c.isZero() || a.isZero())
+    if (c.is_zero() || a.is_zero())
         return out;
     out.terms.reserve(a.terms.size());
     for (const MTerm &t : a.terms) {
@@ -219,7 +221,7 @@ MPoly mpolyMulTerm(const MPoly &a, const Rational &c,
 
 MPoly mpolyMul(const MPoly &a, const MPoly &b, MonomialOrder order)
 {
-    if (a.isZero() || b.isZero())
+    if (a.is_zero() || b.is_zero())
         return MPoly{};
     MPoly out;
     out.terms.reserve(a.terms.size() * b.terms.size());
@@ -235,7 +237,7 @@ MPoly mpolyMul(const MPoly &a, const MPoly &b, MonomialOrder order)
 
 void mpolyMakeMonic(MPoly &p)
 {
-    if (p.isZero())
+    if (p.is_zero())
         return;
     const Rational lead = p.terms.front().coeff;
     if (lead == Rational(keel::i64{1}))
@@ -266,7 +268,7 @@ bool mpolyReduce(const Ctx &c, const MPoly &f, const keel::Array<MPoly> &G,
     keel::usize iter = 0;
     constexpr keel::usize kMaxDivSteps = 8192;
 
-    while (!p.isZero()) {
+    while (!p.is_zero()) {
         if (++iter > kMaxDivSteps) {
             reason.assign("multivariate division step limit exceeded");
             return false;
@@ -277,7 +279,7 @@ bool mpolyReduce(const Ctx &c, const MPoly &f, const keel::Array<MPoly> &G,
         const MTerm ltP = p.lt();
         bool divided = false;
         for (const MPoly &g : G) {
-            if (g.isZero())
+            if (g.is_zero())
                 continue;
             if (monomialDivides(g.lt().exp, ltP.exp)) {
                 const Rational qCoeff = ltP.coeff / g.lt().coeff;
@@ -298,14 +300,14 @@ bool mpolyReduce(const Ctx &c, const MPoly &f, const keel::Array<MPoly> &G,
 bool exprToMPolyRec(const Ctx &c, Expr e, keel::ArrayRef<Expr> vars,
                     MonomialOrder order, MPoly &out)
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
     const keel::usize k = vars.size();
     switch (c.kind(e)) {
     case NodeKind::Number: {
         out.terms.clear();
-        const Rational &r = c.numberValue(e);
-        if (!r.isZero())
+        const Rational &r = c.number_value(e);
+        if (!r.is_zero())
             out.terms.push_back(MTerm{r, keel::Array<keel::i32>(k, 0)});
         return true;
     }
@@ -323,7 +325,7 @@ bool exprToMPolyRec(const Ctx &c, Expr e, keel::ArrayRef<Expr> vars,
     }
     case NodeKind::Add: {
         MPoly acc;
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             MPoly sub;
             if (!exprToMPolyRec(c, c.child(e, i), vars, order, sub))
                 return false;
@@ -335,7 +337,7 @@ bool exprToMPolyRec(const Ctx &c, Expr e, keel::ArrayRef<Expr> vars,
     case NodeKind::Mul: {
         MPoly acc;
         acc.terms.push_back(MTerm{Rational(keel::i64{1}), keel::Array<keel::i32>(k, 0)});
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             MPoly sub;
             if (!exprToMPolyRec(c, c.child(e, i), vars, order, sub))
                 return false;
@@ -348,11 +350,11 @@ bool exprToMPolyRec(const Ctx &c, Expr e, keel::ArrayRef<Expr> vars,
         const Expr base = c.child(e, 0);
         const Expr expNode = c.child(e, 1);
         if (c.kind(expNode) != NodeKind::Number ||
-            !(c.numberValue(expNode).den() == BigInt(1))) {
+            !(c.number_value(expNode).den() == BigInt(1))) {
             return false;
         }
         keel::i64 p = 0;
-        if (!c.numberValue(expNode).num().fitsInt64(p) || p < 0 || p > 64)
+        if (!detail::fits_i64_into(c.number_value(expNode).num(), p) || p < 0 || p > 64)
             return false;
         MPoly bPoly;
         if (!exprToMPolyRec(c, base, vars, order, bPoly))
@@ -374,13 +376,13 @@ bool exprToMPolyRec(const Ctx &c, Expr e, keel::ArrayRef<Expr> vars,
 bool exprToMPoly(Ctx &c, Expr e, keel::ArrayRef<Expr> vars,
                  MonomialOrder order, MPoly &out)
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
     const Expr expd = c.expand(e);
     if (exprToMPolyRec(c, expd, vars, order, out))
         return true;
-    const Expr rat = simplifyRationalExpr(c, e);
-    if (!rat.isNull()) {
+    const Expr rat = simplify_rational_expr(c, e);
+    if (!rat.is_null()) {
         return exprToMPolyRec(c, c.expand(rat), vars, order, out);
     }
     return false;
@@ -388,7 +390,7 @@ bool exprToMPoly(Ctx &c, Expr e, keel::ArrayRef<Expr> vars,
 
 Expr mpolyToExpr(Ctx &c, const MPoly &p, keel::ArrayRef<Expr> vars)
 {
-    if (p.isZero())
+    if (p.is_zero())
         return c.zero();
     keel::Array<Expr> addTerms;
     addTerms.reserve(p.terms.size());
@@ -416,7 +418,7 @@ Expr mpolyToExpr(Ctx &c, const MPoly &p, keel::ArrayRef<Expr> vars)
 
 } // namespace
 
-GroebnerResult groebnerBasis(Ctx &c, keel::ArrayRef<Expr> polys,
+GroebnerResult groebner_basis(Ctx &c, keel::ArrayRef<Expr> polys,
                              keel::ArrayRef<Expr> vars,
                              MonomialOrder order, Budget *budget)
 {
@@ -426,7 +428,7 @@ GroebnerResult groebnerBasis(Ctx &c, keel::ArrayRef<Expr> polys,
         return out;
     }
     for (keel::usize i = 0; i < vars.size(); ++i) {
-        if (vars[i].isNull() || c.kind(vars[i]) != NodeKind::Symbol) {
+        if (vars[i].is_null() || c.kind(vars[i]) != NodeKind::Symbol) {
             out.reason.assign("all Groebner variables must be Symbol nodes");
             return out;
         }
@@ -443,7 +445,7 @@ GroebnerResult groebnerBasis(Ctx &c, keel::ArrayRef<Expr> polys,
     keel::Array<MPoly> F;
     keel::Array<MPoly> G;
     for (const Expr &pe : polys) {
-        if (pe.isNull()) {
+        if (pe.is_null()) {
             out.reason.assign("null polynomial in input list");
             return out;
         }
@@ -452,7 +454,7 @@ GroebnerResult groebnerBasis(Ctx &c, keel::ArrayRef<Expr> polys,
             out.reason.assign("input expression is not a polynomial in Q[vars]");
             return out;
         }
-        if (!mp.isZero()) {
+        if (!mp.is_zero()) {
             mpolyMakeMonic(mp);
             F.push_back(mp);
             G.push_back(keel::move(mp));
@@ -498,13 +500,13 @@ GroebnerResult groebnerBasis(Ctx &c, keel::ArrayRef<Expr> polys,
             continue;
 
         const MPoly s = mpolySPoly(gi, gj, order);
-        if (s.isZero())
+        if (s.is_zero())
             continue;
 
         MPoly rem;
         if (!mpolyReduce(c, s, G, order, budget, rem, out.reason))
             return out;
-        if (rem.isZero())
+        if (rem.is_zero())
             continue;
 
         mpolyMakeMonic(rem);
@@ -532,11 +534,11 @@ GroebnerResult groebnerBasis(Ctx &c, keel::ArrayRef<Expr> polys,
     // Minimalize the Groebner basis: remove any g_i whose LM is divisible by LM(g_j) (j != i).
     keel::Array<MPoly> minimal;
     for (keel::usize i = 0; i < G.size(); ++i) {
-        if (G[i].isZero())
+        if (G[i].is_zero())
             continue;
         bool redundant = false;
         for (keel::usize j = 0; j < G.size(); ++j) {
-            if (i == j || G[j].isZero())
+            if (i == j || G[j].is_zero())
                 continue;
             if (G[i].lt().exp == G[j].lt().exp) {
                 if (j < i) {
@@ -580,7 +582,7 @@ GroebnerResult groebnerBasis(Ctx &c, keel::ArrayRef<Expr> polys,
     for (const MPoly &f : F) {
         MPoly r;
         if (!mpolyReduce(c, f, minimal, order, budget, r, out.reason) ||
-            !r.isZero()) {
+            !r.is_zero()) {
             out.reason.assign("input generator failed Groebner ideal membership certificate");
             return out;
         }
@@ -592,7 +594,7 @@ GroebnerResult groebnerBasis(Ctx &c, keel::ArrayRef<Expr> polys,
             const MPoly s = mpolySPoly(minimal[i], minimal[j], order);
             MPoly r;
             if (!mpolyReduce(c, s, minimal, order, budget, r, out.reason) ||
-                !r.isZero()) {
+                !r.is_zero()) {
                 out.reason.assign("basis failed Buchberger S-polynomial certificate");
                 return out;
             }
@@ -606,14 +608,15 @@ GroebnerResult groebnerBasis(Ctx &c, keel::ArrayRef<Expr> polys,
     return out;
 }
 
-Expr polyReduceMulti(Ctx &c, Expr f, keel::ArrayRef<Expr> G,
+Result<Expr> poly_reduce_multi(Ctx &c, Expr f, keel::ArrayRef<Expr> G,
                      keel::ArrayRef<Expr> vars, MonomialOrder order,
                      Budget *budget)
 {
-    if (f.isNull() || vars.empty())
+    const Expr out = [&]() -> Expr {
+    if (f.is_null() || vars.empty())
         return Expr{};
     for (const Expr &v : vars) {
-        if (v.isNull() || c.kind(v) != NodeKind::Symbol)
+        if (v.is_null() || c.kind(v) != NodeKind::Symbol)
             return Expr{};
     }
     MPoly mf;
@@ -622,12 +625,12 @@ Expr polyReduceMulti(Ctx &c, Expr f, keel::ArrayRef<Expr> G,
     keel::Array<MPoly> mG;
     mG.reserve(G.size());
     for (const Expr &ge : G) {
-        if (ge.isNull())
+        if (ge.is_null())
             return Expr{};
         MPoly mg;
         if (!exprToMPoly(c, ge, vars, order, mg))
             return Expr{};
-        if (!mg.isZero())
+        if (!mg.is_zero())
             mG.push_back(keel::move(mg));
     }
     MPoly rem;
@@ -635,6 +638,12 @@ Expr polyReduceMulti(Ctx &c, Expr f, keel::ArrayRef<Expr> G,
     if (!mpolyReduce(c, mf, mG, order, budget, rem, reason))
         return Expr{};
     return mpolyToExpr(c, rem, vars);
+    }();
+    if (out.is_null()) {
+        if (budget && !budget->is_ok()) return budget->to_error();
+        return Error{ErrorCode::InvalidArgument};
+    }
+    return out;
 }
 
 // ============================================================================
@@ -645,14 +654,14 @@ namespace {
 
 void collectPolyVarsRec(const Ctx &c, Expr e, keel::Array<Expr> &vars)
 {
-    if (e.isNull())
+    if (e.is_null())
         return;
     if (c.kind(e) == NodeKind::Symbol) {
         if (keel::find(vars.begin(), vars.end(), e) == vars.end())
             vars.push_back(e);
         return;
     }
-    for (keel::usize i = 0; i < c.childCount(e); ++i)
+    for (keel::usize i = 0; i < c.child_count(e); ++i)
         collectPolyVarsRec(c, c.child(e, i), vars);
 }
 
@@ -673,14 +682,14 @@ keel::Array<Expr> resolvePolyVars(const Ctx &c,
 MPoly mpolyConst(const Rational &r, keel::usize kVars)
 {
     MPoly out;
-    if (!r.isZero())
+    if (!r.is_zero())
         out.terms.push_back(MTerm{r, keel::Array<keel::i32>(kVars, 0)});
     return out;
 }
 
 bool mpolyIsConstant(const MPoly &p)
 {
-    if (p.isZero())
+    if (p.is_zero())
         return true;
     return p.terms.size() == 1 && totalDegree(p.terms[0].exp) == 0;
 }
@@ -698,7 +707,7 @@ keel::i32 mpolyDegInVar(const MPoly &p, keel::usize varIdx)
 keel::Array<keel::i32> mpolyMinMonomial(const MPoly &p, keel::usize kVars)
 {
     keel::Array<keel::i32> minExp(kVars, 0);
-    if (p.isZero())
+    if (p.is_zero())
         return minExp;
     minExp = p.terms[0].exp.clone();
     for (keel::usize i = 1; i < p.terms.size(); ++i) {
@@ -722,11 +731,11 @@ MPoly mpolyShiftMonomial(const MPoly &p, const keel::Array<keel::i32> &shift)
 bool mpolyDivExact(const MPoly &a, const MPoly &b, MonomialOrder order,
                    MPoly &qOut)
 {
-    if (b.isZero()) {
+    if (b.is_zero()) {
         qOut.terms.clear();
         return false;
     }
-    if (a.isZero()) {
+    if (a.is_zero()) {
         qOut.terms.clear();
         return true;
     }
@@ -736,7 +745,7 @@ bool mpolyDivExact(const MPoly &a, const MPoly &b, MonomialOrder order,
     qOut.terms.clear();
     const keel::usize maxSteps = p.terms.size() * 8 + 64;
     keel::usize steps = 0;
-    while (!p.isZero()) {
+    while (!p.is_zero()) {
         if (++steps > maxSteps)
             return false;
         const MTerm ltP = p.lt();
@@ -804,7 +813,7 @@ MPoly mpolyComposeInVar(const keel::Array<MPoly> &coeffs, keel::usize varIdx,
 
 UPoly mpolyToUPolyInVar(const MPoly &p, keel::usize varIdx)
 {
-    if (p.isZero())
+    if (p.is_zero())
         return UPoly{};
     const keel::i32 d = mpolyDegInVar(p, varIdx);
     keel::Array<Rational> coeffs(d + 1,
@@ -819,11 +828,11 @@ MPoly upolyToMPolyInVar(const UPoly &u, keel::usize varIdx, keel::usize kVars,
                         MonomialOrder order)
 {
     MPoly out;
-    if (u.isZero())
+    if (u.is_zero())
         return out;
     for (keel::i32 d = 0; d <= u.deg(); ++d) {
         const Rational c = u.coeff(d);
-        if (!c.isZero()) {
+        if (!c.is_zero()) {
             keel::Array<keel::i32> exp(kVars, 0);
             exp[varIdx] = d;
             out.terms.push_back(MTerm{c, keel::move(exp)});
@@ -839,15 +848,15 @@ MPoly mpolyGcdRec(const MPoly &a, const MPoly &b, keel::usize kVars,
 MPoly mpolyContentInVar(const MPoly &p, keel::usize varIdx, keel::usize kVars,
                         MonomialOrder order, Budget *budget)
 {
-    if (p.isZero())
+    if (p.is_zero())
         return MPoly{};
     const keel::Array<MPoly> coeffs =
         mpolyDecomposeInVar(p, varIdx, kVars, order);
     MPoly g;
     for (const MPoly &cPoly : coeffs) {
-        if (cPoly.isZero())
+        if (cPoly.is_zero())
             continue;
-        if (g.isZero())
+        if (g.is_zero())
             g = cPoly;
         else
             g = mpolyGcdRec(g, cPoly, kVars, order, budget);
@@ -863,11 +872,11 @@ MPoly mpolyPrimitivePartInVar(const MPoly &p, keel::usize varIdx,
                               keel::usize kVars, MonomialOrder order,
                               Budget *budget)
 {
-    if (p.isZero())
+    if (p.is_zero())
         return MPoly{};
     const MPoly cont = mpolyContentInVar(p, varIdx, kVars, order, budget);
     MPoly prim;
-    if (!cont.isZero() && !mpolyIsConstant(cont) &&
+    if (!cont.is_zero() && !mpolyIsConstant(cont) &&
         mpolyDivExact(p, cont, order, prim)) {
         mpolyMakeMonic(prim);
         return prim;
@@ -880,12 +889,12 @@ MPoly mpolyPrimitivePartInVar(const MPoly &p, keel::usize varIdx,
 MPoly mpolyGcdRec(const MPoly &a, const MPoly &b, keel::usize kVars,
                   MonomialOrder order, Budget *budget)
 {
-    if (a.isZero()) {
+    if (a.is_zero()) {
         MPoly out = b;
         mpolyMakeMonic(out);
         return out;
     }
-    if (b.isZero()) {
+    if (b.is_zero()) {
         MPoly out = a;
         mpolyMakeMonic(out);
         return out;
@@ -990,7 +999,7 @@ MPoly mpolyGcdRec(const MPoly &a, const MPoly &b, keel::usize kVars,
 
     // Primitive Polynomial Remainder Sequence (Primitive PRS) in `mainVar`
     keel::i32 prsIter = 0;
-    while (!Q.isZero() && mpolyDegInVar(Q, mainVar) > 0 && ++prsIter <= 64) {
+    while (!Q.is_zero() && mpolyDegInVar(Q, mainVar) > 0 && ++prsIter <= 64) {
         if (budget && !budget->step())
             break;
         if (mpolyDivExact(P, Q, order, qTmp)) {
@@ -1004,7 +1013,7 @@ MPoly mpolyGcdRec(const MPoly &a, const MPoly &b, keel::usize kVars,
 
         MPoly R = P;
         keel::i32 subSteps = 0;
-        while (!R.isZero() && mpolyDegInVar(R, mainVar) >= dQ &&
+        while (!R.is_zero() && mpolyDegInVar(R, mainVar) >= dQ &&
                ++subSteps <= 64) {
             const keel::Array<MPoly> rCoeffs =
                 mpolyDecomposeInVar(R, mainVar, kVars, order);
@@ -1026,7 +1035,7 @@ MPoly mpolyGcdRec(const MPoly &a, const MPoly &b, keel::usize kVars,
                          mpolyMul(mulQ, shiftedQ, order), order);
         }
 
-        if (R.isZero()) {
+        if (R.is_zero()) {
             P = Q;
             break;
         }
@@ -1053,12 +1062,12 @@ MPoly mpolyEvalVarAtRational(const MPoly &p, keel::usize varIdx,
         const keel::i32 e = t.exp[varIdx];
         Rational c = t.coeff;
         if (e > 0) {
-            if (val.isZero())
+            if (val.is_zero())
                 continue;
             const BigInt numP =
-                BigInt::powUInt(val.num(), keel::as<keel::u64>(e));
+                BigInt::pow_u64(val.num(), keel::as<keel::u64>(e));
             const BigInt denP =
-                BigInt::powUInt(val.den(), keel::as<keel::u64>(e));
+                BigInt::pow_u64(val.den(), keel::as<keel::u64>(e));
             c = c * Rational(numP, denP);
         }
         keel::Array<keel::i32> nExp = t.exp.clone();
@@ -1074,7 +1083,7 @@ MPoly mpolyShiftVarByRational(const MPoly &p, keel::usize varIdx,
                               const Rational &shift, keel::usize kVars,
                               MonomialOrder order)
 {
-    if (p.isZero() || shift.isZero())
+    if (p.is_zero() || shift.is_zero())
         return p;
     const keel::Array<MPoly> coeffs =
         mpolyDecomposeInVar(p, varIdx, kVars, order);
@@ -1121,7 +1130,7 @@ void factorPrimitiveSquarefreeMPoly(const MPoly &S, keel::usize kVars,
                                     MonomialOrder order, Budget *budget,
                                     keel::Array<MPoly> &irredOut)
 {
-    if (S.isZero() || mpolyIsConstant(S))
+    if (S.is_zero() || mpolyIsConstant(S))
         return;
 
     keel::Array<keel::usize> activeVars;
@@ -1136,7 +1145,7 @@ void factorPrimitiveSquarefreeMPoly(const MPoly &S, keel::usize kVars,
     if (activeVars.size() == 1) {
         const keel::usize v = activeVars[0];
         const UPoly uS = mpolyToUPolyInVar(S, v);
-        const keel::Array<UPoly> uFacs = factorOverQ(uS, budget);
+        const keel::Array<UPoly> uFacs = factor_over_q(uS, budget);
         for (const UPoly &uf : uFacs) {
             if (uf.deg() > 0) {
                 MPoly mf = upolyToMPolyInVar(uf, v, kVars, order);
@@ -1221,7 +1230,7 @@ void factorPrimitiveSquarefreeMPoly(const MPoly &S, keel::usize kVars,
             smEval =
                 mpolyEvalVarAtRational(smEval, otherVars[j], evalPt[j], order);
         }
-        if (lEval.isZero())
+        if (lEval.is_zero())
             continue;
         const UPoly candS0 = mpolyToUPolyInVar(smEval, mainVar);
         if (candS0.deg() != dX)
@@ -1238,7 +1247,7 @@ void factorPrimitiveSquarefreeMPoly(const MPoly &S, keel::usize kVars,
         return;
     }
 
-    keel::Array<UPoly> uFactors = factorOverQ(s0, budget);
+    keel::Array<UPoly> uFactors = factor_over_q(s0, budget);
     if (uFactors.size() <= 1) {
         // Irreducible specialization => S is irreducible over Q[vars]
         irredOut.push_back(curS);
@@ -1281,15 +1290,15 @@ void factorPrimitiveSquarefreeMPoly(const MPoly &S, keel::usize kVars,
                 else
                     h0 = h0 * uFactors[i];
             }
-            g0.makeMonic();
-            h0.makeMonic();
+            g0.make_monic();
+            h0.make_monic();
 
             if (UPoly::gcd(g0, h0).deg() != 0)
                 continue;
-            const UPoly B = UPoly::invMod(h0, g0);
+            const UPoly B = UPoly::inv_mod(h0, g0);
             UPoly A;
             UPoly remBezout;
-            UPoly::divMod(UPoly(Rational(keel::i64{1})) - B * h0, g0, A,
+            UPoly::div_mod(UPoly(Rational(keel::i64{1})) - B * h0, g0, A,
                           remBezout);
 
             MPoly gLift = upolyToMPolyInVar(g0, mainVar, kVars, order);
@@ -1298,7 +1307,7 @@ void factorPrimitiveSquarefreeMPoly(const MPoly &S, keel::usize kVars,
             for (keel::i32 degU = 1; degU <= maxOtherDeg; ++degU) {
                 const MPoly err =
                     mpolySub(sShifted, mpolyMul(gLift, hLift, order), order);
-                if (err.isZero())
+                if (err.is_zero())
                     break;
 
                 // Group terms of `err` that have total degree `degU` in `otherVars`
@@ -1342,14 +1351,14 @@ void factorPrimitiveSquarefreeMPoly(const MPoly &S, keel::usize kVars,
                 for (const Bucket &kv : buckets) {
                     const keel::Array<keel::i32> &uExp = kv.uExp;
                     const UPoly eAlpha(kv.coeffs.clone());
-                    if (eAlpha.isZero())
+                    if (eAlpha.is_zero())
                         continue;
                     UPoly qAlpha;
                     UPoly rAlpha;
-                    UPoly::divMod(B * eAlpha, g0, qAlpha, rAlpha);
+                    UPoly::div_mod(B * eAlpha, g0, qAlpha, rAlpha);
                     const UPoly dhAlpha = A * eAlpha + qAlpha * h0;
 
-                    if (!rAlpha.isZero()) {
+                    if (!rAlpha.is_zero()) {
                         const MPoly dgM =
                             upolyToMPolyInVar(rAlpha, mainVar, kVars, order);
                         gLift = mpolyAdd(
@@ -1357,7 +1366,7 @@ void factorPrimitiveSquarefreeMPoly(const MPoly &S, keel::usize kVars,
                             mpolyMulTerm(dgM, Rational(keel::i64{1}), uExp),
                             order);
                     }
-                    if (!dhAlpha.isZero()) {
+                    if (!dhAlpha.is_zero()) {
                         const MPoly dhM =
                             upolyToMPolyInVar(dhAlpha, mainVar, kVars, order);
                         hLift = mpolyAdd(
@@ -1405,7 +1414,7 @@ void factorArbitraryMPolyRec(const MPoly &P, keel::i32 mult, keel::usize kVars,
                              MonomialOrder order, Budget *budget,
                              keel::Array<keel::Pair<MPoly, keel::i32>> &factorsOut)
 {
-    if (P.isZero() || mpolyIsConstant(P))
+    if (P.is_zero() || mpolyIsConstant(P))
         return;
 
     // 1. Strip monomial powers x_i^{m_i}
@@ -1433,7 +1442,7 @@ void factorArbitraryMPolyRec(const MPoly &P, keel::i32 mult, keel::usize kVars,
         if (mpolyDegInVar(cur, i) > 0) {
             const MPoly cont =
                 mpolyContentInVar(cur, i, kVars, order, budget);
-            if (!cont.isZero() && !mpolyIsConstant(cont)) {
+            if (!cont.is_zero() && !mpolyIsConstant(cont)) {
                 MPoly prim;
                 if (mpolyDivExact(cur, cont, order, prim)) {
                     cur = keel::move(prim);
@@ -1458,14 +1467,14 @@ void factorArbitraryMPolyRec(const MPoly &P, keel::i32 mult, keel::usize kVars,
 
     const MPoly dCur = mpolyDiffInVar(cur, v0, order);
     const MPoly gSq = mpolyGcdRec(cur, dCur, kVars, order, budget);
-    if (!gSq.isZero() && !mpolyIsConstant(gSq)) {
+    if (!gSq.is_zero() && !mpolyIsConstant(gSq)) {
         MPoly rad;
         if (mpolyDivExact(cur, gSq, order, rad)) {
             // Factor `gSq` and `rad` via gcd(rad, gSq)
             const MPoly common = mpolyGcdRec(rad, gSq, kVars, order, budget);
             MPoly mult1Part = rad;
             MPoly higherPart = gSq;
-            if (!common.isZero() && !mpolyIsConstant(common)) {
+            if (!common.is_zero() && !mpolyIsConstant(common)) {
                 mpolyDivExact(rad, common, order, mult1Part);
                 mpolyDivExact(gSq, common, order, higherPart);
                 factorArbitraryMPolyRec(common, 2 * mult, kVars, order, budget,
@@ -1498,37 +1507,37 @@ void factorArbitraryMPolyRec(const MPoly &P, keel::i32 mult, keel::usize kVars,
 
 } // namespace
 
-Expr divExactMulti(Ctx &c, Expr f, Expr g, keel::ArrayRef<Expr> vars,
+Result<Expr> div_exact_multi(Ctx &c, Expr f, Expr g, keel::ArrayRef<Expr> vars,
                    Budget *budget)
 {
-    if (f.isNull() || g.isNull())
-        return Expr{};
+    if (f.is_null() || g.is_null())
+        return Error{ErrorCode::InvalidArgument};
     const keel::Array<Expr> allVars = resolvePolyVars(c, {f, g}, vars);
     const MonomialOrder order = MonomialOrder::Lex;
     MPoly mf, mg;
     if (!exprToMPoly(c, f, allVars, order, mf) ||
         !exprToMPoly(c, g, allVars, order, mg))
-        return Expr{};
+        return Error{ErrorCode::InvalidArgument};
     if (budget && !budget->step())
-        return Expr{};
+        return budget->to_error();
     MPoly mq;
     if (!mpolyDivExact(mf, mg, order, mq))
-        return Expr{};
+        return Error{ErrorCode::InvalidArgument};
     return mpolyToExpr(c, mq, allVars);
 }
 
-Expr gcdMulti(Ctx &c, Expr f, Expr g, keel::ArrayRef<Expr> vars,
+Result<Expr> gcd_multi(Ctx &c, Expr f, Expr g, keel::ArrayRef<Expr> vars,
               Budget *budget)
 {
-    if (f.isNull() || g.isNull())
-        return Expr{};
+    if (f.is_null() || g.is_null())
+        return Error{ErrorCode::InvalidArgument};
     const keel::Array<Expr> allVars = resolvePolyVars(c, {f, g}, vars);
     const MonomialOrder order = MonomialOrder::Lex;
     MPoly mf, mg;
     if (!exprToMPoly(c, f, allVars, order, mf) ||
         !exprToMPoly(c, g, allVars, order, mg))
-        return Expr{};
-    if (mf.isZero() && mg.isZero())
+        return Error{ErrorCode::InvalidArgument};
+    if (mf.is_zero() && mg.is_zero())
         return c.zero();
 
     MPoly md = mpolyGcdRec(mf, mg, allVars.size(), order, budget);
@@ -1543,11 +1552,11 @@ Expr gcdMulti(Ctx &c, Expr f, Expr g, keel::ArrayRef<Expr> vars,
     return mpolyToExpr(c, md, allVars);
 }
 
-FactorMultiResult factorMulti(Ctx &c, Expr f, keel::ArrayRef<Expr> vars,
+FactorMultiResult factor_multi(Ctx &c, Expr f, keel::ArrayRef<Expr> vars,
                               Budget *budget)
 {
     FactorMultiResult out;
-    if (f.isNull()) {
+    if (f.is_null()) {
         out.reason.assign("null input expression");
         return out;
     }
@@ -1559,7 +1568,7 @@ FactorMultiResult factorMulti(Ctx &c, Expr f, keel::ArrayRef<Expr> vars,
         return out;
     }
 
-    if (mf.isZero()) {
+    if (mf.is_zero()) {
         out.status = FactorMultiResult::Status::ProvedSymbolic;
         out.content = Rational(keel::i64{0});
         out.expr = c.zero();
@@ -1605,7 +1614,7 @@ FactorMultiResult factorMulti(Ctx &c, Expr f, keel::ArrayRef<Expr> vars,
             prodMonic = mpolyMul(prodMonic, pf.first, order);
     }
     const Rational contentScalar =
-        prodMonic.isZero() ? mf.lt().coeff
+        prodMonic.is_zero() ? mf.lt().coeff
                            : (mf.lt().coeff / prodMonic.lt().coeff);
 
     keel::Array<Expr> mulParts;
@@ -1624,7 +1633,7 @@ FactorMultiResult factorMulti(Ctx &c, Expr f, keel::ArrayRef<Expr> vars,
 
     // Proof-carrying identity certificate: expand(reconExpr - f) == 0
     const Expr diffCheck = c.expand(c.add({reconExpr, c.neg(f)}));
-    if (!c.isZero(diffCheck)) {
+    if (!c.is_zero(diffCheck)) {
         out.reason.assign("multivariate factorization failed expansion certificate");
         return out;
     }

@@ -1,21 +1,23 @@
 #include "keel/core.h"
 #include "keel/algo.h"
 #include "keel/math.h"
-#include "keel/cas/integrate/ratint.hpp"
-#include "keel/cas/integrate/verify.hpp"
+#include "keel/cas/integrate/ratint.h"
+#include "keel/cas/integrate/verify.h"
 
-#include "keel/cas/core/series.hpp"
-#include "keel/cas/core/simplify.hpp"
-#include "keel/cas/linalg/symmatrix.hpp"
-#include "keel/cas/poly/modcpoly.hpp"
-#include "keel/cas/poly/solve.hpp"
-#include "keel/cas/poly/sturm.hpp"
-#include "keel/cas/poly/zassenhaus.hpp"
-#include "keel/cas/rubi/rules.hpp"
+#include "keel/cas/core/series.h"
+#include "keel/cas/core/simplify.h"
+#include "keel/cas/linalg/symmatrix.h"
+#include "keel/cas/poly/modcpoly.h"
+#include "keel/cas/poly/solve.h"
+#include "keel/cas/poly/sturm.h"
+#include "keel/cas/poly/zassenhaus.h"
+#include "keel/cas/rubi/rules.h"
 
 #include "keel/array.h"
 #include "keel/format.h"
 #include "keel/string.h"
+
+#include "cas_internal.h"
 
 namespace keel::cas {
 
@@ -41,7 +43,7 @@ Expr sqrtExpr(Ctx &c, const Rational &d)
     // coefficient canonical (sqrt(1/2) -> 2^(1/2)/2).
     const BigInt nq = d.num() * d.den();
     BigInt root;
-    if (nq.sqrtExact(root))
+    if (detail::sqrt_exact_into(nq, root))
         return c.number(Rational(root, d.den()));
     return c.mul({c.number(Rational(BigInt(1), d.den())),
                   c.pow(c.number(Rational(nq, BigInt(1))), c.number(Rational(keel::i64{1}, BigInt(2))))});
@@ -49,7 +51,7 @@ Expr sqrtExpr(Ctx &c, const Rational &d)
 
 // Power sums s_k = sum of k-th powers of the roots of the MONIC poly
 // c (ascending coeffs), for k = 0..deg-1, by Newton's identities.
-keel::Array<Rational> newtonPowerSums(const keel::Array<Rational> &c)
+keel::Array<Rational> newtonPowerSums(keel::ArrayRef<Rational> c)
 {
     const keel::i32 d = keel::as<keel::i32>(c.size()) - 1;
     keel::Array<Rational> s;
@@ -84,7 +86,7 @@ UPoly interpolateRational(const keel::Array<Rational> &xs,
     KEEL_CAS_ASSERT(xs.size() == ys.size());
     keel::Array<Rational> coeffs(xs.size(), R0());
     for (keel::usize i = 0; i < xs.size(); ++i) {
-        if (ys[i].isZero())
+        if (ys[i].is_zero())
             continue;
         Rational den(R1());
         UPoly num(R1());
@@ -104,7 +106,7 @@ UPoly interpolateRational(const keel::Array<Rational> &xs,
 UPoly pmod(const UPoly &a, const UPoly &b)
 {
     UPoly q, r;
-    UPoly::divMod(a, b, q, r);
+    UPoly::div_mod(a, b, q, r);
     return r;
 }
 
@@ -123,12 +125,12 @@ keel::Array<UPoly> partialFractions(const UPoly &N,
         UPoly prod(R1());
         for (keel::usize j = idx + 1; j < Ps.size(); ++j)
             prod = prod * Ps[j];
-        const UPoly inv = UPoly::invMod(prod % Ps[idx], Ps[idx]);
+        const UPoly inv = UPoly::inv_mod(prod % Ps[idx], Ps[idx]);
         const UPoly bi = pmod(rem * inv, Ps[idx]);
         Bs.push_back(bi);
         UPoly q, r;
-        UPoly::divMod(rem - bi * prod, Ps[idx], q, r);
-        KEEL_CAS_ASSERT(r.isZero());
+        UPoly::div_mod(rem - bi * prod, Ps[idx], q, r);
+        KEEL_CAS_ASSERT(r.is_zero());
         rem = q;
     }
     return Bs;
@@ -139,11 +141,11 @@ void fracAdd(UPoly &n1, UPoly &d1, const UPoly &n2, const UPoly &d2)
     n1 = n1 * d2 + n2 * d1;
     d1 = d1 * d2;
     const UPoly g = UPoly::gcd(n1, d1);
-    if (!g.isConst()) {
+    if (!g.is_const()) {
         UPoly q, r;
-        UPoly::divMod(n1, g, q, r);
+        UPoly::div_mod(n1, g, q, r);
         n1 = q;
-        UPoly::divMod(d1, g, q, r);
+        UPoly::div_mod(d1, g, q, r);
         d1 = q;
     }
 }
@@ -162,14 +164,14 @@ bool smallDivisors(const BigInt &n, keel::Array<BigInt> &out)
 {
     out.assign(1, BigInt(1));
     BigInt m = n.abs();
-    if (m.bitLength() > kRootSearchBits)
+    if (m.bit_length() > kRootSearchBits)
         return false;
     for (BigInt p(2); p * p <= m; p = p + BigInt(1)) {
         keel::i32 e = 0;
         while (true) {
             BigInt q, r;
-            BigInt::divMod(m, p, q, r);
-            if (r.isZero()) {
+            BigInt::div_mod(m, p, q, r);
+            if (r.is_zero()) {
                 m = q;
                 ++e;
             } else {
@@ -200,7 +202,7 @@ bool smallDivisors(const BigInt &n, keel::Array<BigInt> &out)
 bool findOneRationalRoot(const UPoly &F, Rational &root, bool &ok)
 {
     ok = true;
-    if (F.isConst())
+    if (F.is_const())
         return false;
     // Clear denominators.
     BigInt L(1);
@@ -209,11 +211,11 @@ bool findOneRationalRoot(const UPoly &F, Rational &root, bool &ok)
     keel::Array<BigInt> ic;
     for (const Rational &c : F.coeffs()) {
         BigInt q, r;
-        BigInt::divMod(L, c.den(), q, r);
+        BigInt::div_mod(L, c.den(), q, r);
         ic.push_back(c.num() * q);
     }
     keel::Array<BigInt> ps, qs;
-    if (!smallDivisors(ic.front() .isZero() ? BigInt(1) : ic.front().abs(), ps))
+    if (!smallDivisors(ic.front() .is_zero() ? BigInt(1) : ic.front().abs(), ps))
         return ok = false, false;
     if (!smallDivisors(ic.back().abs(), qs))
         return ok = false, false;
@@ -221,7 +223,7 @@ bool findOneRationalRoot(const UPoly &F, Rational &root, bool &ok)
         for (const BigInt &q : qs) {
             for (keel::i32 sign = 0; sign < 2; ++sign) {
                 const Rational cand(sign == 0 ? p : -p, q);
-                if (F.eval(cand).isZero()) {
+                if (F.eval(cand).is_zero()) {
                     root = cand;
                     return true;
                 }
@@ -251,10 +253,10 @@ bool integrateSplitting(const UPoly &A, const UPoly &F,
     // Strip rational roots one by one.
     keel::Array<Rational> roots;
     UPoly rest = F;
-    while (!rest.isConst()) {
+    while (!rest.is_const()) {
         Rational rt;
         bool ok = false;
-        if (rest.coeff(0).isZero()) {
+        if (rest.coeff(0).is_zero()) {
             rt = R0();
             ok = true;
         } else if (!findOneRationalRoot(rest, rt, ok)) {
@@ -266,22 +268,22 @@ bool integrateSplitting(const UPoly &A, const UPoly &F,
         }
         roots.push_back(rt);
         UPoly q, r;
-        UPoly::divMod(rest, UPoly(keel::Array<Rational>{Rational(-rt), R1()}), q, r);
-        KEEL_CAS_ASSERT(r.isZero());
+        UPoly::div_mod(rest, UPoly(keel::Array<Rational>{Rational(-rt), R1()}), q, r);
+        KEEL_CAS_ASSERT(r.is_zero());
         rest = q;
     }
 
     keel::Array<UPoly> mods;
     for (const Rational &rt : roots)
         mods.push_back(UPoly(keel::Array<Rational>{Rational(-rt), R1()}));
-    if (!rest.isConst())
+    if (!rest.is_const())
         mods.push_back(rest);
     if (mods.empty())
         return true; // A must be zero here (deg A < 0); nothing to do
 
     const keel::Array<UPoly> parts = partialFractions(A, mods);
     for (keel::usize i = 0; i < roots.size(); ++i) {
-        if (parts[i].isZero())
+        if (parts[i].is_zero())
             continue;
         Piece p;
         p.kind = Piece::Log;
@@ -291,7 +293,7 @@ bool integrateSplitting(const UPoly &A, const UPoly &F,
         pieces.push_back(p);
     }
 
-    if (rest.isConst())
+    if (rest.is_const())
         return true;
     if (rest.deg() > 2) {
         reason.assign("irreducible factor of degree > 2 (needs algebraic residues)");
@@ -307,7 +309,7 @@ bool integrateSplitting(const UPoly &A, const UPoly &F,
         return false;
     }
     BigInt sn, sd;
-    if (!disc.num().sqrtExact(sn) || !disc.den().sqrtExact(sd)) {
+    if (!detail::sqrt_exact_into(disc.num(), sn) || !detail::sqrt_exact_into(disc.den(), sd)) {
         reason.assign("quadratic factor with non-square 4c-b^2 "
                  "(needs algebraic extension)");
         return false;
@@ -322,11 +324,11 @@ bool integrateSplitting(const UPoly &A, const UPoly &F,
     lp.coeff = p1 * Rational(keel::i64{1}, BigInt(2));
     lp.v = rest;
     lp.scale = R1();
-    if (!lp.coeff.isZero())
+    if (!lp.coeff.is_zero())
         pieces.push_back(lp);
 
     const Rational aCoef = (Rational(keel::i64{2}) * q0 - p1 * b) / s;
-    if (!aCoef.isZero()) {
+    if (!aCoef.is_zero()) {
         Piece ap;
         ap.kind = Piece::Atan;
         ap.coeff = aCoef;
@@ -345,7 +347,7 @@ bool checkBudget(const Ctx &c, Budget *budget, keel::String &reason)
         reason.assign("step budget exhausted");
         return false;
     }
-    if (!budget->recordArenaBytes(c.nodeCount() * 32)) {
+    if (!budget->record_arena_bytes(c.node_count() * 32)) {
         reason.assign("arena byte budget exhausted");
         return false;
     }
@@ -362,22 +364,22 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
                          UPoly &certN, UPoly &certD, keel::String &reason,
                          Budget *budget)
 {
-    if (A.isZero())
+    if (A.is_zero())
         return true;
     if (!checkBudget(c, budget, reason))
         return false;
 
     const UPoly dF = F.derivative();
-    const UPoly R = resultantT(A, dF, F);
-    const UPoly Rsq = R.squarefreePart();
+    const UPoly R = resultant_t(A, dF, F);
+    const UPoly Rsq = R.squarefree_part();
 
     // Rational residues from the FULL factorization of the squarefree
     // resultant (Zassenhaus): no search budget, nothing missed.
     keel::Array<Rational> residues;
-    for (const UPoly &fact : factorOverQ(Rsq, budget))
+    for (const UPoly &fact : factor_over_q(Rsq, budget))
         if (fact.deg() == 1)
             residues.push_back(fact.coeff(0) * Rational(keel::i64{-1}));
-    if (budget && !budget->ok()) {
+    if (budget && !budget->is_ok()) {
         reason.assign(budget->status() == BudgetStatus::StepExhausted
                      ? "step budget exhausted"
                      : "arena byte budget exhausted");
@@ -386,10 +388,10 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
 
     UPoly leftN = A, leftD = F;
     for (const Rational &res : residues) {
-        if (res.isZero())
+        if (res.is_zero())
             continue; // zero-residue poles contribute nothing
         const UPoly v = UPoly::gcd(A - res * dF, F);
-        if (v.isConst())
+        if (v.is_const())
             continue;
         Piece p;
         p.kind = Piece::Log;
@@ -400,7 +402,7 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
         // left -= res * v'/v
         fracAdd(leftN, leftD, res * Rational(keel::i64{-1}) * v.derivative(), v);
     }
-    if (leftN.isZero())
+    if (leftN.is_zero())
         return true;
 
     // Second residue sweep + quadratic residue pair (modular Trager).
@@ -417,11 +419,11 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
     {
         const UPoly n0 = leftN, d0 = leftD;
         const UPoly dL = d0.derivative();
-        UPoly Rsq2 = resultantT(n0, dL, d0).squarefreePart();
+        UPoly Rsq2 = resultant_t(n0, dL, d0).squarefree_part();
 
         keel::Array<Rational> res2;
-        const keel::Array<UPoly> facts2 = factorOverQ(Rsq2, budget);
-        if (budget && !budget->ok()) {
+        const keel::Array<UPoly> facts2 = factor_over_q(Rsq2, budget);
+        if (budget && !budget->is_ok()) {
             reason.assign(budget->status() == BudgetStatus::StepExhausted
                          ? "step budget exhausted"
                          : "arena byte budget exhausted");
@@ -431,10 +433,10 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
             if (fact.deg() == 1)
                 res2.push_back(fact.coeff(0) * Rational(keel::i64{-1}));
         for (const Rational &res : res2) {
-            if (res.isZero())
+            if (res.is_zero())
                 continue;
             const UPoly v = UPoly::gcd(n0 - res * dL, d0);
-            if (v.isConst())
+            if (v.is_const())
                 continue;
             Piece p;
             p.kind = Piece::Log;
@@ -447,16 +449,16 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
         }
         // Zero-residue poles are ballast: reduce the fraction.
         const UPoly g = UPoly::gcd(leftN, leftD);
-        if (!g.isConst()) {
+        if (!g.is_const()) {
             UPoly q, r;
-            UPoly::divMod(leftN, g, q, r);
-            KEEL_CAS_ASSERT(r.isZero());
+            UPoly::div_mod(leftN, g, q, r);
+            KEEL_CAS_ASSERT(r.is_zero());
             leftN = q;
-            UPoly::divMod(leftD, g, q, r);
-            KEEL_CAS_ASSERT(r.isZero());
+            UPoly::div_mod(leftD, g, q, r);
+            KEEL_CAS_ASSERT(r.is_zero());
             leftD = q;
         }
-        if (leftN.isZero())
+        if (leftN.is_zero())
             return true;
 
         // Quadratic residue pairs (modular Trager), one per irreducible
@@ -466,14 +468,14 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
         // RootOf atoms (item 6c) and are left to the final fallback.
         {
             for (const UPoly &fact : facts2) {
-                if (leftN.isZero())
+                if (leftN.is_zero())
                     break; // everything consumed: further gcd(0 - tS', S)
                            // can be nontrivial in the ring and would
                            // subtract garbage, resurrecting the numerator
                 if (fact.deg() != 2)
                     continue;
                 UPoly c2 = fact;
-                c2.makeMonic();
+                c2.make_monic();
                 const Rational pc = c2.coeff(1);
                 const Rational qc = c2.coeff(0);
                 const Rational D = pc * pc - Rational(keel::i64{4}) * qc;
@@ -498,7 +500,7 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
                     }
                 }
                 const UPoly Aq(keel::move(aCs)), Bq(keel::move(bCs));
-                if (v.deg() < 1 || Bq.isZero())
+                if (v.deg() < 1 || Bq.is_zero())
                     continue;
                 const UPoly dA = Aq.derivative(), dB = Bq.derivative();
                 if (D.signum() > 0) {
@@ -509,8 +511,8 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
                     const Expr half = c.number(Rational(keel::i64{1}, BigInt(2)));
                     const Expr alphaE = c.add({c.number(u), c.mul({half, sqrtD})});
                     const Expr betaE = c.add({c.number(u), c.mul({c.neg(half), sqrtD})});
-                    const Expr ea = toExpr(c, Aq, var);
-                    const Expr eb = toExpr(c, Bq, var);
+                    const Expr ea = to_expr(c, Aq, var);
+                    const Expr eb = to_expr(c, Bq, var);
                     extraTerms.push_back(c.mul(
                         {alphaE, c.func("log", c.add({ea, c.mul({alphaE, eb})}))}));
                     extraTerms.push_back(c.mul(
@@ -530,14 +532,14 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
                     const Rational w2 = D * Rational(keel::i64{-1}, BigInt(4));
                     const UPoly X = Aq + u * Bq;
                     const UPoly W = X * X + w2 * Bq * Bq;
-                    if (!u.isZero())
+                    if (!u.is_zero())
                         extraTerms.push_back(c.mul(
-                            {c.number(u), c.func("log", toExpr(c, W, var))}));
+                            {c.number(u), c.func("log", to_expr(c, W, var))}));
                     const Expr sqrtNegD = sqrtExpr(c, D * Rational(keel::i64{-1}));
-                    const Expr yE = c.mul({toExpr(c, Bq, var), sqrtExpr(c, w2)});
+                    const Expr yE = c.mul({to_expr(c, Bq, var), sqrtExpr(c, w2)});
                     extraTerms.push_back(c.mul(
                         {sqrtNegD,
-                         c.func("atan", c.mul({toExpr(c, X, var),
+                         c.func("atan", c.mul({to_expr(c, X, var),
                                                c.pow(yE, c.number(keel::i64{-1}))}))}));
                     const UPoly num =
                         u * W.derivative() +
@@ -547,7 +549,7 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
                     fracAdd(leftN, leftD, num * Rational(keel::i64{-1}), W);
                 }
             }
-            if (leftN.isZero())
+            if (leftN.is_zero())
                 return true;
         }
 
@@ -564,7 +566,7 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
         // the certificate keeps the STANDARD arithmetic gate
         // sufficient (no gateProven bypass needed).
         for (const UPoly &fact : facts2) {
-            if (fact.deg() < 3 || leftN.isZero())
+            if (fact.deg() < 3 || leftN.is_zero())
                 continue;
             if (!checkBudget(c, budget, reason))
                 return false;
@@ -610,7 +612,7 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
                 Rational pw(1);
                 for (keel::usize k = 0; k <= keel::as<keel::usize>(v.deg()); ++k) {
                     const UPoly rk = v.coeff(k);
-                    if (!rk.isZero()) {
+                    if (!rk.is_zero()) {
                         uPlain = uPlain + rk * UPoly(pw);
                         u = ring.add(u, ring.mul(rk, UPoly(pw)));
                     }
@@ -618,14 +620,14 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
                 }
                 // Q(x0) = Norm = res_t(v(x0,t), c)
                 const Rational qv = UPoly::resultant(uPlain, fact);
-                if (qv.isZero())
+                if (qv.is_zero())
                     continue; // v(x0,t) shares a root with c: skip
                 // T(x0) = Tr(t * v'(x0,t) / v(x0,t))
                 UPoly du = ring.zero();
                 pw = Rational(1);
                 for (keel::usize k = 0; k <= keel::as<keel::usize>(v.deg()); ++k) {
                     const UPoly rk = v.coeff(k);
-                    if (!rk.isZero() && k >= 1)
+                    if (!rk.is_zero() && k >= 1)
                         du = ring.add(du, ring.mul(rk, UPoly(Rational(
                             keel::as<keel::i64>(k) * pw / x0r))));
                     pw = pw * x0r;
@@ -642,7 +644,7 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
             }
             const UPoly Qpoly = interpolateRational(xs, qs);
             const UPoly Ppoly = interpolateRational(xs, ps);
-            if (Qpoly.isZero()) {
+            if (Qpoly.is_zero()) {
                 reason.assign("degree >= 3 factor: vanishing norm");
                 return false;
             }
@@ -670,14 +672,14 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
             bool riobooPair = false;
             if (d == 3) {
                 const keel::Array<RootInterval> rts =
-                    isolateRealRoots(fact);
+                    isolate_real_roots(fact);
                 if (rts.size() == 1)
                     riobooPair = true;
             }
             const auto ringToExpr = [&](const UPoly &e, const Expr &atom) {
                 keel::Array<Expr> terms;
                 for (keel::usize j = 0; j < e.coeffs().size(); ++j)
-                    if (!e.coeff(j).isZero())
+                    if (!e.coeff(j).is_zero())
                         terms.push_back(j == 0
                             ? c.number(e.coeff(j))
                             : c.mul({c.number(e.coeff(j)),
@@ -691,7 +693,7 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
                 [&](const keel::Array<UPoly> &ringCoeffs, const Expr &atom) {
                 keel::Array<Expr> terms;
                 for (keel::usize k = 0; k < ringCoeffs.size(); ++k) {
-                    if (ringCoeffs[k].isZero())
+                    if (ringCoeffs[k].is_zero())
                         continue;
                     const Expr ck = ringToExpr(ringCoeffs[k], atom);
                     if (k == 0)
@@ -707,7 +709,7 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
             const auto mentionsNonConst = [&](const Expr &arg) {
                 if (c.kind(arg) == NodeKind::Symbol)
                     return true;
-                for (keel::usize ai = 0; ai < c.childCount(arg); ++ai)
+                for (keel::usize ai = 0; ai < c.child_count(arg); ++ai)
                     if (c.kind(c.child(arg, ai)) != NodeKind::Number &&
                         c.kind(c.child(arg, ai)) != NodeKind::RootOf)
                         return true;
@@ -715,7 +717,7 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
             };
 
             if (riobooPair) {
-                const Expr rho = c.rootOf(fact.coeffs().clone(), 0); // unique
+                const Expr rho = c.root_of(fact.coeffs(), 0); // unique
                 const Rational cp = fact.coeff(2), cs = fact.coeff(0);
                 // ring elements of Q[rho]: s1 = -p - rho, s2 = -s/rho
                 const UPoly s1({Rational(-cp), Rational(keel::i64{-1})});
@@ -750,7 +752,7 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
                 keel::Array<Expr> argTerms;
                 for (keel::i32 k = 0; k <= v.deg(); ++k) {
                     const UPoly rk = v.coeff(keel::as<keel::usize>(k));
-                    if (rk.isZero())
+                    if (rk.is_zero())
                         continue;
                     const Expr ck = ringToExpr(rk, rho);
                     if (k == 0)
@@ -786,7 +788,7 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
                 const Expr bExpr = c.pow(ringToExpr(w2, rho),
                                          c.number(Rational(
                                              keel::i64{1}, BigInt(2))));
-                if (mentionsNonConst(rExpr) && !c.isZero(rExpr)) {
+                if (mentionsNonConst(rExpr) && !c.is_zero(rExpr)) {
                     const Expr atanArg = c.mul({bExpr, c.mul(
                         {iExpr, c.pow(rExpr, c.number(keel::i64{-1}))})});
                     extraTerms.push_back(c.mul(
@@ -796,12 +798,12 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
             } else {
                 // general d: emit sum_i RootOf(c, i) * log(v(x, ...))
                 for (keel::i32 i = 0; i < d; ++i) {
-                    const Expr rootExpr = c.rootOf(fact.coeffs().clone(), i);
+                    const Expr rootExpr = c.root_of(fact.coeffs(), i);
                     keel::Array<Expr> argTerms;
                     for (keel::usize k = 0;
                          k <= keel::as<keel::usize>(v.deg()); ++k) {
                         const UPoly rk = v.coeff(k);
-                        if (rk.isZero())
+                        if (rk.is_zero())
                             continue;
                         const Expr ck = ringToExpr(rk, rootExpr);
                         if (k == 0)
@@ -821,7 +823,7 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
                 }
             }
         }
-        if (leftN.isZero())
+        if (leftN.is_zero())
             return true;
     }
     return integrateSplitting(leftN, leftD, pieces, reason);
@@ -831,9 +833,9 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
 
 // ── Trager resultant by evaluation-interpolation ──────────────
 
-UPoly resultantT(const UPoly &P, const UPoly &Q, const UPoly &M)
+UPoly resultant_t(const UPoly &P, const UPoly &Q, const UPoly &M)
 {
-    KEEL_CAS_ASSERT(!M.isZero());
+    KEEL_CAS_ASSERT(!M.is_zero());
     const keel::i32 n = M.deg();
     if (n < 1)
         return UPoly(R1()); // res of anything with a constant is 1 by convention
@@ -865,11 +867,11 @@ UPoly resultantT(const UPoly &P, const UPoly &Q, const UPoly &M)
 
 // ── Expr <-> Q(x) ─────────────────────────────────────────────
 
-Expr toExpr(Ctx &c, const UPoly &p, Expr var)
+Expr to_expr(Ctx &c, const UPoly &p, Expr var)
 {
     keel::Array<Expr> terms;
     for (keel::usize k = 0; k < p.coeffs().size(); ++k) {
-        if (p.coeff(k).isZero())
+        if (p.coeff(k).is_zero())
             continue;
         if (k == 0)
             terms.push_back(c.number(p.coeff(k)));
@@ -880,13 +882,14 @@ Expr toExpr(Ctx &c, const UPoly &p, Expr var)
     return c.add(terms);
 }
 
-bool toRational(Ctx &c, Expr e, Expr var, UPoly &num, UPoly &den)
+namespace {
+bool to_rational_impl(Ctx &c, Expr e, Expr var, UPoly &num, UPoly &den)
 {
     num = UPoly();
     den = UPoly(R1());
     switch (c.kind(e)) {
     case NodeKind::Number:
-        num = UPoly(c.numberValue(e));
+        num = UPoly(c.number_value(e));
         return true;
     case NodeKind::Symbol:
         if (e == var) {
@@ -895,9 +898,9 @@ bool toRational(Ctx &c, Expr e, Expr var, UPoly &num, UPoly &den)
         }
         return false;
     case NodeKind::Add: {
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             UPoly n2, d2;
-            if (!toRational(c, c.child(e, i), var, n2, d2))
+            if (!detail::to_rational_into(c, c.child(e, i), var, n2, d2))
                 return false;
             num = num * d2 + n2 * den;
             den = den * d2;
@@ -907,9 +910,9 @@ bool toRational(Ctx &c, Expr e, Expr var, UPoly &num, UPoly &den)
     case NodeKind::Mul: {
         num = UPoly(R1());
         den = UPoly(R1());
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             UPoly n2, d2;
-            if (!toRational(c, c.child(e, i), var, n2, d2))
+            if (!detail::to_rational_into(c, c.child(e, i), var, n2, d2))
                 return false;
             num = num * n2;
             den = den * d2;
@@ -920,24 +923,24 @@ bool toRational(Ctx &c, Expr e, Expr var, UPoly &num, UPoly &den)
         const Expr b = c.child(e, 0), k = c.child(e, 1);
         if (c.kind(k) != NodeKind::Number)
             return false;
-        const Rational &kk = c.numberValue(k);
+        const Rational &kk = c.number_value(k);
         if (!(kk.den() == BigInt(1)))
             return false;
         keel::i64 ki = 0;
-        if (!kk.num().fitsInt64(ki) || ki < -kMaxPowExp || ki > kMaxPowExp)
+        if (!detail::fits_i64_into(kk.num(), ki) || ki < -kMaxPowExp || ki > kMaxPowExp)
             return false;
         UPoly bn, bd;
-        if (!toRational(c, b, var, bn, bd))
+        if (!detail::to_rational_into(c, b, var, bn, bd))
             return false;
         const auto e64 = keel::as<keel::u64>(ki < 0 ? -ki : ki);
         if (ki >= 0) {
-            num = bn.powUInt(e64);
-            den = bd.powUInt(e64);
+            num = bn.pow_u64(e64);
+            den = bd.pow_u64(e64);
         } else {
-            if (bn.isZero())
+            if (bn.is_zero())
                 return false;
-            num = bd.powUInt(e64);
-            den = bn.powUInt(e64);
+            num = bd.pow_u64(e64);
+            den = bn.pow_u64(e64);
         }
         return true;
     }
@@ -947,36 +950,46 @@ bool toRational(Ctx &c, Expr e, Expr var, UPoly &num, UPoly &den)
     }
     return false;
 }
+} // namespace
+
+Result<RationalPolyPair> to_rational(Ctx &c, Expr e, Expr var)
+{
+    RationalPolyPair out;
+    if (!to_rational_impl(c, e, var, out.num, out.den)) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    return out;
+}
 
 // ── Hermite reduction ─────────────────────────────────────────
 
-HermiteResult hermiteReduce(const UPoly &N0, const UPoly &D0)
+HermiteResult hermite_reduce(const UPoly &N0, const UPoly &D0)
 {
-    KEEL_CAS_ASSERT(!D0.isZero());
+    KEEL_CAS_ASSERT(!D0.is_zero());
     HermiteResult out;
     out.rd = UPoly(R1());
-    out.S = UPoly(R1());
+    out.s = UPoly(R1());
 
-    if (N0.isZero())
+    if (N0.is_zero())
         return out;
 
     // Polynomial part: its antiderivative joins the rational part.
     UPoly pq, pr;
-    UPoly::divMod(N0, D0, pq, pr);
+    UPoly::div_mod(N0, D0, pq, pr);
     out.rn = polyIntegral(pq);
-    if (pr.isZero()) {
+    if (pr.is_zero()) {
         out.gn = UPoly();
         return out;
     }
 
     // Work with the monic associate of D: D = lc * prod F_i^i.
-    const keel::Array<UPoly> fs = D0.squarefreeDecomposition();
+    const keel::Array<UPoly> fs = D0.squarefree_decomposition();
     const UPoly N = pr * (R1() / D0.lc());
 
     keel::Array<UPoly> Ps;
     for (keel::usize i = 0; i < fs.size(); ++i) {
-        Ps.push_back(fs[i].powUInt(i + 1));
-        out.S = out.S * fs[i];
+        Ps.push_back(fs[i].pow_u64(i + 1));
+        out.s = out.s * fs[i];
     }
     const keel::Array<UPoly> Bs = partialFractions(N, Ps);
 
@@ -991,7 +1004,7 @@ HermiteResult hermiteReduce(const UPoly &N0, const UPoly &D0)
         UPoly B = Bs[idx];
         for (keel::i32 j = mult; j >= 1; --j) {
             UPoly q, r;
-            UPoly::divMod(B, F, q, r);
+            UPoly::div_mod(B, F, q, r);
             A[keel::as<keel::usize>(j)] = r;
             B = q;
         }
@@ -1001,10 +1014,10 @@ HermiteResult hermiteReduce(const UPoly &N0, const UPoly &D0)
             // C = -A[j] * inv((j-1) * F' mod F) mod F.
             const UPoly coef = dF * Rational(keel::as<keel::i64>(j - 1));
             const UPoly C = pmod(A[keel::as<keel::usize>(j)] * Rational(keel::i64{-1}) *
-                                     UPoly::invMod(coef % F, F),
+                                     UPoly::inv_mod(coef % F, F),
                                  F);
 
-            const UPoly Fjm1 = F.powUInt(keel::as<keel::u64>(j - 1));
+            const UPoly Fjm1 = F.pow_u64(keel::as<keel::u64>(j - 1));
             out.rn = out.rn * Fjm1 + out.rd * C;
             out.rd = out.rd * Fjm1;
 
@@ -1012,14 +1025,14 @@ HermiteResult hermiteReduce(const UPoly &N0, const UPoly &D0)
                               (C.derivative() * F -
                                Rational(keel::as<keel::i64>(j - 1)) * C * dF);
             UPoly q, r;
-            UPoly::divMod(rhs, F, q, r);
-            KEEL_CAS_ASSERT(r.isZero());
+            UPoly::div_mod(rhs, F, q, r);
+            KEEL_CAS_ASSERT(r.is_zero());
             A[keel::as<keel::usize>(j - 1)] = A[keel::as<keel::usize>(j - 1)] + q;
         }
 
         // g += A[1] * (S / F).
         UPoly q, r;
-        UPoly::divMod(out.S, F, q, r);
+        UPoly::div_mod(out.s, F, q, r);
         out.gn = out.gn + A[1] * q;
     }
     return out;
@@ -1053,7 +1066,7 @@ Expr substituteExpVar(Ctx &c, Expr e, Expr var, Expr t, bool &ok)
     case NodeKind::RootOf:
         return e;
     case NodeKind::Func:
-        if (c.funcName(e) == "exp") {
+        if (c.func_name(e) == "exp") {
             const Expr arg = c.child(e, 0);
             if (arg == var)
                 return t;
@@ -1061,14 +1074,14 @@ Expr substituteExpVar(Ctx &c, Expr e, Expr var, Expr t, bool &ok)
             // anything else (k*x + b, fractional k, x^2) leaves var
             // in the tree and fails the substitution honestly.
             UPoly an, ad;
-            if (toRational(c, arg, var, an, ad) && an.deg() == 1 &&
-                an.coeff(0).isZero() && ad.isConst()) {
+            if (detail::to_rational_into(c, arg, var, an, ad) && an.deg() == 1 &&
+                an.coeff(0).is_zero() && ad.is_const()) {
                 const Rational k = an.lc() / ad.coeff(0);
                 if (k.den() == BigInt(1))
                     return c.pow(t, c.number(k));
             }
         }
-        return c.func(c.funcName(e),
+        return c.func(c.func_name(e),
                       substituteExpVar(c, c.child(e, 0), var, t, ok));
     case NodeKind::Pow:
         return c.pow(substituteExpVar(c, c.child(e, 0), var, t, ok),
@@ -1076,7 +1089,7 @@ Expr substituteExpVar(Ctx &c, Expr e, Expr var, Expr t, bool &ok)
     case NodeKind::Add:
     case NodeKind::Mul: {
         keel::Array<Expr> kids;
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             kids.push_back(substituteExpVar(c, c.child(e, i), var, t, ok));
         return c.kind(e) == NodeKind::Add ? c.add(kids) : c.mul(kids);
     }
@@ -1095,7 +1108,7 @@ Expr substituteBack(Ctx &c, Expr e, Expr t, Expr expVar)
     case NodeKind::RootOf:
         return e;
     case NodeKind::Func:
-        return c.func(c.funcName(e),
+        return c.func(c.func_name(e),
                       substituteBack(c, c.child(e, 0), t, expVar));
     case NodeKind::Pow:
         return c.pow(substituteBack(c, c.child(e, 0), t, expVar),
@@ -1103,7 +1116,7 @@ Expr substituteBack(Ctx &c, Expr e, Expr t, Expr expVar)
     case NodeKind::Add:
     case NodeKind::Mul: {
         keel::Array<Expr> kids;
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             kids.push_back(substituteBack(c, c.child(e, i), t, expVar));
         return c.kind(e) == NodeKind::Add ? c.add(kids) : c.mul(kids);
     }
@@ -1121,8 +1134,8 @@ Expr substituteBack(Ctx &c, Expr e, Expr t, Expr expVar)
 // nodes with t, the product f*x must not mention x anymore (then
 // f = R(t)/x exactly; anything else mixes x beyond the Jacobian and
 // this storey declines). The gate is the structural ROUND-TRIP: the
-// answer F = r.F(log x) contains no bare x by construction, so
-// log-substituting it must return r.F; the t-derivative identity is
+// answer F = r.antideriv(log x) contains no bare x by construction, so
+// log-substituting it must return r.antideriv; the t-derivative identity is
 // the kernel's own Tier-1 certificate and the chain rule closes
 // d/dx F = R(log x)/x = f. (No polynomial-gate level here: the x-
 // derivative necessarily carries the 1/x factor and is not
@@ -1135,7 +1148,7 @@ namespace {
 // caller checks they cancel.
 Expr substituteLogVar(Ctx &c, Expr e, Expr var, Expr t)
 {
-    if (c.kind(e) == NodeKind::Func && c.funcName(e) == "log" &&
+    if (c.kind(e) == NodeKind::Func && c.func_name(e) == "log" &&
         c.child(e, 0) == var)
         return t;
     switch (c.kind(e)) {
@@ -1144,7 +1157,7 @@ Expr substituteLogVar(Ctx &c, Expr e, Expr var, Expr t)
     case NodeKind::RootOf:
         return e;
     case NodeKind::Func:
-        return c.func(c.funcName(e),
+        return c.func(c.func_name(e),
                       substituteLogVar(c, c.child(e, 0), var, t));
     case NodeKind::Pow:
         return c.pow(substituteLogVar(c, c.child(e, 0), var, t),
@@ -1152,7 +1165,7 @@ Expr substituteLogVar(Ctx &c, Expr e, Expr var, Expr t)
     case NodeKind::Add:
     case NodeKind::Mul: {
         keel::Array<Expr> kids;
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             kids.push_back(substituteLogVar(c, c.child(e, i), var, t));
         return c.kind(e) == NodeKind::Add ? c.add(kids) : c.mul(kids);
     }
@@ -1164,7 +1177,7 @@ bool mentionsVar(const Ctx &c, Expr e, Expr var)
 {
     if (e == var)
         return true;
-    for (keel::usize i = 0; i < c.childCount(e); ++i)
+    for (keel::usize i = 0; i < c.child_count(e); ++i)
         if (mentionsVar(c, c.child(e, i), var))
             return true;
     return false;
@@ -1185,23 +1198,23 @@ static RationalIntegral integrateLogRational(Ctx &c, Expr f, Expr var,
         out.reason.assign("integrand is not R(log(var))/var");
         return out;
     }
-    const RationalIntegral r = integrateRational(c, gx, t, budget);
-    if (!r.proved()) {
-        out.reason = (budget && !budget->ok()) ? r.reason.clone()
+    const RationalIntegral r = integrate_rational(c, gx, t, budget);
+    if (!r.is_proved()) {
+        out.reason = (budget && !budget->is_ok()) ? r.reason.clone()
                                                : keel::format("log substitution: {}", r.reason);
         return out;
     }
     const Expr logVar = c.func("log", var);
-    const Expr F = substituteBack(c, r.F, t, logVar);
+    const Expr F = substituteBack(c, r.antideriv, t, logVar);
     bool ok = true;
-    // F has no bare x (r.F is rational in t only), so this forward
+    // F has no bare x (r.antideriv is rational in t only), so this forward
     // substitution is exact and must reconstruct the kernel answer.
-    if (substituteLogVar(c, F, var, t) != r.F) {
+    if (substituteLogVar(c, F, var, t) != r.antideriv) {
         out.reason.assign("log substitution certificate failed");
         return out;
     }
     (void)ok;
-    out.F = F;
+    out.antideriv = F;
     out.status = RationalIntegral::Status::ProvedSymbolic;
     return out;
 }
@@ -1221,14 +1234,14 @@ static RationalIntegral integrateExpRational(Ctx &c, Expr f, Expr var,
         out.reason.assign("integrand mixes the variable outside exp(var)");
         return out;
     }
-    const RationalIntegral r = integrateRational(c, c.div(g, t), t, budget);
-    if (!r.proved()) {
-        out.reason = (budget && !budget->ok()) ? r.reason.clone()
+    const RationalIntegral r = integrate_rational(c, c.div(g, t), t, budget);
+    if (!r.is_proved()) {
+        out.reason = (budget && !budget->is_ok()) ? r.reason.clone()
                                                : keel::format("exp substitution: {}", r.reason);
         return out;
     }
     const Expr expVar = c.func("exp", var);
-    const Expr F = substituteBack(c, r.F, t, expVar);
+    const Expr F = substituteBack(c, r.antideriv, t, expVar);
     // Primary gate: d/dx F(e^x) is rational in t = e^x, so exact
     // verification rationalizes both sides and compares POLYNOMIALS
     // (structural Expr equality is too weak: the derivative comes
@@ -1236,22 +1249,22 @@ static RationalIntegral integrateExpRational(Ctx &c, Expr f, Expr var,
     // over a common denominator). Atan answers carry IRRATIONAL
     // constants (sqrt of the pair discriminant) which toRational
     // cannot swallow; there the fallback gate is the exact structural
-    // ROUND-TRIP — exp-substituting F must return r.F — while the
-    // t-world identity d/dt r.F = g/t is the kernel's own Tier-1
+    // ROUND-TRIP — exp-substituting F must return r.antideriv — while the
+    // t-world identity d/dt r.antideriv = g/t is the kernel's own Tier-1
     // certificate and the chain rule closes d/dx F(e^x) = f.
     UPoly n1, d1, n2, d2;
     const Expr dFT = substituteExpVar(c, c.diff(F, var), var, t, ok);
     const bool polyGate =
-        ok && toRational(c, dFT, t, n1, d1) && toRational(c, g, t, n2, d2) &&
+        ok && detail::to_rational_into(c, dFT, t, n1, d1) && detail::to_rational_into(c, g, t, n2, d2) &&
         n1 == n2 && d1 == d2;
     if (!polyGate) {
         bool ok2 = true;
-        if (substituteExpVar(c, F, var, t, ok2) != r.F || !ok2) {
+        if (substituteExpVar(c, F, var, t, ok2) != r.antideriv || !ok2) {
             out.reason.assign("exp substitution certificate failed");
             return out;
         }
     }
-    out.F = F;
+    out.antideriv = F;
     out.status = RationalIntegral::Status::ProvedSymbolic;
     return out;
 }
@@ -1292,7 +1305,7 @@ Expr substituteTangent(Ctx &c, Expr e, Expr var, Expr t, bool &ok)
     case NodeKind::RootOf:
         return e;
     case NodeKind::Func: {
-        const keel::String &name = c.funcName(e);
+        const keel::StringRef name = c.func_name(e);
         const Expr arg = c.child(e, 0);
         if (arg == var) {
             const Expr one = c.one();
@@ -1324,7 +1337,7 @@ Expr substituteTangent(Ctx &c, Expr e, Expr var, Expr t, bool &ok)
     case NodeKind::Add:
     case NodeKind::Mul: {
         keel::Array<Expr> kids;
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             kids.push_back(substituteTangent(c, c.child(e, i), var, t, ok));
         return c.kind(e) == NodeKind::Add ? c.add(kids) : c.mul(kids);
     }
@@ -1364,7 +1377,7 @@ keel::i32 radicalIndex(const Ctx &c, Expr e, Expr var)
             if (c.kind(c.child(e, 1)) != NodeKind::Number)
                 return -1; // x^(non-number): x^x, x^sin(x)...
             keel::i64 q64 = 0;
-            if (!c.numberValue(c.child(e, 1)).den().fitsInt64(q64) ||
+            if (!detail::fits_i64_into(c.number_value(c.child(e, 1)).den(), q64) ||
                 q64 <= 0 || q64 > 60)
                 return -1;
             return keel::as<keel::i32>(q64);
@@ -1380,7 +1393,7 @@ keel::i32 radicalIndex(const Ctx &c, Expr e, Expr var)
     case NodeKind::Add:
     case NodeKind::Mul: {
         keel::i32 l = 1;
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             const keel::i32 q = radicalIndex(c, c.child(e, i), var);
             if (q < 0)
                 return -1;
@@ -1410,9 +1423,7 @@ Expr radicalRebuild(Ctx &c, Expr e, Expr var, Expr t, keel::i32 L)
     case NodeKind::Pow: {
         if (c.child(e, 0) == var &&
             c.kind(c.child(e, 1)) == NodeKind::Number) {
-            const Rational &r = c.numberValue(c.child(e, 1));
-            keel::i64 q64 = 0;
-            r.den().fitsInt64(q64);
+            const Rational &r = c.number_value(c.child(e, 1));
             const Rational total =
                 r * Rational(BigInt(keel::as<keel::i64>(L)), BigInt(1));
             return c.pow(t, c.number(total)); // total has denominator 1
@@ -1421,12 +1432,12 @@ Expr radicalRebuild(Ctx &c, Expr e, Expr var, Expr t, keel::i32 L)
                      radicalRebuild(c, c.child(e, 1), var, t, L));
     }
     case NodeKind::Func:
-        return c.func(c.funcName(e),
+        return c.func(c.func_name(e),
                       radicalRebuild(c, c.child(e, 0), var, t, L));
     case NodeKind::Add:
     case NodeKind::Mul: {
         keel::Array<Expr> kids;
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             kids.push_back(radicalRebuild(c, c.child(e, i), var, t, L));
         return c.kind(e) == NodeKind::Add ? c.add(kids) : c.mul(kids);
     }
@@ -1454,13 +1465,13 @@ static RationalIntegral integrateRadicalRational(Ctx &c, Expr f, Expr var,
     const Expr t = c.symbol("#r");
     const Expr g = radicalRebuild(c, f, var, t, L);
     // Jacobian dx = L * t^(L-1) dt.
-    const RationalIntegral r = integrateRational(
+    const RationalIntegral r = integrate_rational(
         c, c.mul({c.number(Rational(
                             BigInt(keel::as<keel::i64>(L)), BigInt(1))),
                   c.pow(t, c.number(keel::as<keel::i64>(L - 1))), g}),
         t, budget);
-    if (!r.proved()) {
-        out.reason = (budget && !budget->ok())
+    if (!r.is_proved()) {
+        out.reason = (budget && !budget->is_ok())
                          ? r.reason.clone()
                          : keel::format("radical substitution: {}", r.reason);
         return out;
@@ -1468,17 +1479,17 @@ static RationalIntegral integrateRadicalRational(Ctx &c, Expr f, Expr var,
     const Expr root = c.pow(var, c.number(
                                   Rational(BigInt(1),
                                            BigInt(keel::as<keel::i64>(L)))));
-    const Expr F = substituteBack(c, r.F, t, root);
+    const Expr F = substituteBack(c, r.antideriv, t, root);
     // Gate: structural round-trip. The x-derivative necessarily
     // carries the fractional Jacobian x^(1/L - 1), so no polynomial
-    // gate exists in one coordinate; the t-identity d/dt r.F = G is
+    // gate exists in one coordinate; the t-identity d/dt r.antideriv = G is
     // the kernel's own certificate, the Jacobian was attached
-    // exactly, and rebuilding F with the SAME L must return r.F.
-    if (radicalRebuild(c, F, var, t, L) != r.F) {
+    // exactly, and rebuilding F with the SAME L must return r.antideriv.
+    if (radicalRebuild(c, F, var, t, L) != r.antideriv) {
         out.reason.assign("radical substitution certificate failed");
         return out;
     }
-    out.F = F;
+    out.antideriv = F;
     out.status = RationalIntegral::Status::ProvedSymbolic;
     return out;
 }
@@ -1499,42 +1510,42 @@ static RationalIntegral integrateTanRational(Ctx &c, Expr f, Expr var,
     // Jacobian dx = 2 dt / (1 + t^2).
     const Expr t2p1 =
         c.add({c.one(), c.pow(t, c.number(keel::i64{2}))});
-    const RationalIntegral r = integrateRational(
+    const RationalIntegral r = integrate_rational(
         c, c.div(c.mul({c.number(keel::i64{2}), g}), t2p1), t, budget);
-    if (!r.proved()) {
-        out.reason = (budget && !budget->ok()) ? r.reason.clone()
+    if (!r.is_proved()) {
+        out.reason = (budget && !budget->is_ok()) ? r.reason.clone()
                                                : keel::format("tan substitution: {}", r.reason);
         return out;
     }
     const Expr halfTan = c.func("tan", halfArg(c, var));
-    const Expr F = substituteBack(c, r.F, t, halfTan);
+    const Expr F = substituteBack(c, r.antideriv, t, halfTan);
     // Primary gate: rationalize dF/dx in the t-world and compare
     // polynomials against the substituted integrand times the
     // Jacobian; fallback: the structural round-trip.
     const Expr dFT = substituteTangent(c, c.diff(F, var), var, t, ok);
     UPoly n1, d1, n2, d2;
     const bool polyGate =
-        ok && toRational(c, dFT, t, n1, d1) && toRational(c, g, t, n2, d2) &&
+        ok && detail::to_rational_into(c, dFT, t, n1, d1) && detail::to_rational_into(c, g, t, n2, d2) &&
         n1 == n2 && d1 == d2;
     if (!polyGate) {
         bool ok2 = true;
-        if (substituteTangent(c, F, var, t, ok2) != r.F || !ok2) {
+        if (substituteTangent(c, F, var, t, ok2) != r.antideriv || !ok2) {
             out.reason.assign("tan substitution certificate failed");
             return out;
         }
     }
-    out.F = F;
+    out.antideriv = F;
     out.status = RationalIntegral::Status::ProvedSymbolic;
     return out;
 }
 
-RationalIntegral integrateRational(Ctx &c, Expr f, Expr var, Budget *budget)
+RationalIntegral integrate_rational(Ctx &c, Expr f, Expr var, Budget *budget)
 {
     RationalIntegral out;
     if (!checkBudget(c, budget, out.reason))
         return out;
     UPoly N, D;
-    if (!toRational(c, f, var, N, D)) {
+    if (!detail::to_rational_into(c, f, var, N, D)) {
         // Substitution storeys must only fire on integrands that
         // actually depend on the variable: a foreign-symbol constant
         // (say 1/y) would otherwise ping-pong exp->log->exp through
@@ -1545,44 +1556,44 @@ RationalIntegral integrateRational(Ctx &c, Expr f, Expr var, Budget *budget)
             return out;
         }
         RationalIntegral r = integrateExpRational(c, f, var, budget);
-        if (r.proved() || (budget && !budget->ok()))
+        if (r.is_proved() || (budget && !budget->is_ok()))
             return r;
         keel::String why = r.reason.clone();
         r = integrateLogRational(c, f, var, budget);
-        if (r.proved() || (budget && !budget->ok()))
+        if (r.is_proved() || (budget && !budget->is_ok()))
             return r;
         why.append("; ");
         why.append(r.reason);
         r = integrateTanRational(c, f, var, budget);
-        if (r.proved() || (budget && !budget->ok()))
+        if (r.is_proved() || (budget && !budget->is_ok()))
             return r;
         why.append("; ");
         why.append(r.reason);
         r = integrateRadicalRational(c, f, var, budget);
-        if (r.proved() || (budget && !budget->ok()))
+        if (r.is_proved() || (budget && !budget->is_ok()))
             return r;
         r.reason = keel::format("{}; {}", why, r.reason);
         return r;
     }
-    if (D.isZero()) {
+    if (D.is_zero()) {
         out.reason.assign("zero denominator");
         return out;
     }
-    if (N.isZero()) {
+    if (N.is_zero()) {
         out.status = RationalIntegral::Status::ProvedSymbolic;
-        out.F = c.zero();
+        out.antideriv = c.zero();
         return out;
     }
     if (!checkBudget(c, budget, out.reason))
         return out;
 
-    const HermiteResult h = hermiteReduce(N, D);
+    const HermiteResult h = hermite_reduce(N, D);
 
     // Split the squarefree residual over its factors.
-    const keel::Array<UPoly> fs = D.squarefreeDecomposition();
+    const keel::Array<UPoly> fs = D.squarefree_decomposition();
     keel::Array<UPoly> sq;
     for (const UPoly &F : fs)
-        if (!F.isConst())
+        if (!F.is_const())
             sq.push_back(F);
     const keel::Array<UPoly> gs = sq.empty() ? keel::Array<UPoly>()
                                              : partialFractions(h.gn, sq);
@@ -1591,7 +1602,7 @@ RationalIntegral integrateRational(Ctx &c, Expr f, Expr var, Budget *budget)
     keel::Array<Expr> extraTerms;
     UPoly qcertN, qcertD(R1());
     for (keel::usize i = 0; i < sq.size(); ++i) {
-        if (gs[i].isZero())
+        if (gs[i].is_zero())
             continue;
         if (!integrateSquarefree(c, var, gs[i], sq[i], pieces, extraTerms,
                                  qcertN, qcertD, out.reason, budget))
@@ -1616,22 +1627,22 @@ RationalIntegral integrateRational(Ctx &c, Expr f, Expr var, Budget *budget)
     }
     // Assemble the antiderivative.
     keel::Array<Expr> terms;
-    if (!h.rn.isZero())
-        terms.push_back(c.mul({toExpr(c, h.rn, var),
-                               c.pow(toExpr(c, h.rd, var), c.number(keel::i64{-1}))}));
+    if (!h.rn.is_zero())
+        terms.push_back(c.mul({to_expr(c, h.rn, var),
+                               c.pow(to_expr(c, h.rd, var), c.number(keel::i64{-1}))}));
     for (const Piece &p : pieces) {
         if (p.kind == Piece::Log) {
             terms.push_back(c.mul({c.number(p.coeff),
-                                   c.func("log", toExpr(c, p.v, var))}));
+                                   c.func("log", to_expr(c, p.v, var))}));
         } else {
-            const Expr arg = c.mul({toExpr(c, p.v, var),
+            const Expr arg = c.mul({to_expr(c, p.v, var),
                                     c.pow(c.number(p.scale), c.number(keel::i64{-1}))});
             terms.push_back(c.mul({c.number(p.coeff), c.func("atan", arg)}));
         }
     }
     for (const Expr &t : extraTerms)
         terms.push_back(t);
-    out.F = c.add(terms);
+    out.antideriv = c.add(terms);
 
     // Tier-2a certified interval audit of the FORM (plan D-series).
     // The Tier-1 certificate above proves the SUM OF PIECE
@@ -1643,8 +1654,8 @@ RationalIntegral integrateRational(Ctx &c, Expr f, Expr var, Budget *budget)
     // A disjoint pair is CERTIFIED form error -> honest Unevaluated;
     // transcendental inputs are Unknown and pass (their storeys
     // carry their own gates).
-    if (tier2aFormCheck(c, out.F, f, var) == Tier2aStatus::Mismatch) {
-        out.F = Expr();
+    if (tier2a_form_check(c, out.antideriv, f, var) == Tier2aStatus::Mismatch) {
+        out.antideriv = Expr();
         out.status = RationalIntegral::Status::Unevaluated;
         out.reason.assign("internal interval form check failed");
         return out;
@@ -1660,12 +1671,12 @@ namespace {
 bool extractPolyInVar(Ctx &c, Expr e, Expr var, keel::i32 maxDeg,
                       keel::Array<Expr> &coeffsOut)
 {
-    if (e.isNull() || maxDeg < 0)
+    if (e.is_null() || maxDeg < 0)
         return false;
     const Expr ex = c.expand(e);
     if (!mentionsVar(c, ex, var)) {
         coeffsOut.clear();
-        if (!c.isZero(ex))
+        if (!c.is_zero(ex))
             coeffsOut.push_back(ex);
         return true;
     }
@@ -1683,9 +1694,9 @@ bool extractPolyInVar(Ctx &c, Expr e, Expr var, keel::i32 maxDeg,
         }
         if (c.kind(term) == NodeKind::Pow && c.child(term, 0) == var &&
             c.kind(c.child(term, 1)) == NodeKind::Number) {
-            const Rational &re = c.numberValue(c.child(term, 1));
+            const Rational &re = c.number_value(c.child(term, 1));
             keel::i64 d = 0;
-            if (re.den() == BigInt(1) && re.num().fitsInt64(d) && d >= 1 &&
+            if (re.den() == BigInt(1) && detail::fits_i64_into(re.num(), d) && d >= 1 &&
                 d <= maxDeg) {
                 degOut = keel::as<keel::i32>(d);
                 cfOut = c.one();
@@ -1696,16 +1707,16 @@ bool extractPolyInVar(Ctx &c, Expr e, Expr var, keel::i32 maxDeg,
         if (c.kind(term) == NodeKind::Mul) {
             keel::Array<Expr> others;
             keel::i32 deg = 0;
-            for (keel::usize i = 0; i < c.childCount(term); ++i) {
+            for (keel::usize i = 0; i < c.child_count(term); ++i) {
                 const Expr ch = c.child(term, i);
                 if (ch == var) {
                     deg += 1;
                 } else if (c.kind(ch) == NodeKind::Pow &&
                            c.child(ch, 0) == var &&
                            c.kind(c.child(ch, 1)) == NodeKind::Number) {
-                    const Rational &re = c.numberValue(c.child(ch, 1));
+                    const Rational &re = c.number_value(c.child(ch, 1));
                     keel::i64 d = 0;
-                    if (re.den() == BigInt(1) && re.num().fitsInt64(d) &&
+                    if (re.den() == BigInt(1) && detail::fits_i64_into(re.num(), d) &&
                         d >= 1 && d <= maxDeg) {
                         deg += keel::as<keel::i32>(d);
                     } else {
@@ -1728,7 +1739,7 @@ bool extractPolyInVar(Ctx &c, Expr e, Expr var, keel::i32 maxDeg,
 
     keel::Array<keel::Array<Expr>> buckets(keel::as<keel::usize>(maxDeg + 1));
     if (c.kind(ex) == NodeKind::Add) {
-        for (keel::usize i = 0; i < c.childCount(ex); ++i) {
+        for (keel::usize i = 0; i < c.child_count(ex); ++i) {
             keel::i32 d = 0;
             Expr cf;
             if (!matchMonomial(c.child(ex, i), d, cf))
@@ -1750,7 +1761,7 @@ bool extractPolyInVar(Ctx &c, Expr e, Expr var, keel::i32 maxDeg,
             coeffsOut[keel::as<keel::usize>(d)] =
                 b.size() == 1 ? b[0] : c.simplify(c.add(b));
     }
-    while (!coeffsOut.empty() && c.isZero(coeffsOut.back()))
+    while (!coeffsOut.empty() && c.is_zero(coeffsOut.back()))
         coeffsOut.pop_back();
     return true;
 }
@@ -1759,7 +1770,7 @@ Expr evalSymbolicPoly(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr var)
 {
     keel::Array<Expr> terms;
     for (keel::usize d = 0; d < coeffs.size(); ++d) {
-        if (c.isZero(coeffs[d]))
+        if (c.is_zero(coeffs[d]))
             continue;
         if (d == 0) {
             terms.push_back(coeffs[d]);
@@ -1775,15 +1786,15 @@ Expr evalSymbolicPoly(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr var)
 
 bool isNegativeSymbolicFactor(const Ctx &c, Expr a)
 {
-    if (a.isNull())
+    if (a.is_null())
         return false;
-    if (c.isAssumedNegative(a))
+    if (c.is_assumed_negative(a))
         return true;
     if (c.kind(a) == NodeKind::Number)
-        return c.numberValue(a).signum() < 0;
-    if (c.kind(a) == NodeKind::Mul && c.childCount(a) > 0 &&
+        return c.number_value(a).signum() < 0;
+    if (c.kind(a) == NodeKind::Mul && c.child_count(a) > 0 &&
         c.kind(c.child(a, 0)) == NodeKind::Number) {
-        return c.numberValue(c.child(a, 0)).signum() < 0;
+        return c.number_value(c.child(a, 0)).signum() < 0;
     }
     return false;
 }
@@ -1795,10 +1806,10 @@ void sqrtFactorPair(Ctx &c, Expr expr, Expr &sqrtOut, Expr &invSqrtOut)
     const Expr half = c.number(Rational(keel::i64{1}, BigInt(2)));
     const Expr negHalf = c.number(Rational(keel::i64{-1}, BigInt(2)));
     auto single = [&](Expr f, Expr &s, Expr &invS) {
-        if (c.kind(f) == NodeKind::Number && c.numberValue(f).signum() > 0) {
-            const Rational &r = c.numberValue(f);
+        if (c.kind(f) == NodeKind::Number && c.number_value(f).signum() > 0) {
+            const Rational &r = c.number_value(f);
             BigInt rn, rd;
-            if (r.num().sqrtExact(rn) && r.den().sqrtExact(rd)) {
+            if (detail::sqrt_exact_into(r.num(), rn) && detail::sqrt_exact_into(r.den(), rd)) {
                 s = c.number(Rational(rn, rd));
                 invS = c.number(Rational(rd, rn));
                 return;
@@ -1808,7 +1819,7 @@ void sqrtFactorPair(Ctx &c, Expr expr, Expr &sqrtOut, Expr &invSqrtOut)
             c.kind(c.child(f, 1)) == NodeKind::Number) {
             const Expr base = c.child(f, 0);
             const Rational halfExp =
-                c.numberValue(c.child(f, 1)) * Rational(keel::i64{1}, BigInt(2));
+                c.number_value(c.child(f, 1)) * Rational(keel::i64{1}, BigInt(2));
             s = c.pow(base, c.number(halfExp));
             invS = c.pow(base, c.number(-halfExp));
             return;
@@ -1818,7 +1829,7 @@ void sqrtFactorPair(Ctx &c, Expr expr, Expr &sqrtOut, Expr &invSqrtOut)
     };
     if (c.kind(expr) == NodeKind::Mul) {
         keel::Array<Expr> sFactors, invFactors;
-        for (keel::usize i = 0; i < c.childCount(expr); ++i) {
+        for (keel::usize i = 0; i < c.child_count(expr); ++i) {
             Expr si, isi;
             single(c.child(expr, i), si, isi);
             sFactors.push_back(si);
@@ -1833,7 +1844,7 @@ void sqrtFactorPair(Ctx &c, Expr expr, Expr &sqrtOut, Expr &invSqrtOut)
 
 Expr expandFuncArgs(Ctx &c, Expr e)
 {
-    if (e.isNull())
+    if (e.is_null())
         return Expr();
     switch (c.kind(e)) {
     case NodeKind::Number:
@@ -1842,10 +1853,10 @@ Expr expandFuncArgs(Ctx &c, Expr e)
         return e;
     case NodeKind::Func: {
         keel::Array<Expr> args;
-        args.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        args.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             args.push_back(c.expand(expandFuncArgs(c, c.child(e, i))));
-        return c.func(c.funcName(e), args);
+        return c.func(c.func_name(e), args);
     }
     case NodeKind::Pow:
         return c.pow(expandFuncArgs(c, c.child(e, 0)),
@@ -1853,8 +1864,8 @@ Expr expandFuncArgs(Ctx &c, Expr e)
     case NodeKind::Add:
     case NodeKind::Mul: {
         keel::Array<Expr> ch;
-        ch.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        ch.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             ch.push_back(expandFuncArgs(c, c.child(e, i)));
         return c.kind(e) == NodeKind::Add ? c.add(ch) : c.mul(ch);
     }
@@ -1864,16 +1875,16 @@ Expr expandFuncArgs(Ctx &c, Expr e)
 
 bool certifySpecialIntegral(Ctx &c, Expr F, Expr f, Expr var)
 {
-    if (F.isNull() || f.isNull())
+    if (F.is_null() || f.is_null())
         return false;
     const Expr diffRaw = c.add({c.diff(F, var), c.neg(f)});
-    if (c.isZero(diffRaw))
+    if (c.is_zero(diffRaw))
         return true;
     const Expr diffSimp = c.simplify(diffRaw);
-    if (!diffSimp.isNull() && c.isZero(diffSimp))
+    if (!diffSimp.is_null() && c.is_zero(diffSimp))
         return true;
     const Expr diffExp = c.simplify(c.expand(expandFuncArgs(c, diffRaw)));
-    return !diffExp.isNull() && c.isZero(diffExp);
+    return !diffExp.is_null() && c.is_zero(diffExp);
 }
 
 bool integrateLinearLogOverLinearPole(Ctx &c, Expr logArg, Expr a, Expr b,
@@ -1891,10 +1902,10 @@ bool integrateLinearLogOverLinearPole(Ctx &c, Expr logArg, Expr a, Expr b,
     const Expr W =
         c.simplify(c.add({c.mul({a, c0}), c.neg(c.mul({b, c1}))}));
     Expr baseI1;
-    if (c.isZero(W)) {
+    if (c.is_zero(W)) {
         baseI1 = c.mul({c.number(Rational(keel::i64{1}, BigInt(2))), invC1,
                         c.pow(c.func("log", logArg), c.number(keel::i64{2}))});
-    } else if (c.isZero(c.simplify(c.add({W, c1})))) {
+    } else if (c.is_zero(c.simplify(c.add({W, c1})))) {
         const Expr u = c.simplify(c.add({c.one(), c.neg(logArg)}));
         baseI1 = c.neg(c.mul({invC1, c.func("dilog", u)}));
     } else {
@@ -1908,7 +1919,7 @@ bool integrateLinearLogOverLinearPole(Ctx &c, Expr logArg, Expr a, Expr b,
 
     keel::Array<Expr> pieces;
     for (keel::usize j = 0; j < lPoly.size(); ++j) {
-        if (c.isZero(lPoly[j]))
+        if (c.is_zero(lPoly[j]))
             continue;
         const keel::i64 m = poleK - keel::as<keel::i64>(j);
         if (m == 1) {
@@ -1923,19 +1934,19 @@ bool integrateLinearLogOverLinearPole(Ctx &c, Expr logArg, Expr a, Expr b,
                        c.pow(logArg, c.number(keel::i64{-1})), lPow});
             const RationalIntegral ratInt =
                 integrate(c, ratIntegrand, var, budget);
-            if (!ratInt.proved())
+            if (!ratInt.is_proved())
                 return false;
             pieces.push_back(
-                c.mul({lPoly[j], c.add({ibpBoundary, ratInt.F})}));
+                c.mul({lPoly[j], c.add({ibpBoundary, ratInt.antideriv})}));
         } else {
             const Expr elemIntegrand =
                 c.mul({lPoly[j], c.pow(linBase, c.number(-m)),
                        c.func("log", logArg)});
             const RationalIntegral elemInt =
                 integrate(c, elemIntegrand, var, budget);
-            if (!elemInt.proved())
+            if (!elemInt.is_proved())
                 return false;
-            pieces.push_back(elemInt.F);
+            pieces.push_back(elemInt.antideriv);
         }
     }
     fOut = pieces.empty() ? c.zero() : c.add(pieces);
@@ -1954,7 +1965,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
     // Collect top-level multiplicative factors of `f`.
     keel::Array<Expr> factors;
     if (c.kind(f) == NodeKind::Mul) {
-        for (keel::usize i = 0; i < c.childCount(f); ++i)
+        for (keel::usize i = 0; i < c.child_count(f); ++i)
             factors.push_back(c.child(f, i));
     } else {
         factors.push_back(f);
@@ -1964,11 +1975,11 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
     keel::Array<Expr> expArgs;
     keel::Array<Expr> nonExpFactors;
     for (const Expr &fac : factors) {
-        if (c.kind(fac) == NodeKind::Func && c.funcName(fac) == "exp") {
+        if (c.kind(fac) == NodeKind::Func && c.func_name(fac) == "exp") {
             expArgs.push_back(c.child(fac, 0));
         } else if (c.kind(fac) == NodeKind::Pow &&
                    c.kind(c.child(fac, 0)) == NodeKind::Func &&
-                   c.funcName(c.child(fac, 0)) == "exp") {
+                   c.func_name(c.child(fac, 0)) == "exp") {
             expArgs.push_back(c.mul({c.child(fac, 1), c.child(c.child(fac, 0), 0)}));
         } else {
             nonExpFactors.push_back(fac);
@@ -1983,7 +1994,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
         if (extractPolyInVar(c, qExpr, var, 2, qCoeffs)) {
             // 1a. Gaussian integral: int P(x) * exp(a*x^2 + b*x + d) dx.
             keel::Array<Expr> pCoeffs;
-            if (qCoeffs.size() == 3 && !c.isZero(qCoeffs[2]) &&
+            if (qCoeffs.size() == 3 && !c.is_zero(qCoeffs[2]) &&
                 extractPolyInVar(c, rest, var, 12, pCoeffs) &&
                 !pCoeffs.empty()) {
                 const Expr d = qCoeffs[0];
@@ -1994,7 +2005,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                     pCoeffs.size() >= 2 ? pCoeffs.size() - 1 : 0, c.zero());
                 for (keel::i32 m = keel::as<keel::i32>(pCoeffs.size()) - 1; m >= 1; --m) {
                     const Expr pm = pCoeffs[keel::as<keel::usize>(m)];
-                    if (c.isZero(pm))
+                    if (c.is_zero(pm))
                         continue;
                     const Expr cm1 = c.simplify(c.div(pm, twoA));
                     qPoly[keel::as<keel::usize>(m - 1)] = cm1;
@@ -2018,7 +2029,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                 Expr sqrtAlpha, invSqrtAlpha;
                 sqrtFactorPair(c, alpha, sqrtAlpha, invSqrtAlpha);
                 const Expr shift =
-                    c.isZero(b) ? var : c.add({var, c.div(b, twoA)});
+                    c.is_zero(b) ? var : c.add({var, c.div(b, twoA)});
                 const Expr constExp = c.simplify(c.add(
                     {d, c.neg(c.div(c.pow(b, c.number(keel::i64{2})),
                                     c.mul({c.number(keel::i64{4}), a})))}));
@@ -2029,14 +2040,14 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                      c.func(useErf ? "erf" : "erfi", u)});
                 const Expr F = c.add({elemPart, erfPart});
                 if (certifySpecialIntegral(c, F, f, var)) {
-                    out.F = F;
+                    out.antideriv = F;
                     out.status = RationalIntegral::Status::ProvedSymbolic;
                     return out;
                 }
             }
 
             // 1b. Exponential integral: int P(x) * exp(a*x + b) / (c1*x + c0)^k dx.
-            if (qCoeffs.size() == 2 && !c.isZero(qCoeffs[1])) {
+            if (qCoeffs.size() == 2 && !c.is_zero(qCoeffs[1])) {
                 const Expr b = qCoeffs[0];
                 const Expr a = qCoeffs[1];
                 keel::Array<Expr> numFacs;
@@ -2045,13 +2056,13 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                 for (const Expr &rf : nonExpFactors) {
                     if (poleK == 0 && c.kind(rf) == NodeKind::Pow &&
                         c.kind(c.child(rf, 1)) == NodeKind::Number) {
-                        const Rational &re = c.numberValue(c.child(rf, 1));
+                        const Rational &re = c.number_value(c.child(rf, 1));
                         keel::i64 kVal = 0;
                         keel::Array<Expr> lCoeffs;
-                        if (re.den() == BigInt(1) && re.num().fitsInt64(kVal) &&
+                        if (re.den() == BigInt(1) && detail::fits_i64_into(re.num(), kVal) &&
                             kVal <= -1 && kVal >= -6 &&
                             extractPolyInVar(c, c.child(rf, 0), var, 1, lCoeffs) &&
-                            lCoeffs.size() == 2 && !c.isZero(lCoeffs[1])) {
+                            lCoeffs.size() == 2 && !c.is_zero(lCoeffs[1])) {
                             linBase = c.child(rf, 0);
                             poleK = -kVal;
                             continue;
@@ -2097,7 +2108,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                                 c.add({boundary, rec});
                         }
                         for (keel::usize j = 0; j < lPoly.size(); ++j) {
-                            if (c.isZero(lPoly[j]))
+                            if (c.is_zero(lPoly[j]))
                                 continue;
                             const keel::i64 m =
                                 poleK - keel::as<keel::i64>(j);
@@ -2111,18 +2122,18 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                                      c.func("exp", qExpr)});
                                 const RationalIntegral elemInt =
                                     integrate(c, elemIntegrand, var, budget);
-                                if (!elemInt.proved()) {
+                                if (!elemInt.is_proved()) {
                                     okPieces = false;
                                     break;
                                 }
-                                fPieces.push_back(elemInt.F);
+                                fPieces.push_back(elemInt.antideriv);
                             }
                         }
                         if (okPieces) {
                             const Expr F =
                                 fPieces.empty() ? c.zero() : c.add(fPieces);
                             if (certifySpecialIntegral(c, F, f, var)) {
-                                out.F = F;
+                                out.antideriv = F;
                                 out.status =
                                     RationalIntegral::Status::ProvedSymbolic;
                                 return out;
@@ -2152,18 +2163,18 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                         }
                     }
                     const Expr sParam = c.simplify(c.add({xExp, c.one()}));
-                    if (okMonom && !c.isZero(xExp) && !c.isZero(sParam)) {
+                    if (okMonom && !c.is_zero(xExp) && !c.is_zero(sParam)) {
                         const Expr negA = c.simplify(c.neg(a));
                         const Expr cPart =
                             cFacs.empty() ? c.one() : c.mul(cFacs);
                         const Expr expB =
-                            c.isZero(b) ? c.one() : c.func("exp", b);
+                            c.is_zero(b) ? c.one() : c.func("exp", b);
                         const Expr uGam = c.mul({negA, var});
                         // Use (-a)^(-s) when -a > 0; otherwise x^s * (-a*x)^(-s)
                         Expr scalePow;
                         if ((c.kind(negA) == NodeKind::Number &&
-                             c.numberValue(negA) > Rational(0)) ||
-                            c.isAssumedPositive(negA)) {
+                             c.number_value(negA) > Rational(0)) ||
+                            c.is_assumed_positive(negA)) {
                             scalePow = c.pow(negA, c.neg(sParam));
                         } else {
                             scalePow = c.mul({
@@ -2174,7 +2185,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                             cPart, expB, scalePow,
                             c.func("igamma", sParam, uGam)}));
                         if (certifySpecialIntegral(c, F, f, var)) {
-                            out.F = F;
+                            out.antideriv = F;
                             out.status =
                                 RationalIntegral::Status::ProvedSymbolic;
                             return out;
@@ -2190,18 +2201,18 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
         Expr logArg;
         keel::Array<Expr> restFacs;
         for (const Expr &fac : factors) {
-            if (logArg.isNull() && c.kind(fac) == NodeKind::Pow &&
+            if (logArg.is_null() && c.kind(fac) == NodeKind::Pow &&
                 c.child(fac, 1) == c.number(keel::i64{-1}) &&
                 c.kind(c.child(fac, 0)) == NodeKind::Func &&
-                c.funcName(c.child(fac, 0)) == "log") {
+                c.func_name(c.child(fac, 0)) == "log") {
                 logArg = c.child(c.child(fac, 0), 0);
             } else {
                 restFacs.push_back(fac);
             }
         }
         keel::Array<Expr> lCoeffs;
-        if (!logArg.isNull() && extractPolyInVar(c, logArg, var, 1, lCoeffs) &&
-            lCoeffs.size() == 2 && !c.isZero(lCoeffs[1])) {
+        if (!logArg.is_null() && extractPolyInVar(c, logArg, var, 1, lCoeffs) &&
+            lCoeffs.size() == 2 && !c.is_zero(lCoeffs[1])) {
             const Expr a = lCoeffs[1];
             const Expr rest =
                 restFacs.empty() ? c.one() : c.mul(restFacs);
@@ -2210,7 +2221,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                     {rest, c.pow(a, c.number(keel::i64{-1})),
                      c.func("li", logArg)});
                 if (certifySpecialIntegral(c, F, f, var)) {
-                    out.F = F;
+                    out.antideriv = F;
                     out.status = RationalIntegral::Status::ProvedSymbolic;
                     return out;
                 }
@@ -2223,7 +2234,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
             if (extractPolyInVar(c, restInL, lSym, 8, mPoly)) {
                 keel::Array<Expr> pieces;
                 for (keel::usize m = 0; m < mPoly.size(); ++m) {
-                    if (c.isZero(mPoly[m]))
+                    if (c.is_zero(mPoly[m]))
                         continue;
                     if (m == 0) {
                         pieces.push_back(
@@ -2240,7 +2251,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                 }
                 const Expr F = pieces.empty() ? c.zero() : c.add(pieces);
                 if (certifySpecialIntegral(c, F, f, var)) {
-                    out.F = F;
+                    out.antideriv = F;
                     out.status = RationalIntegral::Status::ProvedSymbolic;
                     return out;
                 }
@@ -2255,8 +2266,8 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
         keel::Array<Expr> nonTrigFacs;
         for (const Expr &fac : factors) {
             if (trigFn.empty() && c.kind(fac) == NodeKind::Func &&
-                (c.funcName(fac) == "sin" || c.funcName(fac) == "cos")) {
-                trigFn = c.funcName(fac);
+                (c.func_name(fac) == "sin" || c.func_name(fac) == "cos")) {
+                trigFn = c.func_name(fac);
                 trigArg = c.child(fac, 0);
             } else {
                 nonTrigFacs.push_back(fac);
@@ -2268,7 +2279,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                 nonTrigFacs.empty() ? c.one() : c.mul(nonTrigFacs);
 
             // 3a. Sine / Cosine integral: sin(a*x + b) / (c1*x + c0)^k or cos(a*x + b) / (c1*x + c0)^k.
-            if (tCoeffs.size() == 2 && !c.isZero(tCoeffs[1])) {
+            if (tCoeffs.size() == 2 && !c.is_zero(tCoeffs[1])) {
                 const Expr b = tCoeffs[0];
                 const Expr a = tCoeffs[1];
                 keel::Array<Expr> numFacs;
@@ -2277,13 +2288,13 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                 for (const Expr &rf : nonTrigFacs) {
                     if (poleK == 0 && c.kind(rf) == NodeKind::Pow &&
                         c.kind(c.child(rf, 1)) == NodeKind::Number) {
-                        const Rational &re = c.numberValue(c.child(rf, 1));
+                        const Rational &re = c.number_value(c.child(rf, 1));
                         keel::i64 kVal = 0;
                         keel::Array<Expr> lCoeffs;
-                        if (re.den() == BigInt(1) && re.num().fitsInt64(kVal) &&
+                        if (re.den() == BigInt(1) && detail::fits_i64_into(re.num(), kVal) &&
                             kVal <= -1 && kVal >= -4 &&
                             extractPolyInVar(c, c.child(rf, 0), var, 1, lCoeffs) &&
-                            lCoeffs.size() == 2 && !c.isZero(lCoeffs[1])) {
+                            lCoeffs.size() == 2 && !c.is_zero(lCoeffs[1])) {
                             linBase = c.child(rf, 0);
                             poleK = -kVal;
                             continue;
@@ -2305,7 +2316,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                                          6, lPoly)) {
                         const Expr phi = c.simplify(
                             c.add({b, c.neg(c.div(c.mul({a, c0}), c1))}));
-                        const Expr uSi = c.isZero(phi)
+                        const Expr uSi = c.is_zero(phi)
                                              ? trigArg
                                              : c.mul({c.div(a, c1), linBase});
                         const Expr invC1 = c.pow(c1, c.number(keel::i64{-1}));
@@ -2313,7 +2324,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                             poleK + 1);
                         keel::Array<Expr> cosInt(
                             poleK + 1);
-                        if (c.isZero(phi)) {
+                        if (c.is_zero(phi)) {
                             sinInt[1] = c.mul({invC1, c.func("Si", uSi)});
                             cosInt[1] = c.mul({invC1, c.func("Ci", uSi)});
                         } else {
@@ -2350,7 +2361,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                         keel::Array<Expr> fPieces;
                         bool okPieces = true;
                         for (keel::usize j = 0; j < lPoly.size(); ++j) {
-                            if (c.isZero(lPoly[j]))
+                            if (c.is_zero(lPoly[j]))
                                 continue;
                             const keel::i64 m =
                                 poleK - keel::as<keel::i64>(j);
@@ -2366,18 +2377,18 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                                            c.func(trigFn, trigArg)});
                                 const RationalIntegral elemInt =
                                     integrate(c, elemIntegrand, var, budget);
-                                if (!elemInt.proved()) {
+                                if (!elemInt.is_proved()) {
                                     okPieces = false;
                                     break;
                                 }
-                                fPieces.push_back(elemInt.F);
+                                fPieces.push_back(elemInt.antideriv);
                             }
                         }
                         if (okPieces) {
                             const Expr F =
                                 fPieces.empty() ? c.zero() : c.add(fPieces);
                             if (certifySpecialIntegral(c, F, f, var)) {
-                                out.F = c.simplify(F);
+                                out.antideriv = c.simplify(F);
                                 out.status =
                                     RationalIntegral::Status::ProvedSymbolic;
                                 return out;
@@ -2389,7 +2400,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
 
             // 3b. Fresnel integrals: int P(x) * sin(a*x^2 + b*x + d) dx and cos.
             keel::Array<Expr> pCoeffs;
-            if (tCoeffs.size() == 3 && !c.isZero(tCoeffs[2]) &&
+            if (tCoeffs.size() == 3 && !c.is_zero(tCoeffs[2]) &&
                 extractPolyInVar(c, rest, var, 8, pCoeffs) &&
                 !pCoeffs.empty()) {
                 const Expr d = tCoeffs[0];
@@ -2408,7 +2419,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                 keel::Array<Expr> elemCos(degP >= 2 ? degP - 1 : 0, c.zero());
                 for (keel::i32 m = keel::as<keel::i32>(degP) - 1; m >= 1; --m) {
                     const Expr sm = sPoly[keel::as<keel::usize>(m)];
-                    if (!c.isZero(sm)) {
+                    if (!c.is_zero(sm)) {
                         const Expr k = c.simplify(c.div(sm, twoA));
                         elemCos[keel::as<keel::usize>(m - 1)] = c.simplify(
                             c.add({elemCos[keel::as<keel::usize>(m - 1)],
@@ -2425,7 +2436,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                         }
                     }
                     const Expr cm = cPoly[keel::as<keel::usize>(m)];
-                    if (!c.isZero(cm)) {
+                    if (!c.is_zero(cm)) {
                         const Expr k = c.simplify(c.div(cm, twoA));
                         elemSin[keel::as<keel::usize>(m - 1)] = c.simplify(
                             c.add({elemSin[keel::as<keel::usize>(m - 1)], k}));
@@ -2456,7 +2467,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                 Expr scale, invScale;
                 sqrtFactorPair(c, twoAlphaOverPi, scale, invScale);
                 const Expr shift =
-                    c.isZero(b) ? var : c.add({var, c.div(b, twoA)});
+                    c.is_zero(b) ? var : c.add({var, c.div(b, twoA)});
                 const Expr phi = c.simplify(c.add(
                     {d, c.neg(c.div(c.pow(b, c.number(keel::i64{2})),
                                     c.mul({c.number(keel::i64{4}), a})))}));
@@ -2467,7 +2478,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                 const Expr baseC = c.mul({invScale, c.func("FresnelC", u)});
 
                 Expr intSinQ, intCosQ;
-                if (c.isZero(phi)) {
+                if (c.is_zero(phi)) {
                     intSinQ = baseS;
                     intCosQ = baseC;
                 } else {
@@ -2481,7 +2492,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                 const Expr F = c.add({elemPart, c.mul({sPoly[0], intSinQ}),
                                       c.mul({cPoly[0], intCosQ})});
                 if (certifySpecialIntegral(c, F, f, var)) {
-                    out.F = F;
+                    out.antideriv = F;
                     out.status = RationalIntegral::Status::ProvedSymbolic;
                     return out;
                 }
@@ -2494,14 +2505,14 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
         Expr logArg;
         keel::Array<Expr> nonLogFacs;
         for (const Expr &fac : factors) {
-            if (logArg.isNull() && c.kind(fac) == NodeKind::Func &&
-                c.funcName(fac) == "log") {
+            if (logArg.is_null() && c.kind(fac) == NodeKind::Func &&
+                c.func_name(fac) == "log") {
                 logArg = c.child(fac, 0);
             } else {
                 nonLogFacs.push_back(fac);
             }
         }
-        if (!logArg.isNull()) {
+        if (!logArg.is_null()) {
             const Expr rest =
                 nonLogFacs.empty() ? c.one() : c.mul(nonLogFacs);
 
@@ -2510,15 +2521,15 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
             //     whenever q = rest(x) * u(x) / u'(x) is independent of `var`
             //     (covers int log(1 + a*exp(b*x + d)) dx, int log(1 + a*x^m)/x dx, etc.).
             const Expr uCand = c.simplify(c.add({c.one(), c.neg(logArg)}));
-            if (!c.isZero(uCand)) {
+            if (!c.is_zero(uCand)) {
                 const Expr duCand = c.diff(uCand, var);
-                if (!c.isZero(duCand)) {
+                if (!c.is_zero(duCand)) {
                     const Expr q = c.simplify(c.div(c.mul({rest, uCand}), duCand));
-                    if (!q.isNull() && !mentionsVar(c, q, var)) {
+                    if (!q.is_null() && !mentionsVar(c, q, var)) {
                         const Expr F =
                             c.simplify(c.neg(c.mul({q, c.func("dilog", uCand)})));
                         if (certifySpecialIntegral(c, F, f, var)) {
-                            out.F = F;
+                            out.antideriv = F;
                             out.status = RationalIntegral::Status::ProvedSymbolic;
                             return out;
                         }
@@ -2529,7 +2540,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
             // 4b. Rational-logarithmic integrand: int R(x) * log(a*x + b) dx.
             keel::Array<Expr> aCoeffs;
             if (extractPolyInVar(c, logArg, var, 1, aCoeffs) &&
-                aCoeffs.size() == 2 && !c.isZero(aCoeffs[1])) {
+                aCoeffs.size() == 2 && !c.is_zero(aCoeffs[1])) {
                 const Expr b = aCoeffs[0];
                 const Expr a = aCoeffs[1];
 
@@ -2540,13 +2551,13 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                 for (const Expr &rf : nonLogFacs) {
                     if (poleK == 0 && c.kind(rf) == NodeKind::Pow &&
                         c.kind(c.child(rf, 1)) == NodeKind::Number) {
-                        const Rational &re = c.numberValue(c.child(rf, 1));
+                        const Rational &re = c.number_value(c.child(rf, 1));
                         keel::i64 kVal = 0;
                         keel::Array<Expr> lCoeffs;
-                        if (re.den() == BigInt(1) && re.num().fitsInt64(kVal) &&
+                        if (re.den() == BigInt(1) && detail::fits_i64_into(re.num(), kVal) &&
                             kVal <= -1 && kVal >= -6 &&
                             extractPolyInVar(c, c.child(rf, 0), var, 1, lCoeffs) &&
-                            lCoeffs.size() == 2 && !c.isZero(lCoeffs[1])) {
+                            lCoeffs.size() == 2 && !c.is_zero(lCoeffs[1])) {
                             linBase = c.child(rf, 0);
                             poleK = -kVal;
                             continue;
@@ -2564,7 +2575,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                             c, logArg, a, b, linBase, lCoeffs[1], lCoeffs[0],
                             poleK, numExpr, var, budget, F) &&
                         certifySpecialIntegral(c, F, f, var)) {
-                        out.F = c.simplify(F);
+                        out.antideriv = c.simplify(F);
                         out.status = RationalIntegral::Status::ProvedSymbolic;
                         return out;
                     }
@@ -2573,24 +2584,24 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                 // Partial-fraction decomposition when R(x) = N(x)/D(x) in Q(x)
                 // and D(x) splits completely into linear factors over Q.
                 UPoly N, D;
-                if (toRational(c, rest, var, N, D) && !D.isZero() &&
+                if (detail::to_rational_into(c, rest, var, N, D) && !D.is_zero() &&
                     D.deg() >= 1) {
                     const UPoly gnd = UPoly::gcd(N, D);
                     if (gnd.deg() >= 1) {
                         UPoly qN, rN, qD, rD;
-                        UPoly::divMod(N, gnd, qN, rN);
-                        UPoly::divMod(D, gnd, qD, rD);
+                        UPoly::div_mod(N, gnd, qN, rN);
+                        UPoly::div_mod(D, gnd, qD, rD);
                         N = qN;
                         D = qD;
                     }
                     const Rational dLc = D.lc();
                     UPoly dMonic = D;
-                    dMonic.makeMonic();
+                    dMonic.make_monic();
                     N = N * UPoly({Rational(keel::i64{1}) / dLc});
                     UPoly qPoly, rPoly;
-                    UPoly::divMod(N, dMonic, qPoly, rPoly);
+                    UPoly::div_mod(N, dMonic, qPoly, rPoly);
 
-                    keel::Array<UPoly> irreds = factorOverQ(dMonic, budget);
+                    keel::Array<UPoly> irreds = factor_over_q(dMonic, budget);
                     struct LinFactor
                     {
                         UPoly lin;
@@ -2598,7 +2609,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                         UPoly linPow;
                     };
                     keel::Array<LinFactor> lfs;
-                    bool allLinear = !(budget && !budget->ok());
+                    bool allLinear = !(budget && !budget->is_ok());
                     for (const UPoly &ir : irreds) {
                         if (ir.deg() != 1) {
                             allLinear = false;
@@ -2619,15 +2630,15 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                     if (allLinear && !lfs.empty()) {
                         keel::Array<Expr> pfPieces;
                         bool okPF = true;
-                        if (!qPoly.isZero()) {
+                        if (!qPoly.is_zero()) {
                             const Expr elemPart = c.mul(
-                                {toExpr(c, qPoly, var), c.func("log", logArg)});
+                                {to_expr(c, qPoly, var), c.func("log", logArg)});
                             const RationalIntegral elemInt =
                                 integrate(c, elemPart, var, budget);
-                            if (!elemInt.proved())
+                            if (!elemInt.is_proved())
                                 okPF = false;
                             else
-                                pfPieces.push_back(elemInt.F);
+                                pfPieces.push_back(elemInt.antideriv);
                         }
                         for (keel::usize j = 0; j < lfs.size() && okPF; ++j) {
                             UPoly mj({Rational(keel::i64{1})});
@@ -2635,16 +2646,16 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                                 if (i != j)
                                     mj = mj * lfs[i].linPow;
                             }
-                            const UPoly invMj = UPoly::invMod(
+                            const UPoly invMj = UPoly::inv_mod(
                                 mj % lfs[j].linPow, lfs[j].linPow);
                             const UPoly pj = (rPoly * invMj) % lfs[j].linPow;
-                            if (pj.isZero())
+                            if (pj.is_zero())
                                 continue;
                             const Expr c0Expr = c.number(lfs[j].lin.coeff(0));
                             const Expr c1Expr = c.number(lfs[j].lin.coeff(1));
                             const Expr linExpr =
                                 c.add({c0Expr, c.mul({c1Expr, var})});
-                            const Expr numPart = toExpr(c, pj, var);
+                            const Expr numPart = to_expr(c, pj, var);
                             Expr pieceF;
                             if (!integrateLinearLogOverLinearPole(
                                     c, logArg, a, b, linExpr, c1Expr, c0Expr,
@@ -2659,7 +2670,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                             const Expr F =
                                 pfPieces.empty() ? c.zero() : c.add(pfPieces);
                             if (certifySpecialIntegral(c, F, f, var)) {
-                                out.F = c.simplify(F);
+                                out.antideriv = c.simplify(F);
                                 out.status =
                                     RationalIntegral::Status::ProvedSymbolic;
                                 return out;
@@ -2675,20 +2686,20 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
         Expr expDenom;
         keel::Array<Expr> numFacs;
         for (const Expr &fac : factors) {
-            if (expDenom.isNull() && c.kind(fac) == NodeKind::Pow &&
+            if (expDenom.is_null() && c.kind(fac) == NodeKind::Pow &&
                 c.child(fac, 1) == c.number(keel::i64{-1}) &&
                 c.kind(c.child(fac, 0)) == NodeKind::Add &&
-                c.childCount(c.child(fac, 0)) == 2) {
+                c.child_count(c.child(fac, 0)) == 2) {
                 expDenom = c.child(fac, 0);
             } else {
                 numFacs.push_back(fac);
             }
         }
-        if (!expDenom.isNull()) {
+        if (!expDenom.is_null()) {
             const Expr numExpr = numFacs.empty() ? c.one() : c.mul(numFacs);
             keel::Array<Expr> pCoeffs;
             if (extractPolyInVar(c, numExpr, var, 1, pCoeffs) &&
-                pCoeffs.size() == 2 && !c.isZero(pCoeffs[1])) {
+                pCoeffs.size() == 2 && !c.is_zero(pCoeffs[1])) {
                 Expr term0 = c.child(expDenom, 0);
                 Expr term1 = c.child(expDenom, 1);
                 if (mentionsVar(c, term0, var) && !mentionsVar(c, term1, var))
@@ -2698,27 +2709,27 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                     Expr A = c.one();
                     Expr expArg;
                     if (c.kind(term1) == NodeKind::Func &&
-                        c.funcName(term1) == "exp") {
+                        c.func_name(term1) == "exp") {
                         expArg = c.child(term1, 0);
                     } else if (c.kind(term1) == NodeKind::Mul) {
                         keel::Array<Expr> aFacs;
-                        for (keel::usize i = 0; i < c.childCount(term1); ++i) {
+                        for (keel::usize i = 0; i < c.child_count(term1); ++i) {
                             const Expr ch = c.child(term1, i);
-                            if (expArg.isNull() && c.kind(ch) == NodeKind::Func &&
-                                c.funcName(ch) == "exp") {
+                            if (expArg.is_null() && c.kind(ch) == NodeKind::Func &&
+                                c.func_name(ch) == "exp") {
                                 expArg = c.child(ch, 0);
                             } else {
                                 aFacs.push_back(ch);
                             }
                         }
-                        if (!expArg.isNull() && !aFacs.empty()) {
+                        if (!expArg.is_null() && !aFacs.empty()) {
                             A = aFacs.size() == 1 ? aFacs[0] : c.mul(aFacs);
                         }
                     }
                     keel::Array<Expr> eCoeffs;
-                    if (!expArg.isNull() && !mentionsVar(c, A, var) &&
+                    if (!expArg.is_null() && !mentionsVar(c, A, var) &&
                         extractPolyInVar(c, expArg, var, 1, eCoeffs) &&
-                        eCoeffs.size() == 2 && !c.isZero(eCoeffs[1])) {
+                        eCoeffs.size() == 2 && !c.is_zero(eCoeffs[1])) {
                         const Expr b = eCoeffs[1];
                         const Expr p0 = pCoeffs[0];
                         const Expr p1 = pCoeffs[1];
@@ -2734,7 +2745,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                                                  c.func("log", oneMinusU)}),
                                           c.neg(c.func("dilog", u))})}),
                             c.mul({B, b2})));
-                        const Expr f0 = c.isZero(p0)
+                        const Expr f0 = c.is_zero(p0)
                                             ? c.zero()
                                             : c.neg(c.div(
                                                   c.mul({p0,
@@ -2742,7 +2753,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                                                   c.mul({B, b})));
                         const Expr F = c.add({f1, f0});
                         if (certifySpecialIntegral(c, F, f, var)) {
-                            out.F = F;
+                            out.antideriv = F;
                             out.status = RationalIntegral::Status::ProvedSymbolic;
                             return out;
                         }
@@ -2759,24 +2770,24 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
         Expr besselFac;
         keel::Array<Expr> otherFacs;
         for (const Expr &fac : factors) {
-            if (besselFac.isNull() && c.kind(fac) == NodeKind::Func &&
-                c.childCount(fac) == 2 &&
-                (c.funcName(fac) == "besselj" || c.funcName(fac) == "bessely" ||
-                 c.funcName(fac) == "besseli" || c.funcName(fac) == "besselk")) {
+            if (besselFac.is_null() && c.kind(fac) == NodeKind::Func &&
+                c.child_count(fac) == 2 &&
+                (c.func_name(fac) == "besselj" || c.func_name(fac) == "bessely" ||
+                 c.func_name(fac) == "besseli" || c.func_name(fac) == "besselk")) {
                 besselFac = fac;
             } else {
                 otherFacs.push_back(fac);
             }
         }
-        if (!besselFac.isNull()) {
-            const keel::String &bfn = c.funcName(besselFac);
+        if (!besselFac.is_null()) {
+            const keel::StringRef bfn = c.func_name(besselFac);
             const Expr nu = c.child(besselFac, 0);
             const Expr bArg = c.child(besselFac, 1);
             keel::Array<Expr> bCoeffs;
             if (!mentionsVar(c, nu, var) &&
                 extractPolyInVar(c, bArg, var, 1, bCoeffs) &&
-                bCoeffs.size() == 2 && c.isZero(bCoeffs[0]) &&
-                !c.isZero(bCoeffs[1])) {
+                bCoeffs.size() == 2 && c.is_zero(bCoeffs[0]) &&
+                !c.is_zero(bCoeffs[1])) {
                 const Expr aCoeff = bCoeffs[1];
                 Expr xPowExp = c.zero();
                 keel::Array<Expr> cFacs;
@@ -2801,7 +2812,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                         c.simplify(c.add({xPowExp, c.neg(c.add({nu, c.one()}))}));
                     const Expr diffDown =
                         c.simplify(c.add({xPowExp, c.neg(c.add({c.one(), c.neg(nu)}))}));
-                    if (c.isZero(diffUp)) {
+                    if (c.is_zero(diffUp)) {
                         const Expr nuP1 = c.simplify(c.add({nu, c.one()}));
                         Expr core = c.mul({
                             c.pow(aCoeff, c.number(-1)),
@@ -2811,11 +2822,11 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                             core = c.neg(core);
                         const Expr F = c.mul({cPart, core});
                         if (certifySpecialIntegral(c, F, f, var)) {
-                            out.F = F;
+                            out.antideriv = F;
                             out.status = RationalIntegral::Status::ProvedSymbolic;
                             return out;
                         }
-                    } else if (c.isZero(diffDown)) {
+                    } else if (c.is_zero(diffDown)) {
                         const Expr nuM1 = c.simplify(c.add({nu, c.number(-1)}));
                         const Expr oneMinusNu =
                             c.simplify(c.add({c.one(), c.neg(nu)}));
@@ -2828,7 +2839,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                             core = c.neg(core);
                         const Expr F = c.mul({cPart, core});
                         if (certifySpecialIntegral(c, F, f, var)) {
-                            out.F = F;
+                            out.antideriv = F;
                             out.status = RationalIntegral::Status::ProvedSymbolic;
                             return out;
                         }
@@ -2848,9 +2859,9 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
         for (const Expr &fac : factors) {
             if (!mentionsVar(c, fac, var)) {
                 radConstFacs.push_back(fac);
-            } else if (radFac.isNull() && c.kind(fac) == NodeKind::Pow &&
+            } else if (radFac.is_null() && c.kind(fac) == NodeKind::Pow &&
                        c.kind(c.child(fac, 1)) == NodeKind::Number) {
-                const Rational &re = c.numberValue(c.child(fac, 1));
+                const Rational &re = c.number_value(c.child(fac, 1));
                 if (re == Rational(keel::i64{-1}, BigInt(2)) ||
                     re == Rational(keel::i64{1}, BigInt(2))) {
                     radFac = fac;
@@ -2863,14 +2874,14 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                 break;
             }
         }
-        if (radOnly && !radFac.isNull()) {
-            const Rational &re = c.numberValue(c.child(radFac, 1));
+        if (radOnly && !radFac.is_null()) {
+            const Rational &re = c.number_value(c.child(radFac, 1));
             const bool isFirstKind =
                 (re == Rational(keel::i64{-1}, BigInt(2)));
             const Expr base = c.expand(c.child(radFac, 0));
             keel::Array<Expr> bTerms;
             if (c.kind(base) == NodeKind::Add) {
-                for (keel::usize i = 0; i < c.childCount(base); ++i)
+                for (keel::usize i = 0; i < c.child_count(base); ++i)
                     bTerms.push_back(c.child(base, i));
             } else {
                 bTerms.push_back(base);
@@ -2887,7 +2898,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                 }
                 keel::Array<Expr> tFacs;
                 if (c.kind(bt) == NodeKind::Mul) {
-                    for (keel::usize i = 0; i < c.childCount(bt); ++i)
+                    for (keel::usize i = 0; i < c.child_count(bt); ++i)
                         tFacs.push_back(c.child(bt, i));
                 } else {
                     tFacs.push_back(bt);
@@ -2902,10 +2913,10 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                     } else if (trigFn.empty() && c.kind(tf) == NodeKind::Pow &&
                                c.child(tf, 1) == c.number(keel::i64{2}) &&
                                c.kind(c.child(tf, 0)) == NodeKind::Func &&
-                               c.childCount(c.child(tf, 0)) == 1 &&
-                               (c.funcName(c.child(tf, 0)) == "sin" ||
-                                c.funcName(c.child(tf, 0)) == "cos")) {
-                        trigFn = c.funcName(c.child(tf, 0));
+                               c.child_count(c.child(tf, 0)) == 1 &&
+                               (c.func_name(c.child(tf, 0)) == "sin" ||
+                                c.func_name(c.child(tf, 0)) == "cos")) {
+                        trigFn = c.func_name(c.child(tf, 0));
                         trigU = c.child(c.child(tf, 0), 0);
                     } else {
                         matchedTerm = false;
@@ -2916,7 +2927,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                     okTrigQuad = false;
                     break;
                 }
-                if (!uArg.isNull() && !(uArg == trigU)) {
+                if (!uArg.is_null() && !(uArg == trigU)) {
                     okTrigQuad = false;
                     break;
                 }
@@ -2929,25 +2940,25 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                     c2 = c.add({c2, termCoef});
             }
             keel::Array<Expr> uCoeffs;
-            if (okTrigQuad && !uArg.isNull() &&
+            if (okTrigQuad && !uArg.is_null() &&
                 extractPolyInVar(c, uArg, var, 1, uCoeffs) &&
-                uCoeffs.size() == 2 && !c.isZero(uCoeffs[1])) {
+                uCoeffs.size() == 2 && !c.is_zero(uCoeffs[1])) {
                 const Expr aCoeff = uCoeffs[1];
                 const Expr A = c.simplify(c.add({c0, c2}));
                 const Expr mParam = c.simplify(
                     c.div(c.add({c2, c.neg(c1)}), A));
-                if (!c.isZero(A) && !c.isZero(mParam)) {
+                if (!c.is_zero(A) && !c.is_zero(mParam)) {
                     Expr aScale;
                     if (A == c.one()) {
                         aScale = c.one();
                     } else if (c.kind(A) == NodeKind::Number &&
-                               c.numberValue(A).signum() > 0) {
-                        const Expr sqA = sqrtExpr(c, c.numberValue(A));
+                               c.number_value(A).signum() > 0) {
+                        const Expr sqA = sqrtExpr(c, c.number_value(A));
                         aScale = isFirstKind ? c.pow(sqA, c.number(-1)) : sqA;
-                    } else if (c.isAssumedPositive(A)) {
+                    } else if (c.is_assumed_positive(A)) {
                         aScale = c.pow(A, c.child(radFac, 1));
                     }
-                    if (!aScale.isNull()) {
+                    if (!aScale.is_null()) {
                         const Expr cPart = radConstFacs.empty()
                                                ? c.one()
                                                : c.mul(radConstFacs);
@@ -2964,7 +2975,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                                   c.child(radFac, 1))});
                         if (certifySpecialIntegral(c, F, f, var) ||
                             certifySpecialIntegral(c, F, fCanon, var)) {
-                            out.F = F;
+                            out.antideriv = F;
                             out.status = RationalIntegral::Status::ProvedSymbolic;
                             return out;
                         }
@@ -2980,23 +2991,23 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
         Expr polylogFac;
         keel::Array<Expr> polylogOtherFacs;
         for (const Expr &fac : factors) {
-            if (polylogFac.isNull() && c.kind(fac) == NodeKind::Func &&
-                ((c.funcName(fac) == "polylog" && c.childCount(fac) == 2 &&
+            if (polylogFac.is_null() && c.kind(fac) == NodeKind::Func &&
+                ((c.func_name(fac) == "polylog" && c.child_count(fac) == 2 &&
                   !mentionsVar(c, c.child(fac, 0), var)) ||
-                 (c.funcName(fac) == "dilog" && c.childCount(fac) == 1))) {
+                 (c.func_name(fac) == "dilog" && c.child_count(fac) == 1))) {
                 polylogFac = fac;
             } else {
                 polylogOtherFacs.push_back(fac);
             }
         }
-        if (!polylogFac.isNull()) {
-            const bool isDilog = (c.funcName(polylogFac) == "dilog");
+        if (!polylogFac.is_null()) {
+            const bool isDilog = (c.func_name(polylogFac) == "dilog");
             const Expr sOrd =
                 isDilog ? c.number(keel::i64{2}) : c.child(polylogFac, 0);
             const Expr uArg =
                 isDilog ? c.child(polylogFac, 0) : c.child(polylogFac, 1);
             const Expr du = c.diff(uArg, var);
-            if (!c.isZero(du)) {
+            if (!c.is_zero(du)) {
                 const Expr rest = polylogOtherFacs.empty()
                                       ? c.one()
                                       : c.mul(polylogOtherFacs);
@@ -3006,7 +3017,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                     const Expr F =
                         c.simplify(c.mul({q, c.func("polylog", sNext, uArg)}));
                     if (certifySpecialIntegral(c, F, f, var)) {
-                        out.F = F;
+                        out.antideriv = F;
                         out.status = RationalIntegral::Status::ProvedSymbolic;
                         return out;
                     }
@@ -3018,27 +3029,27 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
     // 5. Orthogonal / Bernoulli / Euler polynomials with concrete integer degree:
     //    expand to explicit polynomial and integrate.
     const Expr fExpanded = c.expand(f);
-    if (!fExpanded.isNull() && !(fExpanded == f)) {
+    if (!fExpanded.is_null() && !(fExpanded == f)) {
         return integrate(c, fExpanded, var, budget);
     }
 
     // 6. Symbolic-order Bernoulli and Euler polynomials:
     //    int bernoulliB(n, a*x + b) dx = bernoulliB(n + 1, a*x + b) / (a * (n + 1))
     //    int eulerE(n, a*x + b) dx     = eulerE(n + 1, a*x + b) / (a * (n + 1))
-    if (c.kind(f) == NodeKind::Func && c.childCount(f) == 2 &&
-        (c.funcName(f) == "bernoulliB" || c.funcName(f) == "eulerE") &&
+    if (c.kind(f) == NodeKind::Func && c.child_count(f) == 2 &&
+        (c.func_name(f) == "bernoulliB" || c.func_name(f) == "eulerE") &&
         !mentionsVar(c, c.child(f, 0), var)) {
         const Expr nOrd = c.child(f, 0);
         const Expr uArg = c.child(f, 1);
         keel::Array<Expr> uCoeffs;
         if (extractPolyInVar(c, uArg, var, 1, uCoeffs) &&
-            uCoeffs.size() == 2 && !c.isZero(uCoeffs[1])) {
+            uCoeffs.size() == 2 && !c.is_zero(uCoeffs[1])) {
             const Expr nP1 = c.simplify(c.add({nOrd, c.one()}));
-            if (!c.isZero(nP1)) {
-                const Expr F = c.div(c.func(c.funcName(f), nP1, uArg),
+            if (!c.is_zero(nP1)) {
+                const Expr F = c.div(c.func(c.func_name(f), nP1, uArg),
                                      c.mul({uCoeffs[1], nP1}));
                 if (certifySpecialIntegral(c, F, f, var)) {
-                    out.F = F;
+                    out.antideriv = F;
                     out.status = RationalIntegral::Status::ProvedSymbolic;
                     return out;
                 }
@@ -3051,10 +3062,10 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
     //    int hypergeom1F1(a, b, k*x + d) dx    = (b - 1)/(k*(a - 1)) * hypergeom1F1(a - 1, b - 1, k*x + d)
     //    int hypergeom2F1(a, b, c, k*x + d) dx = (c - 1)/(k*(a - 1)*(b - 1)) * hypergeom2F1(a - 1, b - 1, c - 1, k*x + d)
     if (c.kind(f) == NodeKind::Func &&
-        ((c.funcName(f) == "hypergeom0F1" && c.childCount(f) == 2) ||
-         (c.funcName(f) == "hypergeom1F1" && c.childCount(f) == 3) ||
-         (c.funcName(f) == "hypergeom2F1" && c.childCount(f) == 4))) {
-        const keel::usize nArgs = c.childCount(f);
+        ((c.func_name(f) == "hypergeom0F1" && c.child_count(f) == 2) ||
+         (c.func_name(f) == "hypergeom1F1" && c.child_count(f) == 3) ||
+         (c.func_name(f) == "hypergeom2F1" && c.child_count(f) == 4))) {
+        const keel::usize nArgs = c.child_count(f);
         bool paramsFree = true;
         for (keel::usize i = 0; i + 1 < nArgs; ++i) {
             if (mentionsVar(c, c.child(f, i), var)) {
@@ -3065,14 +3076,14 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
         const Expr uArg = c.child(f, nArgs - 1);
         keel::Array<Expr> uCoeffs;
         if (paramsFree && extractPolyInVar(c, uArg, var, 1, uCoeffs) &&
-            uCoeffs.size() == 2 && !c.isZero(uCoeffs[1])) {
+            uCoeffs.size() == 2 && !c.is_zero(uCoeffs[1])) {
             const Expr kSlope = uCoeffs[1];
             const Expr m1 = c.number(keel::i64{-1});
             keel::Array<Expr> shiftedArgs;
             bool validShift = true;
             for (keel::usize i = 0; i + 1 < nArgs; ++i) {
                 const Expr pm1 = c.simplify(c.add({c.child(f, i), m1}));
-                if (c.isZero(pm1)) {
+                if (c.is_zero(pm1)) {
                     validShift = false;
                     break;
                 }
@@ -3087,10 +3098,10 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                 else if (nArgs == 4)
                     denom = c.mul({kSlope, shiftedArgs[0], shiftedArgs[1]});
                 const Expr F =
-                    c.div(c.mul({bM1, c.func(c.funcName(f), shiftedArgs)}),
+                    c.div(c.mul({bM1, c.func(c.func_name(f), shiftedArgs)}),
                           denom);
                 if (certifySpecialIntegral(c, F, f, var)) {
-                    out.F = F;
+                    out.antideriv = F;
                     out.status = RationalIntegral::Status::ProvedSymbolic;
                     return out;
                 }
@@ -3109,21 +3120,21 @@ RationalIntegral integrate(Ctx &c, Expr f, Expr var, Budget *budget)
     if (!checkBudget(c, budget, out.reason))
         return out;
 
-    if (!f.isNull() && !var.isNull() && !mentionsVar(c, f, var)) {
-        out.F = c.mul({f, var});
+    if (!f.is_null() && !var.is_null() && !mentionsVar(c, f, var)) {
+        out.antideriv = c.mul({f, var});
         out.status = RationalIntegral::Status::ProvedSymbolic;
         return out;
     }
 
     // 1. AOT Rubi rule engine fast-path (`rubiApply`).
     const Expr F_rubi =
-        rubi::rubiApply(rubi::sliceTables(), c, f, var, budget);
-    if (!F_rubi.isNull()) {
-        out.F = F_rubi;
+        detail::expr_or_null(rubi::rubi_apply(rubi::slice_tables(), c, f, var, budget));
+    if (!F_rubi.is_null()) {
+        out.antideriv = F_rubi;
         out.status = RationalIntegral::Status::ProvedSymbolic;
         return out;
     }
-    if (budget && !budget->ok()) {
+    if (budget && !budget->is_ok()) {
         out.reason.assign(budget->status() == BudgetStatus::StepExhausted
                          ? "step budget exhausted"
                          : "arena byte budget exhausted");
@@ -3132,8 +3143,8 @@ RationalIntegral integrate(Ctx &c, Expr f, Expr var, Budget *budget)
 
     // 2. Algebraic & Liouvillian kernel (`integrateRational`: Hermite +
     //    Rothstein-Trager + Rioboo + exp/log/tan/radical storeys).
-    const RationalIntegral r = integrateRational(c, f, var, budget);
-    if (r.proved() || (budget && !budget->ok()))
+    const RationalIntegral r = integrate_rational(c, f, var, budget);
+    if (r.is_proved() || (budget && !budget->is_ok()))
         return r;
 
     // 3. Constant-factor pull-out (`var`-free factors in a product whose
@@ -3141,7 +3152,7 @@ RationalIntegral integrate(Ctx &c, Expr f, Expr var, Budget *budget)
     if (c.kind(f) == NodeKind::Mul) {
         keel::Array<Expr> constFactors;
         keel::Array<Expr> varFactors;
-        for (keel::usize i = 0; i < c.childCount(f); ++i) {
+        for (keel::usize i = 0; i < c.child_count(f); ++i) {
             const Expr ch = c.child(f, i);
             if (mentionsVar(c, ch, var))
                 varFactors.push_back(ch);
@@ -3151,9 +3162,9 @@ RationalIntegral integrate(Ctx &c, Expr f, Expr var, Budget *budget)
         if (!constFactors.empty() && !varFactors.empty()) {
             const RationalIntegral inner =
                 integrate(c, c.mul(varFactors), var, budget);
-            if (!inner.proved())
+            if (!inner.is_proved())
                 return inner;
-            out.F = c.mul({c.mul(constFactors), inner.F});
+            out.antideriv = c.mul({c.mul(constFactors), inner.antideriv});
             out.status = RationalIntegral::Status::ProvedSymbolic;
             return out;
         }
@@ -3162,22 +3173,22 @@ RationalIntegral integrate(Ctx &c, Expr f, Expr var, Budget *budget)
     // 4. Non-elementary Liouvillian special-function storey (`erf`, `erfi`,
     //    `Ei`, `li`, `Si`, `Ci`, `FresnelS`, `FresnelC`).
     const RationalIntegral spec = integrateSpecialFunctions(c, f, var, budget);
-    if (spec.proved() || (budget && !budget->ok()))
+    if (spec.is_proved() || (budget && !budget->is_ok()))
         return spec;
 
     // 5. Additive linearity over `Add` (mixed sums where summands are
     //    handled by Rubi, the algebraic/Liouvillian kernel, or special functions).
     if (c.kind(f) == NodeKind::Add) {
         keel::Array<Expr> pieces;
-        pieces.reserve(c.childCount(f));
-        for (keel::usize i = 0; i < c.childCount(f); ++i) {
+        pieces.reserve(c.child_count(f));
+        for (keel::usize i = 0; i < c.child_count(f); ++i) {
             const RationalIntegral part =
                 integrate(c, c.child(f, i), var, budget);
-            if (!part.proved())
+            if (!part.is_proved())
                 return part;
-            pieces.push_back(part.F);
+            pieces.push_back(part.antideriv);
         }
-        out.F = c.add(pieces);
+        out.antideriv = c.add(pieces);
         out.status = RationalIntegral::Status::ProvedSymbolic;
         return out;
     }
@@ -3185,10 +3196,12 @@ RationalIntegral integrate(Ctx &c, Expr f, Expr var, Budget *budget)
     return r;
 }
 
-bool factorExpr(Ctx &c, Expr e, Expr var, Expr &out)
+Result<Expr> factor_expr(Ctx &c, Expr e, Expr var)
 {
+    Expr out;
+    const bool ok = [&]() -> bool {
     UPoly N, D;
-    if (!toRational(c, e, var, N, D) || D.isZero())
+    if (!detail::to_rational_into(c, e, var, N, D) || D.is_zero())
         return false;
 
     // Monic factor powers of N and D plus the rational content:
@@ -3196,9 +3209,9 @@ bool factorExpr(Ctx &c, Expr e, Expr var, Expr &out)
     const auto build = [&c, &var](const UPoly &p,
                                   keel::Array<Expr> &factors) -> Rational {
         Rational content = p.lc();
-        keel::Array<UPoly> fs = factorOverQ(p);
+        keel::Array<UPoly> fs = factor_over_q(p);
         for (const UPoly &f : fs)
-            factors.push_back(toExpr(c, f, var));
+            factors.push_back(to_expr(c, f, var));
         return content;
     };
     keel::Array<Expr> numFactors, denFactors;
@@ -3238,27 +3251,30 @@ bool factorExpr(Ctx &c, Expr e, Expr var, Expr &out)
     }
     out = c.mul(prod);
     return true;
+}();
+    if (!ok) return Error{ErrorCode::InvalidArgument};
+    return out;
 }
 
 namespace {
 
 bool isInfBound(const Ctx &c, Expr e, keel::i32 &dirOut)
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
     if (c.kind(e) == NodeKind::Symbol) {
-        const keel::String &nm = c.symbolName(e);
+        const keel::StringRef nm = c.symbol_name(e);
         if (nm == "inf" || nm == "oo" || nm == "infinity") {
             dirOut = +1;
             return true;
         }
     }
-    if (c.kind(e) == NodeKind::Mul && c.childCount(e) == 2 &&
+    if (c.kind(e) == NodeKind::Mul && c.child_count(e) == 2 &&
         c.kind(c.child(e, 0)) == NodeKind::Number &&
         c.kind(c.child(e, 1)) == NodeKind::Symbol) {
-        const keel::String &nm = c.symbolName(c.child(e, 1));
+        const keel::StringRef nm = c.symbol_name(c.child(e, 1));
         if (nm == "inf" || nm == "oo" || nm == "infinity") {
-            const keel::i32 s = c.numberValue(c.child(e, 0)).signum();
+            const keel::i32 s = c.number_value(c.child(e, 0)).signum();
             if (s != 0) {
                 dirOut = s > 0 ? +1 : -1;
                 return true;
@@ -3272,20 +3288,20 @@ void collectPoleDenominators(Ctx &c, Expr e, Expr var,
                              keel::Array<UPoly> &polysOut)
 {
     UPoly n, d;
-    if (toRational(c, e, var, n, d) && !d.isZero() && d.deg() >= 1) {
+    if (detail::to_rational_into(c, e, var, n, d) && !d.is_zero() && d.deg() >= 1) {
         polysOut.push_back(d);
         return;
     }
     if (c.kind(e) == NodeKind::Pow &&
         c.kind(c.child(e, 1)) == NodeKind::Number &&
-        c.numberValue(c.child(e, 1)) <= Rational(keel::i64{-1})) {
+        c.number_value(c.child(e, 1)) <= Rational(keel::i64{-1})) {
         UPoly bn, bd;
-        if (toRational(c, c.child(e, 0), var, bn, bd) && bd.isConst() &&
-            !bd.isZero() && bn.deg() >= 1) {
+        if (detail::to_rational_into(c, c.child(e, 0), var, bn, bd) && bd.is_const() &&
+            !bd.is_zero() && bn.deg() >= 1) {
             polysOut.push_back(bn);
         }
     }
-    for (keel::usize i = 0; i < c.childCount(e); ++i)
+    for (keel::usize i = 0; i < c.child_count(e); ++i)
         collectPoleDenominators(c, c.child(e, i), var, polysOut);
 }
 
@@ -3293,7 +3309,7 @@ void collectPoleDenominators(Ctx &c, Expr e, Expr var,
 // `pt` where u(pt) < 0 (realizing the log|u| antiderivative branch).
 Expr realizeLogAbsAtEndpoint(Ctx &c, Expr e, Expr var, Expr pt)
 {
-    if (e.isNull())
+    if (e.is_null())
         return Expr();
     switch (c.kind(e)) {
     case NodeKind::Number:
@@ -3302,15 +3318,15 @@ Expr realizeLogAbsAtEndpoint(Ctx &c, Expr e, Expr var, Expr pt)
         return e;
     case NodeKind::Add: {
         keel::Array<Expr> ch;
-        ch.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        ch.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             ch.push_back(realizeLogAbsAtEndpoint(c, c.child(e, i), var, pt));
         return c.add(ch);
     }
     case NodeKind::Mul: {
         keel::Array<Expr> ch;
-        ch.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        ch.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             ch.push_back(realizeLogAbsAtEndpoint(c, c.child(e, i), var, pt));
         return c.mul(ch);
     }
@@ -3318,28 +3334,28 @@ Expr realizeLogAbsAtEndpoint(Ctx &c, Expr e, Expr var, Expr pt)
         return c.pow(realizeLogAbsAtEndpoint(c, c.child(e, 0), var, pt),
                      realizeLogAbsAtEndpoint(c, c.child(e, 1), var, pt));
     case NodeKind::Func: {
-        if (c.childCount(e) != 1) {
+        if (c.child_count(e) != 1) {
             keel::Array<Expr> args;
-            args.reserve(c.childCount(e));
-            for (keel::usize i = 0; i < c.childCount(e); ++i)
+            args.reserve(c.child_count(e));
+            for (keel::usize i = 0; i < c.child_count(e); ++i)
                 args.push_back(
                     realizeLogAbsAtEndpoint(c, c.child(e, i), var, pt));
-            return c.func(c.funcName(e), args);
+            return c.func(c.func_name(e), args);
         }
         const Expr u = realizeLogAbsAtEndpoint(c, c.child(e, 0), var, pt);
-        if (c.funcName(e) == "log") {
+        if (c.func_name(e) == "log") {
             const Expr uAtPt = c.subs(u, var, pt);
             Rational r;
-            if (c.evalExact(uAtPt, {}, r)) {
+            if (detail::eval_exact_into(c, uAtPt, {}, r)) {
                 if (r.signum() < 0)
                     return c.func("log", c.neg(u));
             } else {
                 keel::f64 dVal = 0.0;
-                if (c.evalDouble(uAtPt, {}, dVal) && dVal < -1e-12)
+                if (detail::eval_f64_into(c, uAtPt, {}, dVal) && dVal < -1e-12)
                     return c.func("log", c.neg(u));
             }
         }
-        return c.func(c.funcName(e), u);
+        return c.func(c.func_name(e), u);
     }
     }
     return e;
@@ -3347,9 +3363,9 @@ Expr realizeLogAbsAtEndpoint(Ctx &c, Expr e, Expr var, Expr pt)
 
 bool matchRationalMultipleOfPi(Ctx &c, Expr e, Rational &kOut)
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
-    if (c.isZero(e)) {
+    if (c.is_zero(e)) {
         kOut = Rational(keel::i64{0});
         return true;
     }
@@ -3358,10 +3374,10 @@ bool matchRationalMultipleOfPi(Ctx &c, Expr e, Rational &kOut)
         kOut = Rational(keel::i64{1});
         return true;
     }
-    if (c.kind(e) == NodeKind::Mul && c.childCount(e) == 2 &&
+    if (c.kind(e) == NodeKind::Mul && c.child_count(e) == 2 &&
         c.kind(c.child(e, 0)) == NodeKind::Number &&
         c.child(e, 1) == piSym) {
-        kOut = c.numberValue(c.child(e, 0));
+        kOut = c.number_value(c.child(e, 0));
         return true;
     }
     return false;
@@ -3371,7 +3387,7 @@ bool matchRationalMultipleOfPi(Ctx &c, Expr e, Rational &kOut)
 // in sin(var) and cos(var) so substituteTangent can rationalize them.
 Expr expandMultipleAngleTrig(Ctx &c, Expr e, Expr var)
 {
-    if (e.isNull() || !mentionsVar(c, e, var))
+    if (e.is_null() || !mentionsVar(c, e, var))
         return e;
     switch (c.kind(e)) {
     case NodeKind::Number:
@@ -3379,22 +3395,22 @@ Expr expandMultipleAngleTrig(Ctx &c, Expr e, Expr var)
     case NodeKind::RootOf:
         return e;
     case NodeKind::Func: {
-        const keel::String &fn = c.funcName(e);
-        if (c.childCount(e) != 1) {
+        const keel::StringRef fn = c.func_name(e);
+        if (c.child_count(e) != 1) {
             keel::Array<Expr> args;
-            args.reserve(c.childCount(e));
-            for (keel::usize i = 0; i < c.childCount(e); ++i)
+            args.reserve(c.child_count(e));
+            for (keel::usize i = 0; i < c.child_count(e); ++i)
                 args.push_back(expandMultipleAngleTrig(c, c.child(e, i), var));
             return c.func(fn, args);
         }
         const Expr arg = expandMultipleAngleTrig(c, c.child(e, 0), var);
         if ((fn == "sin" || fn == "cos") && c.kind(arg) == NodeKind::Mul &&
-            c.childCount(arg) == 2 &&
+            c.child_count(arg) == 2 &&
             c.kind(c.child(arg, 0)) == NodeKind::Number &&
             c.child(arg, 1) == var) {
-            const Rational &r = c.numberValue(c.child(arg, 0));
+            const Rational &r = c.number_value(c.child(arg, 0));
             keel::i64 n = 0;
-            if (r.den() == BigInt(1) && r.num().fitsInt64(n) && n != 0 &&
+            if (r.den() == BigInt(1) && detail::fits_i64_into(r.num(), n) && n != 0 &&
                 keel::abs(n) <= 6) {
                 const keel::i64 an = keel::abs(n);
                 const Expr s1 = c.func("sin", var);
@@ -3421,8 +3437,8 @@ Expr expandMultipleAngleTrig(Ctx &c, Expr e, Expr var)
     case NodeKind::Add:
     case NodeKind::Mul: {
         keel::Array<Expr> ch;
-        ch.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        ch.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             ch.push_back(expandMultipleAngleTrig(c, c.child(e, i), var));
         return c.kind(e) == NodeKind::Add ? c.add(ch) : c.mul(ch);
     }
@@ -3432,10 +3448,10 @@ Expr expandMultipleAngleTrig(Ctx &c, Expr e, Expr var)
 
 bool mentionsBranchTrigOrAtan(const Ctx &c, Expr e, Expr var)
 {
-    if (e.isNull() || !mentionsVar(c, e, var))
+    if (e.is_null() || !mentionsVar(c, e, var))
         return false;
     if (c.kind(e) == NodeKind::Func) {
-        const keel::String &fn = c.funcName(e);
+        const keel::StringRef fn = c.func_name(e);
         if (fn == "atan" || fn == "acot" || fn == "tan" || fn == "cot" ||
             fn == "sec" || fn == "csc" || fn == "log") {
             return true;
@@ -3443,10 +3459,10 @@ bool mentionsBranchTrigOrAtan(const Ctx &c, Expr e, Expr var)
     }
     if (c.kind(e) == NodeKind::Pow &&
         c.kind(c.child(e, 1)) == NodeKind::Number &&
-        c.numberValue(c.child(e, 1)).signum() < 0) {
+        c.number_value(c.child(e, 1)).signum() < 0) {
         return true;
     }
-    for (keel::usize i = 0; i < c.childCount(e); ++i)
+    for (keel::usize i = 0; i < c.child_count(e); ++i)
         if (mentionsBranchTrigOrAtan(c, c.child(e, i), var))
             return true;
     return false;
@@ -3481,7 +3497,7 @@ Expr evalQuadraticFourierResidue(Ctx &c, Expr A, Expr B, Expr alpha,
     const Expr jk = J[keel::as<keel::usize>(k)];
     const Expr kk = K[keel::as<keel::usize>(k)];
     const Expr sgnExpr = c.number(keel::as<keel::i64>(sgnOmega));
-    if (c.isZero(alpha)) {
+    if (c.is_zero(alpha)) {
         if (!isSin)
             return c.simplify(c.mul({bTilde, jk}));
         return c.simplify(c.mul({sgnExpr, A, kk}));
@@ -3505,7 +3521,7 @@ bool contourFourierTerm(Ctx &c, Expr f, Expr var, Budget *budget, Expr &valOut)
         return false;
     if (c.kind(f) == NodeKind::Add) {
         keel::Array<Expr> parts;
-        for (keel::usize i = 0; i < c.childCount(f); ++i) {
+        for (keel::usize i = 0; i < c.child_count(f); ++i) {
             Expr pi;
             if (!contourFourierTerm(c, c.child(f, i), var, budget, pi))
                 return false;
@@ -3517,7 +3533,7 @@ bool contourFourierTerm(Ctx &c, Expr f, Expr var, Budget *budget, Expr &valOut)
 
     keel::Array<Expr> factors;
     if (c.kind(f) == NodeKind::Mul) {
-        for (keel::usize i = 0; i < c.childCount(f); ++i)
+        for (keel::usize i = 0; i < c.child_count(f); ++i)
             factors.push_back(c.child(f, i));
     } else {
         factors.push_back(f);
@@ -3528,9 +3544,9 @@ bool contourFourierTerm(Ctx &c, Expr f, Expr var, Budget *budget, Expr &valOut)
     keel::Array<Expr> ratFacs;
     for (const Expr &fac : factors) {
         if (trigFn.empty() && c.kind(fac) == NodeKind::Func &&
-            (c.funcName(fac) == "sin" || c.funcName(fac) == "cos") &&
+            (c.func_name(fac) == "sin" || c.func_name(fac) == "cos") &&
             mentionsVar(c, c.child(fac, 0), var)) {
-            trigFn = c.funcName(fac);
+            trigFn = c.func_name(fac);
             trigArg = c.child(fac, 0);
         } else {
             ratFacs.push_back(fac);
@@ -3541,12 +3557,12 @@ bool contourFourierTerm(Ctx &c, Expr f, Expr var, Budget *budget, Expr &valOut)
 
     keel::Array<Expr> wCoeffs;
     if (!extractPolyInVar(c, trigArg, var, 1, wCoeffs) ||
-        wCoeffs.size() != 2 || c.isZero(wCoeffs[1]))
+        wCoeffs.size() != 2 || c.is_zero(wCoeffs[1]))
         return false;
     const Expr phase = wCoeffs[0];
     const Expr omega = wCoeffs[1];
     const Expr ratPart = ratFacs.empty() ? c.one() : c.mul(ratFacs);
-    if (!c.isZero(phase)) {
+    if (!c.is_zero(phase)) {
         const Expr cosP = c.simplify(c.func("cos", phase));
         const Expr sinP = c.simplify(c.func("sin", phase));
         const Expr wx = c.mul({omega, var});
@@ -3569,11 +3585,11 @@ bool contourFourierTerm(Ctx &c, Expr f, Expr var, Budget *budget, Expr &valOut)
     keel::i32 sgnOmega = 0;
     if (isNegativeSymbolicFactor(c, omega)) {
         sgnOmega = -1;
-    } else if (c.isAssumedPositive(omega)) {
+    } else if (c.is_assumed_positive(omega)) {
         sgnOmega = +1;
     } else {
         keel::f64 wVal = 0.0;
-        if (c.evalDouble(omega, {}, wVal)) {
+        if (detail::eval_f64_into(c, omega, {}, wVal)) {
             if (wVal > 1e-12)
                 sgnOmega = +1;
             else if (wVal < -1e-12)
@@ -3587,16 +3603,16 @@ bool contourFourierTerm(Ctx &c, Expr f, Expr var, Budget *budget, Expr &valOut)
 
     // Path A: Rational function R(x) = N(x) / D(x) over Q[x].
     UPoly N, D;
-    if (toRational(c, ratPart, var, N, D) && !D.isZero() && D.deg() >= 1) {
-        if (N.isZero()) {
+    if (detail::to_rational_into(c, ratPart, var, N, D) && !D.is_zero() && D.deg() >= 1) {
+        if (N.is_zero()) {
             valOut = c.zero();
             return true;
         }
         const UPoly gnd = UPoly::gcd(N, D);
         if (gnd.deg() >= 1) {
             UPoly qN, rN, qD, rD;
-            UPoly::divMod(N, gnd, qN, rN);
-            UPoly::divMod(D, gnd, qD, rD);
+            UPoly::div_mod(N, gnd, qN, rN);
+            UPoly::div_mod(D, gnd, qD, rD);
             N = qN;
             D = qD;
         }
@@ -3608,11 +3624,11 @@ bool contourFourierTerm(Ctx &c, Expr f, Expr var, Budget *budget, Expr &valOut)
 
         keel::Array<Expr> totalTerms;
         // Handle removable singularity at x = 0 for sin(omega*x) / x * ...
-        if (isSin && D.coeff(0).isZero()) {
+        if (isSin && D.coeff(0).is_zero()) {
             const UPoly xPoly({Rational(keel::i64{0}), Rational(keel::i64{1})});
             UPoly dTilde, rX;
-            UPoly::divMod(D, xPoly, dTilde, rX);
-            if (dTilde.coeff(0).isZero())
+            UPoly::div_mod(D, xPoly, dTilde, rX);
+            if (dTilde.coeff(0).is_zero())
                 return false; // double pole at 0: sin(wx)/x^2 diverges
             const Rational c0 = N.coeff(0) / dTilde.coeff(0);
             // int_{-inf}^{inf} c0 * sin(omega*x)/x dx = c0 * sgn(omega) * pi
@@ -3621,20 +3637,20 @@ bool contourFourierTerm(Ctx &c, Expr f, Expr var, Budget *budget, Expr &valOut)
                  c.symbol("pi")}));
             const UPoly remNum = N - (dTilde * UPoly({c0}));
             UPoly nNext, rNext;
-            UPoly::divMod(remNum, xPoly, nNext, rNext);
+            UPoly::div_mod(remNum, xPoly, nNext, rNext);
             N = nNext;
             D = dTilde;
         }
-        if (N.isZero()) {
+        if (N.is_zero()) {
             valOut = totalTerms.empty() ? c.zero() : c.simplify(c.add(totalTerms));
             return true;
         }
-        if (!solveRealRoots(D).empty())
+        if (!solve_real_roots(D).empty())
             return false; // real pole on contour
         if (!isSin && N.deg() >= D.deg() - 1) {
             // Check if N(x)/D(x) is odd (so int_{-inf}^{inf} R(x)*cos(wx) dx = 0).
             const Expr rNeg = c.subs(ratPart, var, c.neg(var));
-            if (c.isZero(c.simplify(c.add({ratPart, rNeg})))) {
+            if (c.is_zero(c.simplify(c.add({ratPart, rNeg})))) {
                 valOut = totalTerms.empty() ? c.zero() : c.simplify(c.add(totalTerms));
                 return true;
             }
@@ -3643,12 +3659,12 @@ bool contourFourierTerm(Ctx &c, Expr f, Expr var, Budget *budget, Expr &valOut)
 
         const Rational dLc = D.lc();
         UPoly dMonic = D;
-        dMonic.makeMonic();
+        dMonic.make_monic();
         N = N * UPoly({Rational(keel::i64{1}) / dLc});
 
         // Factor dMonic into distinct irreducible quadratics Q_j^{m_j}.
-        keel::Array<UPoly> irreds = factorOverQ(dMonic, budget);
-        if (budget && !budget->ok())
+        keel::Array<UPoly> irreds = factor_over_q(dMonic, budget);
+        if (budget && !budget->is_ok())
             return false;
         struct QuadFactor
         {
@@ -3679,7 +3695,7 @@ bool contourFourierTerm(Ctx &c, Expr f, Expr var, Budget *budget, Expr &valOut)
                 if (i != j)
                     mj = mj * qfs[i].qPow;
             }
-            const UPoly invMj = UPoly::invMod(mj % qfs[j].qPow, qfs[j].qPow);
+            const UPoly invMj = UPoly::inv_mod(mj % qfs[j].qPow, qfs[j].qPow);
             UPoly pj = (N * invMj) % qfs[j].qPow;
 
             const Rational bCoeff = qfs[j].q.coeff(1);
@@ -3694,11 +3710,11 @@ bool contourFourierTerm(Ctx &c, Expr f, Expr var, Budget *budget, Expr &valOut)
 
             // Expand pj in powers of qfs[j].q: pj / q^m = sum_{k=1}^m (A_k x + B_k) / q^k.
             UPoly cur = pj;
-            for (keel::i32 k = qfs[j].mult; k >= 1 && !cur.isZero(); --k) {
+            for (keel::i32 k = qfs[j].mult; k >= 1 && !cur.is_zero(); --k) {
                 UPoly quot, rem;
-                UPoly::divMod(cur, qfs[j].q, quot, rem);
+                UPoly::div_mod(cur, qfs[j].q, quot, rem);
                 cur = quot;
-                if (rem.isZero())
+                if (rem.is_zero())
                     continue;
                 const Expr aExpr = c.number(rem.coeff(1));
                 const Expr bExpr = c.number(rem.coeff(0));
@@ -3718,13 +3734,13 @@ bool contourFourierTerm(Ctx &c, Expr f, Expr var, Budget *budget, Expr &valOut)
     for (const Expr &rf : ratFacs) {
         if (quadK == 0 && c.kind(rf) == NodeKind::Pow &&
             c.kind(c.child(rf, 1)) == NodeKind::Number) {
-            const Rational &re = c.numberValue(c.child(rf, 1));
+            const Rational &re = c.number_value(c.child(rf, 1));
             keel::i64 kVal = 0;
             keel::Array<Expr> qCoeffs;
-            if (re.den() == BigInt(1) && re.num().fitsInt64(kVal) &&
+            if (re.den() == BigInt(1) && detail::fits_i64_into(re.num(), kVal) &&
                 kVal <= -1 && kVal >= -4 &&
                 extractPolyInVar(c, c.child(rf, 0), var, 2, qCoeffs) &&
-                qCoeffs.size() == 3 && !c.isZero(qCoeffs[2])) {
+                qCoeffs.size() == 3 && !c.is_zero(qCoeffs[2])) {
                 quadBase = c.child(rf, 0);
                 quadK = keel::as<keel::i32>(-kVal);
                 continue;
@@ -3744,15 +3760,15 @@ bool contourFourierTerm(Ctx &c, Expr f, Expr var, Budget *budget, Expr &valOut)
                 c.neg(c.div(a1, c.mul({c.number(keel::i64{2}), a2}))));
             const Expr betaSq = c.simplify(
                 c.add({c.div(a0, a2), c.neg(c.pow(alpha, c.number(keel::i64{2})))}));
-            if (c.isAssumedPositive(betaSq)) {
+            if (c.is_assumed_positive(betaSq)) {
                 const Expr bCoeff = nCoeffs.size() >= 1 ? nCoeffs[0] : c.zero();
                 const Expr aCoeff = nCoeffs.size() >= 2 ? nCoeffs[1] : c.zero();
-                if (!isSin && !c.isZero(aCoeff) && quadK == 1 &&
-                    c.isZero(alpha) && c.isZero(bCoeff)) {
+                if (!isSin && !c.is_zero(aCoeff) && quadK == 1 &&
+                    c.is_zero(alpha) && c.is_zero(bCoeff)) {
                     valOut = c.zero();
                     return true;
                 }
-                if (!isSin && quadK == 1 && !c.isZero(aCoeff))
+                if (!isSin && quadK == 1 && !c.is_zero(aCoeff))
                     return false;
                 const Expr scale =
                     c.pow(a2, c.number(keel::as<keel::i64>(-quadK)));
@@ -3784,13 +3800,13 @@ bool matchMonomialInVar(Ctx &c, Expr e, Expr var, Expr &coefOut, Expr &expOut)
     if (c.kind(e) == NodeKind::Mul) {
         keel::Array<Expr> cFacs;
         Expr vExp;
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             const Expr ch = c.child(e, i);
             if (!mentionsVar(c, ch, var)) {
                 cFacs.push_back(ch);
-            } else if (vExp.isNull() && ch == var) {
+            } else if (vExp.is_null() && ch == var) {
                 vExp = c.one();
-            } else if (vExp.isNull() && c.kind(ch) == NodeKind::Pow &&
+            } else if (vExp.is_null() && c.kind(ch) == NodeKind::Pow &&
                        c.child(ch, 0) == var &&
                        !mentionsVar(c, c.child(ch, 1), var)) {
                 vExp = c.child(ch, 1);
@@ -3798,7 +3814,7 @@ bool matchMonomialInVar(Ctx &c, Expr e, Expr var, Expr &coefOut, Expr &expOut)
                 return false;
             }
         }
-        if (!vExp.isNull()) {
+        if (!vExp.is_null()) {
             coefOut = cFacs.empty() ? c.one() : c.mul(cFacs);
             expOut = vExp;
             return true;
@@ -3810,7 +3826,7 @@ bool matchMonomialInVar(Ctx &c, Expr e, Expr var, Expr &coefOut, Expr &expOut)
 bool matchBinomialInVar(Ctx &c, Expr e, Expr var, Expr &c0Out, Expr &c1Out,
                         Expr &mOut)
 {
-    if (c.kind(e) != NodeKind::Add || c.childCount(e) != 2)
+    if (c.kind(e) != NodeKind::Add || c.child_count(e) != 2)
         return false;
     Expr constPart, varPart;
     if (!mentionsVar(c, c.child(e, 0), var) &&
@@ -3841,7 +3857,7 @@ bool tryEulerGammaBetaTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind,
     isDivergent = false;
     keel::Array<Expr> facs;
     if (c.kind(term) == NodeKind::Mul) {
-        for (keel::usize i = 0; i < c.childCount(term); ++i)
+        for (keel::usize i = 0; i < c.child_count(term); ++i)
             facs.push_back(c.child(term, i));
     } else {
         facs.push_back(term);
@@ -3874,25 +3890,25 @@ bool tryEulerGammaBetaTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind,
             xExp = c.add({xExp, c.child(fac, 1)});
             continue;
         }
-        if (c.kind(fac) == NodeKind::Func && c.funcName(fac) == "log" &&
+        if (c.kind(fac) == NodeKind::Func && c.func_name(fac) == "log" &&
             c.child(fac, 0) == var) {
             logPow += 1;
             continue;
         }
         if (c.kind(fac) == NodeKind::Pow &&
             c.kind(c.child(fac, 0)) == NodeKind::Func &&
-            c.funcName(c.child(fac, 0)) == "log" &&
+            c.func_name(c.child(fac, 0)) == "log" &&
             c.child(c.child(fac, 0), 0) == var &&
             c.kind(c.child(fac, 1)) == NodeKind::Number) {
-            const Rational &re = c.numberValue(c.child(fac, 1));
+            const Rational &re = c.number_value(c.child(fac, 1));
             keel::i64 kVal = 0;
-            if (re.den() == BigInt(1) && re.num().fitsInt64(kVal) && kVal >= 1 &&
+            if (re.den() == BigInt(1) && detail::fits_i64_into(re.num(), kVal) && kVal >= 1 &&
                 kVal <= 20) {
                 logPow += kVal;
                 continue;
             }
         }
-        if (c.kind(fac) == NodeKind::Func && c.funcName(fac) == "exp") {
+        if (c.kind(fac) == NodeKind::Func && c.func_name(fac) == "exp") {
             expArgs.push_back(c.child(fac, 0));
             continue;
         }
@@ -3900,7 +3916,7 @@ bool tryEulerGammaBetaTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind,
             c.kind(fac) == NodeKind::Pow &&
             c.child(fac, 1) == c.number(keel::i64{-1}) &&
             c.kind(c.child(fac, 0)) == NodeKind::Add &&
-            c.childCount(c.child(fac, 0)) == 2) {
+            c.child_count(c.child(fac, 0)) == 2) {
             const Expr sumNode = c.child(fac, 0);
             Expr cPart, vPart;
             if (!mentionsVar(c, c.child(sumNode, 0), var) &&
@@ -3912,10 +3928,10 @@ bool tryEulerGammaBetaTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind,
                 cPart = c.child(sumNode, 1);
                 vPart = c.child(sumNode, 0);
             }
-            if (!cPart.isNull() && !vPart.isNull()) {
+            if (!cPart.is_null() && !vPart.is_null()) {
                 keel::Array<Expr> vFacs;
                 if (c.kind(vPart) == NodeKind::Mul) {
-                    for (keel::usize i = 0; i < c.childCount(vPart); ++i)
+                    for (keel::usize i = 0; i < c.child_count(vPart); ++i)
                         vFacs.push_back(c.child(vPart, i));
                 } else {
                     vFacs.push_back(vPart);
@@ -3926,8 +3942,8 @@ bool tryEulerGammaBetaTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind,
                 for (const Expr &vf : vFacs) {
                     if (!mentionsVar(c, vf, var)) {
                         c1Facs.push_back(vf);
-                    } else if (eArg.isNull() && c.kind(vf) == NodeKind::Func &&
-                               c.funcName(vf) == "exp" && c.childCount(vf) == 1) {
+                    } else if (eArg.is_null() && c.kind(vf) == NodeKind::Func &&
+                               c.func_name(vf) == "exp" && c.child_count(vf) == 1) {
                         eArg = c.child(vf, 0);
                     } else {
                         okExpTerm = false;
@@ -3935,7 +3951,7 @@ bool tryEulerGammaBetaTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind,
                     }
                 }
                 Expr aCand, oneExp;
-                if (okExpTerm && !eArg.isNull() &&
+                if (okExpTerm && !eArg.is_null() &&
                     matchMonomialInVar(c, eArg, var, aCand, oneExp) &&
                     oneExp == c.one()) {
                     expDenC0 = cPart;
@@ -3950,13 +3966,13 @@ bool tryEulerGammaBetaTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind,
             keel::StringRef tFn;
             Expr tArg, tExp;
             if (c.kind(fac) == NodeKind::Func) {
-                tFn = c.funcName(fac);
+                tFn = c.func_name(fac);
                 tArg = c.child(fac, 0);
                 tExp = c.one();
             } else if (c.kind(fac) == NodeKind::Pow &&
                        c.kind(c.child(fac, 0)) == NodeKind::Func &&
                        !mentionsVar(c, c.child(fac, 1), var)) {
-                tFn = c.funcName(c.child(fac, 0));
+                tFn = c.func_name(c.child(fac, 0));
                 tArg = c.child(c.child(fac, 0), 0);
                 tExp = c.child(fac, 1);
             }
@@ -4044,11 +4060,11 @@ bool tryEulerGammaBetaTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind,
             return false;
         if (binomCount == 0) {
             const Expr p = c.simplify(c.add({xExp, c.one()}));
-            if (c.isAssumedNonNegative(c.neg(p))) {
+            if (c.is_assumed_non_negative(c.neg(p))) {
                 isDivergent = true;
                 return false;
             }
-            if (!c.isAssumedPositive(p) || logPow > 20)
+            if (!c.is_assumed_positive(p) || logPow > 20)
                 return false;
             BigInt fact(1);
             for (keel::i64 k = 2; k <= logPow; ++k)
@@ -4065,22 +4081,22 @@ bool tryEulerGammaBetaTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind,
         //     = (-1)^(m+1) * m! / (c1 * k^(m+1)) * polylog(m + 1, -c1 / c0)
         // for integer m >= 1, k > 0, and z = -c1/c0 <= 1.
         if (binomCount == 1 && binExp == c.number(keel::i64{-1}) &&
-            logPow >= 1 && logPow <= 20 && !c.isZero(binC0) &&
-            !c.isZero(binC1) && c.isAssumedPositive(binM) &&
-            c.isZero(c.simplify(c.add({xExp, c.one(), c.neg(binM)})))) {
+            logPow >= 1 && logPow <= 20 && !c.is_zero(binC0) &&
+            !c.is_zero(binC1) && c.is_assumed_positive(binM) &&
+            c.is_zero(c.simplify(c.add({xExp, c.one(), c.neg(binM)})))) {
             const Expr zArg = c.simplify(c.neg(c.div(binC1, binC0)));
             bool validZ = false;
             if (zArg == c.one()) {
                 validZ = true;
             } else if (c.kind(zArg) == NodeKind::Number) {
-                validZ = (c.numberValue(zArg) <= Rational(keel::i64{1}));
+                validZ = (c.number_value(zArg) <= Rational(keel::i64{1}));
             } else {
                 const Expr oneMinusZ = c.simplify(c.add({c.one(), c.neg(zArg)}));
-                if (c.isAssumedNonNegative(oneMinusZ)) {
+                if (c.is_assumed_non_negative(oneMinusZ)) {
                     validZ = true;
                 } else {
                     keel::f64 zVal = 0.0;
-                    if (!c.evalDouble(zArg, {}, zVal) || zVal <= 1.0)
+                    if (!detail::eval_f64_into(c, zArg, {}, zVal) || zVal <= 1.0)
                         validZ = true;
                 }
             }
@@ -4101,15 +4117,15 @@ bool tryEulerGammaBetaTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind,
         }
         if (binomCount == 1 && logPow <= 1 && binC0 == c.one() &&
             binC1 == c.number(keel::i64{-1}) &&
-            c.isAssumedPositive(binM)) {
+            c.is_assumed_positive(binM)) {
             const Expr p = c.simplify(c.div(c.add({xExp, c.one()}), binM));
             const Expr q = c.simplify(c.add({binExp, c.one()}));
-            if (c.isAssumedNonNegative(c.neg(p)) ||
-                c.isAssumedNonNegative(c.neg(q))) {
+            if (c.is_assumed_non_negative(c.neg(p)) ||
+                c.is_assumed_non_negative(c.neg(q))) {
                 isDivergent = true;
                 return false;
             }
-            if (!c.isAssumedPositive(p) || !c.isAssumedPositive(q))
+            if (!c.is_assumed_positive(p) || !c.is_assumed_positive(q))
                 return false;
             const Expr pq = c.simplify(c.add({p, q}));
             const Expr betaPart = c.div(
@@ -4155,16 +4171,16 @@ bool tryEulerGammaBetaTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind,
                     matchedEuler2F1 = true;
                 }
             }
-            if (matchedEuler2F1 && c.isAssumedPositive(zC0) &&
-                !c.isZero(zC1)) {
+            if (matchedEuler2F1 && c.is_assumed_positive(zC0) &&
+                !c.is_zero(zC1)) {
                 const Expr bParam = c.simplify(c.add({xExp, c.one()}));
                 const Expr qParam = c.simplify(c.add({qMinus1, c.one()}));
                 const Expr zArg = c.simplify(c.neg(c.div(zC1, zC0)));
                 const Expr oneMinusZ =
                     c.simplify(c.add({c.one(), c.neg(zArg)}));
-                if (c.isAssumedPositive(bParam) &&
-                    c.isAssumedPositive(qParam) &&
-                    c.isAssumedPositive(oneMinusZ)) {
+                if (c.is_assumed_positive(bParam) &&
+                    c.is_assumed_positive(qParam) &&
+                    c.is_assumed_positive(oneMinusZ)) {
                     const Expr aParam = c.simplify(c.neg(negAExp));
                     const Expr cParam = c.simplify(c.add({bParam, qParam}));
                     const Expr c0Scale = c.pow(zC0, negAExp);
@@ -4191,8 +4207,8 @@ bool tryEulerGammaBetaTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind,
         if (expDenomCount == 1) {
             if (!expArgs.empty() || binomCount != 0 || logPow != 0)
                 return false;
-            if (!c.isAssumedPositive(expDenA) || c.isZero(expDenC0) ||
-                c.isZero(expDenC1))
+            if (!c.is_assumed_positive(expDenA) || c.is_zero(expDenC0) ||
+                c.is_zero(expDenC1))
                 return false;
             const Expr s = c.simplify(c.add({xExp, c.one()}));
             const Expr zArg = c.simplify(c.neg(c.div(expDenC0, expDenC1)));
@@ -4200,22 +4216,22 @@ bool tryEulerGammaBetaTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind,
                 // Bose-Einstein integral: int_0^inf x^(s-1) / (c1 * (exp(a*x) - 1)) dx
                 //   = gamma(s) * zeta(s) / (c1 * a^s) for s > 1.
                 const Expr sMinus1 = c.simplify(c.add({s, c.number(keel::i64{-1})}));
-                if (c.isAssumedNonNegative(c.neg(sMinus1))) {
+                if (c.is_assumed_non_negative(c.neg(sMinus1))) {
                     isDivergent = true;
                     return false;
                 }
-                if (!c.isAssumedPositive(sMinus1))
+                if (!c.is_assumed_positive(sMinus1))
                     return false;
                 valOut = c.simplify(c.div(
                     c.mul({constCoef, c.func("gamma", s), c.func("zeta", s)}),
                     c.mul({expDenC1, c.pow(expDenA, s)})));
                 return true;
             }
-            if (c.isAssumedNonNegative(c.neg(s))) {
+            if (c.is_assumed_non_negative(c.neg(s))) {
                 isDivergent = true;
                 return false;
             }
-            if (!c.isAssumedPositive(s))
+            if (!c.is_assumed_positive(s))
                 return false;
             if (zArg == c.number(keel::i64{-1})) {
                 // Fermi-Dirac integral: int_0^inf x^(s-1) / (c1 * (exp(a*x) + 1)) dx
@@ -4228,10 +4244,10 @@ bool tryEulerGammaBetaTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind,
             }
             bool validZ = false;
             if (c.kind(zArg) == NodeKind::Number) {
-                validZ = (c.numberValue(zArg) < Rational(keel::i64{1}));
+                validZ = (c.number_value(zArg) < Rational(keel::i64{1}));
             } else {
                 const Expr oneMinusZ = c.simplify(c.add({c.one(), c.neg(zArg)}));
-                if (c.isAssumedPositive(oneMinusZ))
+                if (c.is_assumed_positive(oneMinusZ))
                     validZ = true;
             }
             if (validZ) {
@@ -4250,14 +4266,14 @@ bool tryEulerGammaBetaTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind,
             if (!matchMonomialInVar(c, sumExp, var, negA, qExp))
                 return false;
             const Expr aCoeff = c.simplify(c.neg(negA));
-            if (!c.isAssumedPositive(aCoeff) || !c.isAssumedPositive(qExp))
+            if (!c.is_assumed_positive(aCoeff) || !c.is_assumed_positive(qExp))
                 return false;
             const Expr s = c.simplify(c.div(c.add({xExp, c.one()}), qExp));
-            if (c.isAssumedNonNegative(c.neg(s))) {
+            if (c.is_assumed_non_negative(c.neg(s))) {
                 isDivergent = true;
                 return false;
             }
-            if (!c.isAssumedPositive(s))
+            if (!c.is_assumed_positive(s))
                 return false;
             const Expr baseG = c.div(
                 c.func("gamma", s),
@@ -4283,18 +4299,18 @@ bool tryEulerGammaBetaTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind,
             return true;
         }
         if (expArgs.empty() && binomCount == 1 && logPow == 0) {
-            if (!c.isAssumedPositive(binC0) || !c.isAssumedPositive(binC1) ||
-                !c.isAssumedPositive(binM))
+            if (!c.is_assumed_positive(binC0) || !c.is_assumed_positive(binC1) ||
+                !c.is_assumed_positive(binM))
                 return false;
             const Expr gammaExp = c.simplify(c.neg(binExp));
             const Expr p = c.simplify(c.div(c.add({xExp, c.one()}), binM));
             const Expr q = c.simplify(c.add({gammaExp, c.neg(p)}));
-            if (c.isAssumedNonNegative(c.neg(p)) ||
-                c.isAssumedNonNegative(c.neg(q))) {
+            if (c.is_assumed_non_negative(c.neg(p)) ||
+                c.is_assumed_non_negative(c.neg(q))) {
                 isDivergent = true;
                 return false;
             }
-            if (!c.isAssumedPositive(p) || !c.isAssumedPositive(q))
+            if (!c.is_assumed_positive(p) || !c.is_assumed_positive(q))
                 return false;
             const Expr c0Pow =
                 c.pow(binC0, c.simplify(c.add({p, c.neg(gammaExp)})));
@@ -4311,17 +4327,17 @@ bool tryEulerGammaBetaTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind,
     // Interval 3: [0, pi/2] — Wallis / Trigonometric Beta integral.
     if (intervalKind == 3) {
         if (!expArgs.empty() || binomCount != 0 || logPow != 0 ||
-            !c.isZero(c.simplify(xExp)) || !hasTrig)
+            !c.is_zero(c.simplify(xExp)) || !hasTrig)
             return false;
         const Expr half = c.number(Rational(keel::i64{1}, BigInt(2)));
         const Expr p = c.simplify(c.mul({half, c.add({sinExp, c.one()})}));
         const Expr q = c.simplify(c.mul({half, c.add({cosExp, c.one()})}));
-        if (c.isAssumedNonNegative(c.neg(p)) ||
-            c.isAssumedNonNegative(c.neg(q))) {
+        if (c.is_assumed_non_negative(c.neg(p)) ||
+            c.is_assumed_non_negative(c.neg(q))) {
             isDivergent = true;
             return false;
         }
-        if (!c.isAssumedPositive(p) || !c.isAssumedPositive(q))
+        if (!c.is_assumed_positive(p) || !c.is_assumed_positive(q))
             return false;
         const Expr pq = c.simplify(c.add({p, q}));
         const Expr wallis = c.mul(
@@ -4340,8 +4356,8 @@ bool tryEulerGammaBetaTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind,
         const Expr kExpr = c.simplify(xExp);
         keel::i64 kInt = 0;
         if (c.kind(kExpr) != NodeKind::Number ||
-            c.numberValue(kExpr).den() != BigInt(1) ||
-            !c.numberValue(kExpr).num().fitsInt64(kInt) || kInt < 0)
+            c.number_value(kExpr).den() != BigInt(1) ||
+            !detail::fits_i64_into(c.number_value(kExpr).num(), kInt) || kInt < 0)
             return false;
         Expr beta = c.zero();
         if (binomCount == 1) {
@@ -4351,11 +4367,11 @@ bool tryEulerGammaBetaTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind,
             beta = c.simplify(binExp);
         }
         const Expr q = c.simplify(c.add({beta, c.one()}));
-        if (c.isAssumedNonNegative(c.neg(q))) {
+        if (c.is_assumed_non_negative(c.neg(q))) {
             isDivergent = true;
             return false;
         }
-        if (!c.isAssumedPositive(q))
+        if (!c.is_assumed_positive(q))
             return false;
         if (kInt % 2 != 0) {
             valOut = c.zero();
@@ -4379,8 +4395,8 @@ bool tryEulerGammaBetaTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind,
         const Expr kExpr = c.simplify(xExp);
         keel::i64 kInt = 0;
         if (c.kind(kExpr) != NodeKind::Number ||
-            c.numberValue(kExpr).den() != BigInt(1) ||
-            !c.numberValue(kExpr).num().fitsInt64(kInt) || kInt < 0)
+            c.number_value(kExpr).den() != BigInt(1) ||
+            !detail::fits_i64_into(c.number_value(kExpr).num(), kInt) || kInt < 0)
             return false;
         const Expr sumExp =
             expArgs.size() == 1 ? expArgs[0] : c.simplify(c.add(expArgs));
@@ -4389,7 +4405,7 @@ bool tryEulerGammaBetaTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind,
             qExp != c.number(keel::i64{2}))
             return false;
         const Expr aCoeff = c.simplify(c.neg(negA));
-        if (!c.isAssumedPositive(aCoeff))
+        if (!c.is_assumed_positive(aCoeff))
             return false;
         if (kInt % 2 != 0) {
             valOut = c.zero();
@@ -4413,7 +4429,7 @@ bool tryEllipticDefiniteTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind
 
     keel::Array<Expr> rawFacs;
     if (c.kind(term) == NodeKind::Mul) {
-        for (keel::usize i = 0; i < c.childCount(term); ++i)
+        for (keel::usize i = 0; i < c.child_count(term); ++i)
             rawFacs.push_back(c.child(term, i));
     } else {
         rawFacs.push_back(term);
@@ -4426,7 +4442,7 @@ bool tryEllipticDefiniteTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind
             !mentionsVar(c, c.child(rf, 1), var)) {
             const Expr baseMul = c.child(rf, 0);
             const Expr expExpr = c.child(rf, 1);
-            for (keel::usize i = 0; i < c.childCount(baseMul); ++i)
+            for (keel::usize i = 0; i < c.child_count(baseMul); ++i)
                 facs.push_back(c.pow(c.child(baseMul, i), expExpr));
             continue;
         }
@@ -4435,11 +4451,11 @@ bool tryEllipticDefiniteTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind
             keel::Array<Expr> qCoeffs;
             if (extractPolyInVar(c, c.child(rf, 0), var, 4, qCoeffs) &&
                 qCoeffs.size() == 5 && qCoeffs[0] == c.one() &&
-                c.isZero(qCoeffs[1]) && c.isZero(qCoeffs[3])) {
+                c.is_zero(qCoeffs[1]) && c.is_zero(qCoeffs[3])) {
                 const Expr mCand = qCoeffs[4];
                 const Expr sumCheck = c.simplify(
                     c.add({qCoeffs[2], c.one(), mCand}));
-                if (c.isZero(sumCheck)) {
+                if (c.is_zero(sumCheck)) {
                     const Expr x2 = c.pow(var, c.number(keel::i64{2}));
                     const Expr expExpr = c.child(rf, 1);
                     facs.push_back(
@@ -4482,20 +4498,20 @@ bool tryEllipticDefiniteTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind
             if (c.kind(c.child(fac, 1)) != NodeKind::Number)
                 return false;
             bBase = c.child(fac, 0);
-            bExp = c.numberValue(c.child(fac, 1));
+            bExp = c.number_value(c.child(fac, 1));
         }
         if (intervalKind == 1) {
             keel::Array<Expr> pCoeffs;
             if (!extractPolyInVar(c, bBase, var, 2, pCoeffs) ||
                 pCoeffs.size() != 3 || !(pCoeffs[0] == c.one()) ||
-                !c.isZero(pCoeffs[1]) || c.isZero(pCoeffs[2])) {
+                !c.is_zero(pCoeffs[1]) || c.is_zero(pCoeffs[2])) {
                 return false;
             }
             addBin(c.neg(pCoeffs[2]), bExp);
         } else {
             // intervalKind == 3: match 1 - param * sin(var)^2
             const Expr expBase = c.expand(bBase);
-            if (c.kind(expBase) != NodeKind::Add || c.childCount(expBase) != 2)
+            if (c.kind(expBase) != NodeKind::Add || c.child_count(expBase) != 2)
                 return false;
             Expr cTerm, sTerm;
             for (keel::usize i = 0; i < 2; ++i) {
@@ -4505,11 +4521,11 @@ bool tryEllipticDefiniteTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind
                 else
                     sTerm = ch;
             }
-            if (!(cTerm == c.one()) || sTerm.isNull())
+            if (!(cTerm == c.one()) || sTerm.is_null())
                 return false;
             keel::Array<Expr> sFacs;
             if (c.kind(sTerm) == NodeKind::Mul) {
-                for (keel::usize i = 0; i < c.childCount(sTerm); ++i)
+                for (keel::usize i = 0; i < c.child_count(sTerm); ++i)
                     sFacs.push_back(c.child(sTerm, i));
             } else {
                 sFacs.push_back(sTerm);
@@ -4522,8 +4538,8 @@ bool tryEllipticDefiniteTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind
                 } else if (!hasSin2 && c.kind(sf) == NodeKind::Pow &&
                            c.child(sf, 1) == c.number(keel::i64{2}) &&
                            c.kind(c.child(sf, 0)) == NodeKind::Func &&
-                           c.funcName(c.child(sf, 0)) == "sin" &&
-                           c.childCount(c.child(sf, 0)) == 1 &&
+                           c.func_name(c.child(sf, 0)) == "sin" &&
+                           c.child_count(c.child(sf, 0)) == 1 &&
                            c.child(c.child(sf, 0), 0) == var) {
                     hasSin2 = true;
                 } else {
@@ -4539,7 +4555,7 @@ bool tryEllipticDefiniteTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind
 
     auto validParamBelowOne = [&](Expr p, bool allowOne) -> bool {
         keel::f64 dVal = 0.0;
-        if (c.evalDouble(p, {}, dVal)) {
+        if (detail::eval_f64_into(c, p, {}, dVal)) {
             if (allowOne ? (dVal > 1.0 + 1e-12) : (dVal >= 1.0 - 1e-12))
                 return false;
         }
@@ -4563,7 +4579,7 @@ bool tryEllipticDefiniteTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind
             return false;
         keel::Array<QuadBinom> rem;
         for (keel::usize i = 0; i < bins.size(); ++i) {
-            if (keel::as<keel::i32>(i) != unitIdx && !bins[i].exp.isZero())
+            if (keel::as<keel::i32>(i) != unitIdx && !bins[i].exp.is_zero())
                 rem.push_back(bins[i]);
         }
         if (rem.size() == 1) {
@@ -4600,7 +4616,7 @@ bool tryEllipticDefiniteTerm(Ctx &c, Expr term, Expr var, keel::i32 intervalKind
     // intervalKind == 3 ([0, pi/2]):
     keel::Array<QuadBinom> nz;
     for (const QuadBinom &qb : bins) {
-        if (!qb.exp.isZero())
+        if (!qb.exp.is_zero())
             nz.push_back(qb);
     }
     if (nz.size() == 1) {
@@ -4646,10 +4662,10 @@ bool tryEulerGammaBetaDefiniteIntegral(Ctx &c, Expr f, Expr var, Expr a, Expr b,
     keel::i32 intervalKind = 0;
     keel::i32 orientSign = 1;
     if (!aIsInf && !bIsInf) {
-        if (c.isZero(a) && b == c.one()) {
+        if (c.is_zero(a) && b == c.one()) {
             intervalKind = 1;
             orientSign = +1;
-        } else if (a == c.one() && c.isZero(b)) {
+        } else if (a == c.one() && c.is_zero(b)) {
             intervalKind = 1;
             orientSign = -1;
         } else if (a == c.number(keel::i64{-1}) && b == c.one()) {
@@ -4663,19 +4679,19 @@ bool tryEulerGammaBetaDefiniteIntegral(Ctx &c, Expr f, Expr var, Expr a, Expr b,
             if (matchRationalMultipleOfPi(c, a, aPi) &&
                 matchRationalMultipleOfPi(c, b, bPi)) {
                 const Rational half(keel::i64{1}, BigInt(2));
-                if (aPi.isZero() && bPi == half) {
+                if (aPi.is_zero() && bPi == half) {
                     intervalKind = 3;
                     orientSign = +1;
-                } else if (aPi == half && bPi.isZero()) {
+                } else if (aPi == half && bPi.is_zero()) {
                     intervalKind = 3;
                     orientSign = -1;
                 }
             }
         }
-    } else if (c.isZero(a) && bIsInf && bInfDir > 0) {
+    } else if (c.is_zero(a) && bIsInf && bInfDir > 0) {
         intervalKind = 2;
         orientSign = +1;
-    } else if (aIsInf && aInfDir > 0 && c.isZero(b)) {
+    } else if (aIsInf && aInfDir > 0 && c.is_zero(b)) {
         intervalKind = 2;
         orientSign = -1;
     } else if (aIsInf && aInfDir < 0 && bIsInf && bInfDir > 0) {
@@ -4697,10 +4713,10 @@ bool tryEulerGammaBetaDefiniteIntegral(Ctx &c, Expr f, Expr var, Expr a, Expr b,
     }
 
     const Expr fWork = c.expand(f);
-    const Expr fUse = fWork.isNull() ? f : fWork;
+    const Expr fUse = fWork.is_null() ? f : fWork;
     keel::Array<Expr> terms;
     if (c.kind(fUse) == NodeKind::Add) {
-        for (keel::usize i = 0; i < c.childCount(fUse); ++i)
+        for (keel::usize i = 0; i < c.child_count(fUse); ++i)
             terms.push_back(c.child(fUse, i));
     } else {
         terms.push_back(fUse);
@@ -4732,11 +4748,11 @@ bool tryEulerGammaBetaDefiniteIntegral(Ctx &c, Expr f, Expr var, Expr a, Expr b,
 
 } // namespace
 
-DefiniteIntegral definiteIntegrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
+DefiniteIntegral definite_integrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
                                    Budget *budget)
 {
     DefiniteIntegral out;
-    if (f.isNull() || var.isNull() || a.isNull() || b.isNull()) {
+    if (f.is_null() || var.is_null() || a.is_null() || b.is_null()) {
         out.reason.assign("null input expression");
         return out;
     }
@@ -4758,13 +4774,13 @@ DefiniteIntegral definiteIntegrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
         aVal = aInfDir > 0 ? keel::kInf : -keel::kInf;
         hasNumA = true;
     } else {
-        hasNumA = c.evalDouble(a, {}, aVal);
+        hasNumA = detail::eval_f64_into(c, a, {}, aVal);
     }
     if (bIsInf) {
         bVal = bInfDir > 0 ? keel::kInf : -keel::kInf;
         hasNumB = true;
     } else {
-        hasNumB = c.evalDouble(b, {}, bVal);
+        hasNumB = detail::eval_f64_into(c, b, {}, bVal);
     }
 
     // 1. Interior pole guard on (min(a,b), max(a,b)).
@@ -4774,23 +4790,23 @@ DefiniteIntegral definiteIntegrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
         keel::Array<UPoly> denPolys;
         collectPoleDenominators(c, f, var, denPolys);
         for (const UPoly &D : denPolys) {
-            const keel::Array<RealRootSolution> roots = solveRealRoots(D);
+            const keel::Array<RealRootSolution> roots = solve_real_roots(D);
             for (const RealRootSolution &rt : roots) {
                 keel::f64 rLo = 0.0, rHi = 0.0;
-                if (rt.isRational) {
-                    rLo = rHi = rt.value.toDouble();
+                if (rt.is_rational) {
+                    rLo = rHi = rt.value.to_f64();
                 } else {
-                    const RootInterval iv = refineRoot(
+                    const RootInterval iv = refine_root(
                         rt.carrier, rt.interval,
                         Rational(keel::i64{1}, BigInt(1000000)));
-                    rLo = iv.lo.toDouble();
-                    rHi = iv.hi.toDouble();
+                    rLo = iv.lo.to_f64();
+                    rHi = iv.hi.to_f64();
                 }
                 if (rLo > xMin + 1e-11 && rHi < xMax - 1e-11) {
-                    if (rt.isRational) {
+                    if (rt.is_rational) {
                         const LimitResult limPole =
                             limit(c, f, var, c.number(rt.value), budget);
-                        if (limPole.proved())
+                        if (limPole.is_proved())
                             continue; // removable singularity
                     }
                     out.status = DefiniteIntegral::Status::Divergent;
@@ -4814,23 +4830,23 @@ DefiniteIntegral definiteIntegrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
                 c, c.simplify(c.add({b, c.neg(a)})), diffPi)) {
             keel::i64 mPi = 0;
             const bool isFullPeriods =
-                diffPi.den() == BigInt(1) && diffPi.num().fitsInt64(mPi) &&
+                diffPi.den() == BigInt(1) && detail::fits_i64_into(diffPi.num(), mPi) &&
                 mPi != 0 && (mPi % 2 == 0);
             Rational aPi, bPi;
             const bool isHalfPeriod0Pi =
                 matchRationalMultipleOfPi(c, a, aPi) &&
                 matchRationalMultipleOfPi(c, b, bPi) &&
-                ((aPi.isZero() && bPi == Rational(keel::i64{1})) ||
-                 (aPi == Rational(keel::i64{1}) && bPi.isZero()));
+                ((aPi.is_zero() && bPi == Rational(keel::i64{1})) ||
+                 (aPi == Rational(keel::i64{1}) && bPi.is_zero()));
             if ((isFullPeriods || isHalfPeriod0Pi) &&
-                (!indef.proved() || mentionsBranchTrigOrAtan(c, indef.F, var))) {
+                (!indef.is_proved() || mentionsBranchTrigOrAtan(c, indef.antideriv, var))) {
                 const Expr tSym = c.symbol("_t_uc");
                 bool okTan = true;
                 const Expr fTrig = expandMultipleAngleTrig(c, f, var);
                 const Expr g = substituteTangent(c, fTrig, var, tSym, okTan);
                 if (okTan) {
                     const LimitResult limPi =
-                        limitOneSided(c, f, var, c.symbol("pi"), -1, budget);
+                        limit_one_sided(c, f, var, c.symbol("pi"), -1, budget);
                     if (limPi.status == LimitResult::Status::Divergent) {
                         out.status = DefiniteIntegral::Status::Divergent;
                         out.reason.assign("divergent trigonometric pole at pi");
@@ -4843,15 +4859,15 @@ DefiniteIntegral definiteIntegrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
                     const Expr infSym = c.symbol("inf");
                     const Expr loT = isFullPeriods ? c.neg(infSym) : c.zero();
                     const DefiniteIntegral sub =
-                        definiteIntegrate(c, gJac, tSym, loT, infSym, budget);
+                        definite_integrate(c, gJac, tSym, loT, infSym, budget);
                     if (sub.status == DefiniteIntegral::Status::Divergent)
                         return sub;
-                    if (sub.proved()) {
+                    if (sub.is_proved()) {
                         const keel::i64 factor =
                             isFullPeriods ? (mPi / 2)
-                                          : (aPi.isZero() ? keel::i64{1}
+                                          : (aPi.is_zero() ? keel::i64{1}
                                                           : keel::i64{-1});
-                        out.F = indef.F;
+                        out.antideriv = indef.antideriv;
                         out.value = c.simplify(
                             c.mul({c.number(factor), sub.value}));
                         out.status = DefiniteIntegral::Status::ProvedSymbolic;
@@ -4865,11 +4881,11 @@ DefiniteIntegral definiteIntegrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
     // 2b. Upper-half-plane Jordan's lemma contour integration for Fourier
     //     integrals int_{-inf}^{+inf} R(x)*cos(w*x)/sin(w*x) dx and even
     //     half-line integrals int_0^{+inf} R(x)*cos(w*x)/sin(w*x) dx.
-    if (!indef.proved()) {
+    if (!indef.is_proved()) {
         const bool fullLine =
             aIsInf && bIsInf && aInfDir != bInfDir;
         const bool halfLineZeroInf =
-            (c.isZero(a) && bIsInf) || (aIsInf && c.isZero(b));
+            (c.is_zero(a) && bIsInf) || (aIsInf && c.is_zero(b));
         if (fullLine || halfLineZeroInf) {
             bool canContour = fullLine;
             keel::i32 orientSign = 1;
@@ -4878,10 +4894,10 @@ DefiniteIntegral definiteIntegrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
             } else {
                 // On [0, +inf) or (-inf, 0], require f(-x) == f(x) (even integrand).
                 const Expr fNeg = c.subs(f, var, c.neg(var));
-                if (c.isZero(c.simplify(c.add({f, c.neg(fNeg)})))) {
+                if (c.is_zero(c.simplify(c.add({f, c.neg(fNeg)})))) {
                     canContour = true;
-                    orientSign = (c.isZero(a) && bInfDir > 0) ||
-                                         (aInfDir < 0 && c.isZero(b))
+                    orientSign = (c.is_zero(a) && bInfDir > 0) ||
+                                         (aInfDir < 0 && c.is_zero(b))
                                      ? +1
                                      : -1;
                 }
@@ -4907,7 +4923,7 @@ DefiniteIntegral definiteIntegrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
         out.reason.assign(indef.reason);
         return out;
     }
-    out.F = indef.F;
+    out.antideriv = indef.antideriv;
 
     // 3. Evaluate endpoint limits lim_{x -> b^-} F(x) - lim_{x -> a^+} F(x).
     const keel::i32 dirA = (hasNumA && hasNumB && bVal < aVal) ? -1 : +1;
@@ -4916,9 +4932,9 @@ DefiniteIntegral definiteIntegrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
     auto evalEndpoint = [&](Expr bound, bool isInf, keel::i32 infDir,
                             keel::i32 approachDir) -> LimitResult {
         if (isInf)
-            return limitAtInfinity(c, indef.F, var, infDir, budget);
-        const Expr fReal = realizeLogAbsAtEndpoint(c, indef.F, var, bound);
-        LimitResult lim1 = limitOneSided(c, fReal, var, bound, approachDir, budget);
+            return limit_at_infinity(c, indef.antideriv, var, infDir, budget);
+        const Expr fReal = realizeLogAbsAtEndpoint(c, indef.antideriv, var, bound);
+        LimitResult lim1 = limit_one_sided(c, fReal, var, bound, approachDir, budget);
         if (lim1.status != LimitResult::Status::Unevaluated)
             return lim1;
         return limit(c, fReal, var, bound, budget);
@@ -4930,7 +4946,7 @@ DefiniteIntegral definiteIntegrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
         out.reason.assign("divergent at upper integration bound");
         return out;
     }
-    if (!limB.proved()) {
+    if (!limB.is_proved()) {
         if (tryEulerGammaBetaDefiniteIntegral(c, f, var, a, b, aIsInf, aInfDir,
                                               bIsInf, bInfDir, out)) {
             return out;
@@ -4947,7 +4963,7 @@ DefiniteIntegral definiteIntegrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
         out.reason.assign("divergent at lower integration bound");
         return out;
     }
-    if (!limA.proved()) {
+    if (!limA.is_proved()) {
         if (tryEulerGammaBetaDefiniteIntegral(c, f, var, a, b, aIsInf, aInfDir,
                                               bIsInf, bInfDir, out)) {
             return out;
@@ -4963,14 +4979,14 @@ DefiniteIntegral definiteIntegrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
         const keel::f64 xMin = keel::min(aVal, bVal);
         const keel::f64 xMax = keel::max(aVal, bVal);
         keel::Array<UPoly> fDenPolys;
-        collectPoleDenominators(c, indef.F, var, fDenPolys);
+        collectPoleDenominators(c, indef.antideriv, var, fDenPolys);
         keel::Array<Rational> jumpPts;
         for (const UPoly &D : fDenPolys) {
-            const keel::Array<RealRootSolution> roots = solveRealRoots(D);
+            const keel::Array<RealRootSolution> roots = solve_real_roots(D);
             for (const RealRootSolution &rt : roots) {
-                if (!rt.isRational)
+                if (!rt.is_rational)
                     continue;
-                const keel::f64 rVal = rt.value.toDouble();
+                const keel::f64 rVal = rt.value.to_f64();
                 if (rVal > xMin + 1e-11 && rVal < xMax - 1e-11) {
                     bool seen = false;
                     for (const Rational &prev : jumpPts) {
@@ -4988,7 +5004,7 @@ DefiniteIntegral definiteIntegrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
             const Expr ptExpr = c.number(ptRat);
             const LimitResult limLeft = evalEndpoint(ptExpr, false, 0, dirB);
             const LimitResult limRight = evalEndpoint(ptExpr, false, 0, dirA);
-            if (limLeft.proved() && limRight.proved()) {
+            if (limLeft.is_proved() && limRight.is_proved()) {
                 jumpTerms.push_back(limLeft.value);
                 jumpTerms.push_back(c.neg(limRight.value));
             }
@@ -5000,13 +5016,13 @@ DefiniteIntegral definiteIntegrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
     return out;
 }
 
-RationalIntegral integrateMulti(Ctx &c, Expr f, keel::ArrayRef<Expr> vars,
+RationalIntegral integrate_multi(Ctx &c, Expr f, keel::ArrayRef<Expr> vars,
                                 Budget *budget)
 {
     RationalIntegral out;
     if (!checkBudget(c, budget, out.reason))
         return out;
-    if (f.isNull()) {
+    if (f.is_null()) {
         out.reason.assign("null integrand");
         return out;
     }
@@ -5015,7 +5031,7 @@ RationalIntegral integrateMulti(Ctx &c, Expr f, keel::ArrayRef<Expr> vars,
         return out;
     }
     for (Expr v : vars) {
-        if (v.isNull() || c.kind(v) != NodeKind::Symbol) {
+        if (v.is_null() || c.kind(v) != NodeKind::Symbol) {
             out.reason.assign("integration variable must be a symbol");
             return out;
         }
@@ -5024,44 +5040,44 @@ RationalIntegral integrateMulti(Ctx &c, Expr f, keel::ArrayRef<Expr> vars,
     Expr cur = f;
     for (Expr v : vars) {
         const RationalIntegral step = integrate(c, cur, v, budget);
-        if (!step.proved()) {
+        if (!step.is_proved()) {
             out.reason.assign(step.reason);
             return out;
         }
-        cur = c.simplify(step.F);
+        cur = c.simplify(step.antideriv);
     }
 
     // Certify mixed partial derivative d^k F / (d(vars[k-1]) ... d(vars[0])) == f.
     Expr dF = cur;
     for (keel::usize idx = vars.size(); idx > 0; --idx) {
         dF = c.diff(dF, vars[idx - 1]);
-        if (dF.isNull()) {
+        if (dF.is_null()) {
             out.reason.assign("mixed derivative certification failed");
             return out;
         }
     }
     const Expr diffExpr = c.add({dF, c.neg(f)});
     const bool certOk =
-        c.isZero(diffExpr) || c.isZero(c.expand(diffExpr)) ||
-        c.isZero(c.simplify(diffExpr)) ||
-        c.isZero(simplifyRationalExpr(c, diffExpr));
+        c.is_zero(diffExpr) || c.is_zero(c.expand(diffExpr)) ||
+        c.is_zero(c.simplify(diffExpr)) ||
+        c.is_zero(simplify_rational_expr(c, diffExpr));
     if (!certOk) {
         out.reason.assign("mixed partial derivative certificate mismatch");
         return out;
     }
 
-    out.F = cur;
+    out.antideriv = cur;
     out.status = RationalIntegral::Status::ProvedSymbolic;
     return out;
 }
 
-DefiniteIntegral definiteIntegrateMulti(
+DefiniteIntegral definite_integrate_multi(
     Ctx &c, Expr f, keel::ArrayRef<DefiniteBound> bounds, Budget *budget)
 {
     DefiniteIntegral out;
     if (!checkBudget(c, budget, out.reason))
         return out;
-    if (f.isNull()) {
+    if (f.is_null()) {
         out.reason.assign("null integrand");
         return out;
     }
@@ -5070,8 +5086,8 @@ DefiniteIntegral definiteIntegrateMulti(
         return out;
     }
     for (const DefiniteBound &bnd : bounds) {
-        if (bnd.var.isNull() || c.kind(bnd.var) != NodeKind::Symbol ||
-            bnd.a.isNull() || bnd.b.isNull()) {
+        if (bnd.var.is_null() || c.kind(bnd.var) != NodeKind::Symbol ||
+            bnd.a.is_null() || bnd.b.is_null()) {
             out.reason.assign("invalid definite integration bound");
             return out;
         }
@@ -5081,15 +5097,15 @@ DefiniteIntegral definiteIntegrateMulti(
     Expr lastF;
     for (const DefiniteBound &bnd : bounds) {
         const DefiniteIntegral step =
-            definiteIntegrate(c, cur, bnd.var, bnd.a, bnd.b, budget);
-        if (!step.proved())
+            definite_integrate(c, cur, bnd.var, bnd.a, bnd.b, budget);
+        if (!step.is_proved())
             return step;
         cur = c.simplify(step.value);
-        lastF = step.F;
+        lastF = step.antideriv;
     }
 
     out.value = cur;
-    out.F = lastF;
+    out.antideriv = lastF;
     out.status = DefiniteIntegral::Status::ProvedSymbolic;
     return out;
 }
@@ -5099,7 +5115,7 @@ namespace {
 Expr subsVectorSimultaneous(Ctx &c, Expr e, keel::ArrayRef<Expr> vars,
                             keel::ArrayRef<Expr> repls)
 {
-    if (e.isNull())
+    if (e.is_null())
         return Expr();
     keel::Array<Expr> tmps;
     tmps.reserve(vars.size());
@@ -5117,27 +5133,27 @@ Expr subsVectorSimultaneous(Ctx &c, Expr e, keel::ArrayRef<Expr> vars,
 Expr simplifySqrtOnInterval(Ctx &c, Expr speedSq, Expr t, Expr a, Expr b)
 {
     const Expr simpSq = c.simplify(speedSq);
-    if (simpSq.isNull())
+    if (simpSq.is_null())
         return Expr();
-    if (c.isZero(simpSq))
+    if (c.is_zero(simpSq))
         return c.zero();
 
     const Expr half = c.number(Rational(keel::i64{1}, BigInt(2)));
     Expr baseExpr = simpSq;
     Expr factored;
-    if (factorExpr(c, simpSq, t, factored) && !factored.isNull())
+    if (detail::factor_expr_into(c, simpSq, t, factored) && !factored.is_null())
         baseExpr = factored;
 
     keel::f64 aVal = 0.0;
     keel::f64 bVal = 0.0;
     const bool hasMid =
-        c.evalDouble(a, {}, aVal) && c.evalDouble(b, {}, bVal);
+        detail::eval_f64_into(c, a, {}, aVal) && detail::eval_f64_into(c, b, {}, bVal);
     const Expr midExpr =
         c.mul({half, c.add({a, b})});
 
     keel::Array<Expr> factors;
     if (c.kind(baseExpr) == NodeKind::Mul) {
-        for (keel::usize i = 0; i < c.childCount(baseExpr); ++i)
+        for (keel::usize i = 0; i < c.child_count(baseExpr); ++i)
             factors.push_back(c.child(baseExpr, i));
     } else {
         factors.push_back(baseExpr);
@@ -5147,7 +5163,7 @@ Expr simplifySqrtOnInterval(Ctx &c, Expr speedSq, Expr t, Expr a, Expr b)
     keel::Array<Expr> remUnderSqrt;
     for (Expr fk : factors) {
         if (c.kind(fk) == NodeKind::Number) {
-            const Rational &rv = c.numberValue(fk);
+            const Rational &rv = c.number_value(fk);
             if (rv.signum() > 0) {
                 outFactors.push_back(sqrtExpr(c, rv));
                 continue;
@@ -5155,24 +5171,24 @@ Expr simplifySqrtOnInterval(Ctx &c, Expr speedSq, Expr t, Expr a, Expr b)
         }
         if (c.kind(fk) == NodeKind::Pow &&
             c.kind(c.child(fk, 1)) == NodeKind::Number) {
-            const Rational &re = c.numberValue(c.child(fk, 1));
+            const Rational &re = c.number_value(c.child(fk, 1));
             keel::i64 expInt = 0;
-            if (re.den() == BigInt(1) && re.num().fitsInt64(expInt) &&
+            if (re.den() == BigInt(1) && detail::fits_i64_into(re.num(), expInt) &&
                 (expInt % 2 == 0)) {
                 const keel::i64 halfExp = expInt / 2;
                 const Expr u = c.child(fk, 0);
-                if (halfExp % 2 == 0 || c.isAssumedNonNegative(u)) {
+                if (halfExp % 2 == 0 || c.is_assumed_non_negative(u)) {
                     outFactors.push_back(c.pow(u, c.number(halfExp)));
                     continue;
                 }
-                if (c.isAssumedNegative(u)) {
+                if (c.is_assumed_negative(u)) {
                     outFactors.push_back(c.pow(c.neg(u), c.number(halfExp)));
                     continue;
                 }
                 if (hasMid) {
                     const Expr uMid = c.subs(u, t, midExpr);
                     keel::f64 uVal = 0.0;
-                    if (c.evalDouble(uMid, {}, uVal)) {
+                    if (detail::eval_f64_into(c, uMid, {}, uVal)) {
                         if (uVal > 1e-12) {
                             outFactors.push_back(c.pow(u, c.number(halfExp)));
                             continue;
@@ -5199,7 +5215,7 @@ Expr simplifySqrtOnInterval(Ctx &c, Expr speedSq, Expr t, Expr a, Expr b)
 
 } // namespace
 
-DefiniteIntegral lineIntegralScalar(Ctx &c, Expr f,
+DefiniteIntegral line_integral_scalar(Ctx &c, Expr f,
                                     keel::ArrayRef<Expr> vars,
                                     keel::ArrayRef<Expr> curve, Expr t,
                                     Expr a, Expr b, Budget *budget)
@@ -5207,8 +5223,8 @@ DefiniteIntegral lineIntegralScalar(Ctx &c, Expr f,
     DefiniteIntegral out;
     if (!checkBudget(c, budget, out.reason))
         return out;
-    if (f.isNull() || t.isNull() || c.kind(t) != NodeKind::Symbol ||
-        a.isNull() || b.isNull()) {
+    if (f.is_null() || t.is_null() || c.kind(t) != NodeKind::Symbol ||
+        a.is_null() || b.is_null()) {
         out.reason.assign("null argument in lineIntegralScalar");
         return out;
     }
@@ -5220,13 +5236,13 @@ DefiniteIntegral lineIntegralScalar(Ctx &c, Expr f,
     keel::Array<Expr> sqTerms;
     sqTerms.reserve(curve.size());
     for (keel::usize i = 0; i < curve.size(); ++i) {
-        if (vars[i].isNull() || c.kind(vars[i]) != NodeKind::Symbol ||
-            curve[i].isNull()) {
+        if (vars[i].is_null() || c.kind(vars[i]) != NodeKind::Symbol ||
+            curve[i].is_null()) {
             out.reason.assign("invalid variable or curve component");
             return out;
         }
         const Expr dr = c.diff(curve[i], t);
-        if (dr.isNull()) {
+        if (dr.is_null()) {
             out.reason.assign("failed to differentiate curve component");
             return out;
         }
@@ -5235,7 +5251,7 @@ DefiniteIntegral lineIntegralScalar(Ctx &c, Expr f,
 
     const Expr speedSq = c.add(sqTerms);
     const Expr ds = simplifySqrtOnInterval(c, speedSq, t, a, b);
-    if (ds.isNull()) {
+    if (ds.is_null()) {
         out.reason.assign("failed to form arc-length element");
         return out;
     }
@@ -5245,13 +5261,13 @@ DefiniteIntegral lineIntegralScalar(Ctx &c, Expr f,
     keel::f64 aVal = 0.0;
     keel::f64 bVal = 0.0;
     const bool reversedOrient =
-        c.evalDouble(a, {}, aVal) && c.evalDouble(b, {}, bVal) && bVal < aVal;
+        detail::eval_f64_into(c, a, {}, aVal) && detail::eval_f64_into(c, b, {}, bVal) && bVal < aVal;
     const Expr lo = reversedOrient ? b : a;
     const Expr hi = reversedOrient ? a : b;
-    return definiteIntegrate(c, integrand, t, lo, hi, budget);
+    return definite_integrate(c, integrand, t, lo, hi, budget);
 }
 
-DefiniteIntegral lineIntegralVector(Ctx &c, keel::ArrayRef<Expr> field,
+DefiniteIntegral line_integral_vector(Ctx &c, keel::ArrayRef<Expr> field,
                                     keel::ArrayRef<Expr> vars,
                                     keel::ArrayRef<Expr> curve, Expr t,
                                     Expr a, Expr b, Budget *budget)
@@ -5259,8 +5275,8 @@ DefiniteIntegral lineIntegralVector(Ctx &c, keel::ArrayRef<Expr> field,
     DefiniteIntegral out;
     if (!checkBudget(c, budget, out.reason))
         return out;
-    if (t.isNull() || c.kind(t) != NodeKind::Symbol || a.isNull() ||
-        b.isNull()) {
+    if (t.is_null() || c.kind(t) != NodeKind::Symbol || a.is_null() ||
+        b.is_null()) {
         out.reason.assign("null argument in lineIntegralVector");
         return out;
     }
@@ -5273,13 +5289,13 @@ DefiniteIntegral lineIntegralVector(Ctx &c, keel::ArrayRef<Expr> field,
     keel::Array<Expr> dotTerms;
     dotTerms.reserve(vars.size());
     for (keel::usize i = 0; i < vars.size(); ++i) {
-        if (field[i].isNull() || vars[i].isNull() ||
-            c.kind(vars[i]) != NodeKind::Symbol || curve[i].isNull()) {
+        if (field[i].is_null() || vars[i].is_null() ||
+            c.kind(vars[i]) != NodeKind::Symbol || curve[i].is_null()) {
             out.reason.assign("invalid field, variable, or curve component");
             return out;
         }
         const Expr dr = c.diff(curve[i], t);
-        if (dr.isNull()) {
+        if (dr.is_null()) {
             out.reason.assign("failed to differentiate curve component");
             return out;
         }
@@ -5289,21 +5305,21 @@ DefiniteIntegral lineIntegralVector(Ctx &c, keel::ArrayRef<Expr> field,
 
     const Expr integrand = c.simplify(c.add(dotTerms));
     const DefiniteIntegral direct =
-        definiteIntegrate(c, integrand, t, a, b, budget);
-    if (direct.proved() ||
+        definite_integrate(c, integrand, t, a, b, budget);
+    if (direct.is_proved() ||
         direct.status == DefiniteIntegral::Status::Divergent) {
         return direct;
     }
 
     // Fallback: Fundamental Theorem of Line Integrals when F = nabla(phi)
-    const PotentialResult pot = scalarPotential(c, field, vars, budget);
-    if (pot.proved() && !pot.phi.isNull()) {
+    const PotentialResult pot = scalar_potential(c, field, vars, budget);
+    if (pot.is_proved() && !pot.phi.is_null()) {
         const Expr phiT =
             c.simplify(subsVectorSimultaneous(c, pot.phi, vars, curve));
         const LimitResult limB = limit(c, phiT, t, b, budget);
         const LimitResult limA = limit(c, phiT, t, a, budget);
-        if (limB.proved() && limA.proved()) {
-            out.F = phiT;
+        if (limB.is_proved() && limA.is_proved()) {
+            out.antideriv = phiT;
             out.value = c.simplify(c.add({limB.value, c.neg(limA.value)}));
             out.status = DefiniteIntegral::Status::ProvedSymbolic;
             return out;
@@ -5318,17 +5334,17 @@ namespace {
 bool computeSurfaceNormal(Ctx &c, keel::ArrayRef<Expr> surface, Expr u,
                           Expr v, keel::Array<Expr> &normalOut)
 {
-    if (surface.size() != 3 || u.isNull() || v.isNull() ||
+    if (surface.size() != 3 || u.is_null() || v.is_null() ||
         c.kind(u) != NodeKind::Symbol || c.kind(v) != NodeKind::Symbol) {
         return false;
     }
     keel::Array<Expr> ru(3), rv(3);
     for (keel::usize i = 0; i < 3; ++i) {
-        if (surface[i].isNull())
+        if (surface[i].is_null())
             return false;
         ru[i] = c.diff(surface[i], u);
         rv[i] = c.diff(surface[i], v);
-        if (ru[i].isNull() || rv[i].isNull())
+        if (ru[i].is_null() || rv[i].is_null())
             return false;
     }
     normalOut.resize(3);
@@ -5345,17 +5361,17 @@ Expr simplifySqrtMultiOnBounds(Ctx &c, Expr sqExpr,
                                keel::ArrayRef<DefiniteBound> bounds)
 {
     const Expr simpSq = c.simplify(sqExpr);
-    if (simpSq.isNull())
+    if (simpSq.is_null())
         return Expr();
-    if (c.isZero(simpSq))
+    if (c.is_zero(simpSq))
         return c.zero();
 
     const Expr half = c.number(Rational(keel::i64{1}, BigInt(2)));
     Expr baseExpr = simpSq;
     for (const DefiniteBound &bnd : bounds) {
         Expr factored;
-        if (!bnd.var.isNull() && factorExpr(c, baseExpr, bnd.var, factored) &&
-            !factored.isNull()) {
+        if (!bnd.var.is_null() && detail::factor_expr_into(c, baseExpr, bnd.var, factored) &&
+            !factored.is_null()) {
             baseExpr = factored;
         }
     }
@@ -5379,7 +5395,7 @@ Expr simplifySqrtMultiOnBounds(Ctx &c, Expr sqExpr,
 
     keel::Array<Expr> factors;
     if (c.kind(baseExpr) == NodeKind::Mul) {
-        for (keel::usize i = 0; i < c.childCount(baseExpr); ++i)
+        for (keel::usize i = 0; i < c.child_count(baseExpr); ++i)
             factors.push_back(c.child(baseExpr, i));
     } else {
         factors.push_back(baseExpr);
@@ -5390,7 +5406,7 @@ Expr simplifySqrtMultiOnBounds(Ctx &c, Expr sqExpr,
     Rational posNumFactor(keel::i64{1});
     for (Expr fk : factors) {
         if (c.kind(fk) == NodeKind::Number) {
-            const Rational &rv = c.numberValue(fk);
+            const Rational &rv = c.number_value(fk);
             if (rv.signum() > 0) {
                 posNumFactor = posNumFactor * rv;
                 continue;
@@ -5398,32 +5414,32 @@ Expr simplifySqrtMultiOnBounds(Ctx &c, Expr sqExpr,
         }
         if (c.kind(fk) == NodeKind::Pow &&
             c.kind(c.child(fk, 1)) == NodeKind::Number) {
-            const Rational &re = c.numberValue(c.child(fk, 1));
+            const Rational &re = c.number_value(c.child(fk, 1));
             keel::i64 expInt = 0;
-            if (re.den() == BigInt(1) && re.num().fitsInt64(expInt) &&
+            if (re.den() == BigInt(1) && detail::fits_i64_into(re.num(), expInt) &&
                 (expInt % 2 == 0)) {
                 const keel::i64 halfExp = expInt / 2;
                 const Expr u = c.child(fk, 0);
-                if (halfExp % 2 == 0 || c.isAssumedNonNegative(u)) {
+                if (halfExp % 2 == 0 || c.is_assumed_non_negative(u)) {
                     outFactors.push_back(c.pow(u, c.number(halfExp)));
                     continue;
                 }
-                if (c.isAssumedNegative(u)) {
+                if (c.is_assumed_negative(u)) {
                     outFactors.push_back(c.pow(c.neg(u), c.number(halfExp)));
                     continue;
                 }
                 const Expr uMid =
                     c.simplify(subsVectorSimultaneous(c, u, bVars, bMids));
-                if (c.isAssumedNonNegative(uMid)) {
+                if (c.is_assumed_non_negative(uMid)) {
                     outFactors.push_back(c.pow(u, c.number(halfExp)));
                     continue;
                 }
-                if (c.isAssumedNegative(uMid)) {
+                if (c.is_assumed_negative(uMid)) {
                     outFactors.push_back(c.pow(c.neg(u), c.number(halfExp)));
                     continue;
                 }
                 keel::f64 uVal = 0.0;
-                if (c.evalDouble(uMid, {}, uVal)) {
+                if (detail::eval_f64_into(c, uMid, {}, uVal)) {
                     if (uVal > 1e-12) {
                         outFactors.push_back(c.pow(u, c.number(halfExp)));
                         continue;
@@ -5454,7 +5470,7 @@ Expr simplifySqrtMultiOnBounds(Ctx &c, Expr sqExpr,
 DefiniteBound orientPositiveBound(Ctx &c, const DefiniteBound &bnd)
 {
     keel::f64 aVal = 0.0, bVal = 0.0;
-    if (c.evalDouble(bnd.a, {}, aVal) && c.evalDouble(bnd.b, {}, bVal) &&
+    if (detail::eval_f64_into(c, bnd.a, {}, aVal) && detail::eval_f64_into(c, bnd.b, {}, bVal) &&
         bVal < aVal) {
         return DefiniteBound{bnd.var, bnd.b, bnd.a};
     }
@@ -5463,66 +5479,66 @@ DefiniteBound orientPositiveBound(Ctx &c, const DefiniteBound &bnd)
 
 bool exprEqualSymbolic(Ctx &c, Expr a, Expr b)
 {
-    if (a.isNull() || b.isNull())
+    if (a.is_null() || b.is_null())
         return false;
     const Expr diff = c.add({a, c.neg(b)});
-    return c.isZero(diff) || c.isZero(c.expand(diff)) ||
-           c.isZero(c.simplify(diff)) ||
-           c.isZero(c.simplify(c.expand(diff))) ||
-           c.isZero(simplifyRationalExpr(c, diff));
+    return c.is_zero(diff) || c.is_zero(c.expand(diff)) ||
+           c.is_zero(c.simplify(diff)) ||
+           c.is_zero(c.simplify(c.expand(diff))) ||
+           c.is_zero(simplify_rational_expr(c, diff));
 }
 
 } // namespace
 
-DefiniteIntegral surfaceIntegralScalar(Ctx &c, Expr f,
+DefiniteIntegral surface_integral_scalar(Ctx &c, Expr f,
                                        keel::ArrayRef<Expr> vars,
                                        keel::ArrayRef<Expr> surface,
-                                       const DefiniteBound &uBound,
-                                       const DefiniteBound &vBound,
+                                       const DefiniteBound &u_bound,
+                                       const DefiniteBound &v_bound,
                                        Budget *budget)
 {
     DefiniteIntegral out;
     if (!checkBudget(c, budget, out.reason))
         return out;
-    if (f.isNull() || vars.size() != 3 || surface.size() != 3) {
+    if (f.is_null() || vars.size() != 3 || surface.size() != 3) {
         out.reason.assign("surfaceIntegralScalar requires 3 spatial variables and 3 surface components");
         return out;
     }
     for (keel::usize i = 0; i < 3; ++i) {
-        if (vars[i].isNull() || c.kind(vars[i]) != NodeKind::Symbol ||
-            surface[i].isNull()) {
+        if (vars[i].is_null() || c.kind(vars[i]) != NodeKind::Symbol ||
+            surface[i].is_null()) {
             out.reason.assign("invalid spatial variable or surface component");
             return out;
         }
     }
 
     keel::Array<Expr> normal;
-    if (!computeSurfaceNormal(c, surface, uBound.var, vBound.var, normal)) {
+    if (!computeSurfaceNormal(c, surface, u_bound.var, v_bound.var, normal)) {
         out.reason.assign("failed to compute surface normal vector dr/du x dr/dv");
         return out;
     }
 
-    const DefiniteBound uPos = orientPositiveBound(c, uBound);
-    const DefiniteBound vPos = orientPositiveBound(c, vBound);
+    const DefiniteBound uPos = orientPositiveBound(c, u_bound);
+    const DefiniteBound vPos = orientPositiveBound(c, v_bound);
     const Expr normSq = c.add({c.pow(normal[0], c.number(keel::i64{2})),
                                c.pow(normal[1], c.number(keel::i64{2})),
                                c.pow(normal[2], c.number(keel::i64{2}))});
     const Expr dS = simplifySqrtMultiOnBounds(c, normSq, {uPos, vPos});
-    if (dS.isNull()) {
+    if (dS.is_null()) {
         out.reason.assign("failed to form surface area element dS");
         return out;
     }
 
     const Expr fOnSurface = subsVectorSimultaneous(c, f, vars, surface);
     const Expr integrand = c.simplify(c.mul({fOnSurface, dS}));
-    return definiteIntegrateMulti(c, integrand, {uPos, vPos}, budget);
+    return definite_integrate_multi(c, integrand, {uPos, vPos}, budget);
 }
 
-DefiniteIntegral surfaceIntegralVector(Ctx &c, keel::ArrayRef<Expr> field,
+DefiniteIntegral surface_integral_vector(Ctx &c, keel::ArrayRef<Expr> field,
                                        keel::ArrayRef<Expr> vars,
                                        keel::ArrayRef<Expr> surface,
-                                       const DefiniteBound &uBound,
-                                       const DefiniteBound &vBound,
+                                       const DefiniteBound &u_bound,
+                                       const DefiniteBound &v_bound,
                                        Budget *budget)
 {
     DefiniteIntegral out;
@@ -5533,15 +5549,15 @@ DefiniteIntegral surfaceIntegralVector(Ctx &c, keel::ArrayRef<Expr> field,
         return out;
     }
     for (keel::usize i = 0; i < 3; ++i) {
-        if (field[i].isNull() || vars[i].isNull() ||
-            c.kind(vars[i]) != NodeKind::Symbol || surface[i].isNull()) {
+        if (field[i].is_null() || vars[i].is_null() ||
+            c.kind(vars[i]) != NodeKind::Symbol || surface[i].is_null()) {
             out.reason.assign("invalid field, spatial variable, or surface component");
             return out;
         }
     }
 
     keel::Array<Expr> normal;
-    if (!computeSurfaceNormal(c, surface, uBound.var, vBound.var, normal)) {
+    if (!computeSurfaceNormal(c, surface, u_bound.var, v_bound.var, normal)) {
         out.reason.assign("failed to compute surface normal vector dr/du x dr/dv");
         return out;
     }
@@ -5554,10 +5570,10 @@ DefiniteIntegral surfaceIntegralVector(Ctx &c, keel::ArrayRef<Expr> field,
         dotTerms.push_back(c.mul({fiOnSurf, normal[i]}));
     }
     const Expr integrand = c.simplify(c.add(dotTerms));
-    return definiteIntegrateMulti(c, integrand, {uBound, vBound}, budget);
+    return definite_integrate_multi(c, integrand, {u_bound, v_bound}, budget);
 }
 
-IntegralTheoremResult verifyGreenTheorem(
+IntegralTheoremResult verify_green_theorem(
     Ctx &c, keel::ArrayRef<Expr> field, keel::ArrayRef<Expr> vars,
     keel::ArrayRef<ParametricCurveSegment> boundaryCurves,
     keel::ArrayRef<DefiniteBound> domainBounds, Budget *budget)
@@ -5570,8 +5586,8 @@ IntegralTheoremResult verifyGreenTheorem(
         out.reason.assign("verifyGreenTheorem requires 2D field, 2 variables, non-empty boundary, and 2 domain bounds");
         return out;
     }
-    if (field[0].isNull() || field[1].isNull() || vars[0].isNull() ||
-        vars[1].isNull() || c.kind(vars[0]) != NodeKind::Symbol ||
+    if (field[0].is_null() || field[1].is_null() || vars[0].is_null() ||
+        vars[1].is_null() || c.kind(vars[0]) != NodeKind::Symbol ||
         c.kind(vars[1]) != NodeKind::Symbol) {
         out.reason.assign("invalid field or variable in verifyGreenTheorem");
         return out;
@@ -5580,9 +5596,9 @@ IntegralTheoremResult verifyGreenTheorem(
     keel::Array<Expr> lhsParts;
     lhsParts.reserve(boundaryCurves.size());
     for (const ParametricCurveSegment &seg : boundaryCurves) {
-        const DefiniteIntegral segInt = lineIntegralVector(
+        const DefiniteIntegral segInt = line_integral_vector(
             c, field, vars, seg.curve, seg.t, seg.a, seg.b, budget);
-        if (!segInt.proved()) {
+        if (!segInt.is_proved()) {
             out.reason.assign(segInt.reason.empty()
                              ? keel::StringRef("failed to evaluate boundary line integral")
                              : segInt.reason.as_ref());
@@ -5596,25 +5612,25 @@ IntegralTheoremResult verifyGreenTheorem(
     const Expr dPdy = c.diff(field[0], vars[1]);
     const Expr rot2D = c.simplify(c.add({dQdx, c.neg(dPdy)}));
     const DefiniteIntegral rhsInt =
-        definiteIntegrateMulti(c, rot2D, domainBounds, budget);
-    if (!rhsInt.proved()) {
+        definite_integrate_multi(c, rot2D, domainBounds, budget);
+    if (!rhsInt.is_proved()) {
         out.reason.assign(rhsInt.reason.empty()
                          ? keel::StringRef("failed to evaluate 2D area integral of dQ/dx - dP/dy")
                          : rhsInt.reason.as_ref());
         return out;
     }
     out.rhs = c.simplify(rhsInt.value);
-    out.proved = exprEqualSymbolic(c, out.lhs, out.rhs);
-    if (!out.proved)
+    out.is_proved = exprEqualSymbolic(c, out.lhs, out.rhs);
+    if (!out.is_proved)
         out.reason.assign("Green's theorem boundary and area integrals do not match");
     return out;
 }
 
-IntegralTheoremResult verifyStokesTheorem(
+IntegralTheoremResult verify_stokes_theorem(
     Ctx &c, keel::ArrayRef<Expr> field, keel::ArrayRef<Expr> vars,
     keel::ArrayRef<ParametricCurveSegment> boundaryCurves,
-    keel::ArrayRef<Expr> surface, const DefiniteBound &uBound,
-    const DefiniteBound &vBound, Budget *budget)
+    keel::ArrayRef<Expr> surface, const DefiniteBound &u_bound,
+    const DefiniteBound &v_bound, Budget *budget)
 {
     IntegralTheoremResult out;
     if (!checkBudget(c, budget, out.reason))
@@ -5628,9 +5644,9 @@ IntegralTheoremResult verifyStokesTheorem(
     keel::Array<Expr> lhsParts;
     lhsParts.reserve(boundaryCurves.size());
     for (const ParametricCurveSegment &seg : boundaryCurves) {
-        const DefiniteIntegral segInt = lineIntegralVector(
+        const DefiniteIntegral segInt = line_integral_vector(
             c, field, vars, seg.curve, seg.t, seg.a, seg.b, budget);
-        if (!segInt.proved()) {
+        if (!segInt.is_proved()) {
             out.reason.assign(segInt.reason.empty()
                              ? keel::StringRef("failed to evaluate boundary circulation integral")
                              : segInt.reason.as_ref());
@@ -5645,31 +5661,31 @@ IntegralTheoremResult verifyStokesTheorem(
         out.reason.assign("failed to compute curl(F)");
         return out;
     }
-    const DefiniteIntegral rhsInt = surfaceIntegralVector(
-        c, curlMat.data(), vars, surface, uBound, vBound, budget);
-    if (!rhsInt.proved()) {
+    const DefiniteIntegral rhsInt = surface_integral_vector(
+        c, curlMat.data(), vars, surface, u_bound, v_bound, budget);
+    if (!rhsInt.is_proved()) {
         out.reason.assign(rhsInt.reason.empty()
                          ? keel::StringRef("failed to evaluate surface flux of curl(F)")
                          : rhsInt.reason.as_ref());
         return out;
     }
     out.rhs = c.simplify(rhsInt.value);
-    out.proved = exprEqualSymbolic(c, out.lhs, out.rhs);
-    if (!out.proved)
+    out.is_proved = exprEqualSymbolic(c, out.lhs, out.rhs);
+    if (!out.is_proved)
         out.reason.assign("Stokes' theorem circulation and curl-flux integrals do not match");
     return out;
 }
 
-IntegralTheoremResult verifyGaussDivergenceTheorem(
+IntegralTheoremResult verify_gauss_divergence_theorem(
     Ctx &c, keel::ArrayRef<Expr> field, keel::ArrayRef<Expr> vars,
     keel::ArrayRef<ParametricSurfacePatch> boundaryPatches,
     keel::ArrayRef<DefiniteBound> volumeBounds, Budget *budget)
 {
-    return verifyGaussDivergenceTheorem(c, field, vars, boundaryPatches, vars,
+    return verify_gauss_divergence_theorem(c, field, vars, boundaryPatches, vars,
                                         volumeBounds, budget);
 }
 
-IntegralTheoremResult verifyGaussDivergenceTheorem(
+IntegralTheoremResult verify_gauss_divergence_theorem(
     Ctx &c, keel::ArrayRef<Expr> field, keel::ArrayRef<Expr> vars,
     keel::ArrayRef<ParametricSurfacePatch> boundaryPatches,
     keel::ArrayRef<Expr> volumeMap,
@@ -5687,9 +5703,9 @@ IntegralTheoremResult verifyGaussDivergenceTheorem(
     keel::Array<Expr> lhsParts;
     lhsParts.reserve(boundaryPatches.size());
     for (const ParametricSurfacePatch &patch : boundaryPatches) {
-        const DefiniteIntegral patchInt = surfaceIntegralVector(
-            c, field, vars, patch.surface, patch.uBound, patch.vBound, budget);
-        if (!patchInt.proved()) {
+        const DefiniteIntegral patchInt = surface_integral_vector(
+            c, field, vars, patch.surface, patch.u_bound, patch.v_bound, budget);
+        if (!patchInt.is_proved()) {
             out.reason.assign(patchInt.reason.empty()
                              ? keel::StringRef("failed to evaluate boundary flux integral")
                              : patchInt.reason.as_ref());
@@ -5700,7 +5716,7 @@ IntegralTheoremResult verifyGaussDivergenceTheorem(
     out.lhs = c.simplify(c.add(lhsParts));
 
     const Expr divF = divergence(c, field, vars);
-    if (divF.isNull()) {
+    if (divF.is_null()) {
         out.reason.assign("failed to compute divergence(F)");
         return out;
     }
@@ -5718,7 +5734,7 @@ IntegralTheoremResult verifyGaussDivergenceTheorem(
         keel::Array<Expr> paramVars{volumeBounds[0].var, volumeBounds[1].var,
                                     volumeBounds[2].var};
         const SymMatrix J = jacobian(c, volumeMap, paramVars);
-        const Expr detJ = c.simplify(det(c, J, budget));
+        const Expr detJ = c.simplify(detail::expr_or_null(det(c, J, budget)));
         const Expr detJAbs = simplifySqrtMultiOnBounds(
             c, c.pow(detJ, c.number(keel::i64{2})), volumeBounds);
         const Expr divSub = subsVectorSimultaneous(c, divF, vars, volumeMap);
@@ -5726,16 +5742,16 @@ IntegralTheoremResult verifyGaussDivergenceTheorem(
     }
 
     const DefiniteIntegral rhsInt =
-        definiteIntegrateMulti(c, volIntegrand, volumeBounds, budget);
-    if (!rhsInt.proved()) {
+        definite_integrate_multi(c, volIntegrand, volumeBounds, budget);
+    if (!rhsInt.is_proved()) {
         out.reason.assign(rhsInt.reason.empty()
                          ? keel::StringRef("failed to evaluate 3D volume integral of divergence(F)")
                          : rhsInt.reason.as_ref());
         return out;
     }
     out.rhs = c.simplify(rhsInt.value);
-    out.proved = exprEqualSymbolic(c, out.lhs, out.rhs);
-    if (!out.proved)
+    out.is_proved = exprEqualSymbolic(c, out.lhs, out.rhs);
+    if (!out.is_proved)
         out.reason.assign("Gauss's theorem boundary flux and volume divergence integrals do not match");
     return out;
 }

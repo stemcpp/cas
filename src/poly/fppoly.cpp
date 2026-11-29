@@ -1,7 +1,9 @@
 #include "keel/core.h"
 #include "keel/algo.h"
-#include "keel/cas/poly/fppoly.hpp"
+#include "keel/cas/poly/fppoly.h"
 
+
+#include "cas_internal.h"
 
 namespace keel::cas {
 
@@ -34,38 +36,47 @@ keel::u64 fpNext(keel::u64 &state)
 
 } // namespace
 
-void FpPoly::checkSameField(const FpPoly &a, const FpPoly &b)
+void FpPoly::check_same_field(const FpPoly &a, const FpPoly &b)
 {
     (void)a;
     (void)b;
-    KEEL_CAS_ASSERT((!a.hasP() || !b.hasP() || a.p_ == b.p_) && "FpPoly field mismatch");
+    KEEL_CAS_ASSERT((!a.has_p() || !b.has_p() || a.m_p == b.m_p) && "FpPoly field mismatch");
 }
 
 FpPoly FpPoly::derivative() const
 {
     FpPoly out;
-    out.p_ = p_;
-    if (c_.size() <= 1)
+    out.m_p = m_p;
+    if (m_c.size() <= 1)
         return out;
-    for (keel::usize i = 1; i < c_.size(); ++i)
-        out.c_.push_back(mulMod(c_[i], i % p_, p_));
+    for (keel::usize i = 1; i < m_c.size(); ++i)
+        out.m_c.push_back(mulMod(m_c[i], i % m_p, m_p));
     out.trim();
     return out;
 }
 
-FpPoly::FpPoly(keel::u64 p, keel::Array<keel::u64> coeffs)
-    : p_(p), c_(keel::move(coeffs))
+FpPoly::FpPoly(keel::u64 p, ArrayRef<keel::u64> coeffs)
+    : m_p(p), m_c(Array<keel::u64>::from(coeffs))
 {
     KEEL_CAS_ASSERT(p >= 3 && p < (keel::u64{1} << 31));
-    for (keel::u64 &c : c_)
+    for (keel::u64 &c : m_c)
+        c %= p;
+    trim();
+}
+
+FpPoly::FpPoly(keel::u64 p, keel::Array<keel::u64>&& coeffs)
+    : m_p(p), m_c(keel::move(coeffs))
+{
+    KEEL_CAS_ASSERT(p >= 3 && p < (keel::u64{1} << 31));
+    for (keel::u64 &c : m_c)
         c %= p;
     trim();
 }
 
 void FpPoly::trim()
 {
-    while (!c_.empty() && c_.back() == 0)
-        c_.pop_back();
+    while (!m_c.empty() && m_c.back() == 0)
+        m_c.pop_back();
 }
 
 FpPoly FpPoly::constant(keel::u64 p, keel::u64 c)
@@ -87,32 +98,32 @@ FpPoly FpPoly::x(keel::u64 p)
 
 keel::u64 FpPoly::lc() const
 {
-    KEEL_CAS_ASSERT(!isZero());
-    return c_.back();
+    KEEL_CAS_ASSERT(!is_zero());
+    return m_c.back();
 }
 
 FpPoly operator+(const FpPoly &a, const FpPoly &b)
 {
-    FpPoly::checkSameField(a, b);
-    const keel::u64 p = a.hasP() ? a.p_ : b.p_;
+    FpPoly::check_same_field(a, b);
+    const keel::u64 p = a.has_p() ? a.m_p : b.m_p;
     FpPoly out;
-    out.p_ = p;
-    out.c_.reserve(keel::max(a.c_.size(), b.c_.size()));
-    for (keel::usize i = 0; i < keel::max(a.c_.size(), b.c_.size()); ++i)
-        out.c_.push_back(addMod(a.coeff(i), b.coeff(i), p));
+    out.m_p = p;
+    out.m_c.reserve(keel::max(a.m_c.size(), b.m_c.size()));
+    for (keel::usize i = 0; i < keel::max(a.m_c.size(), b.m_c.size()); ++i)
+        out.m_c.push_back(addMod(a.coeff(i), b.coeff(i), p));
     out.trim();
     return out;
 }
 
 FpPoly operator-(const FpPoly &a, const FpPoly &b)
 {
-    FpPoly::checkSameField(a, b);
-    const keel::u64 p = a.hasP() ? a.p_ : b.p_;
+    FpPoly::check_same_field(a, b);
+    const keel::u64 p = a.has_p() ? a.m_p : b.m_p;
     FpPoly out;
-    out.p_ = p;
-    out.c_.reserve(keel::max(a.c_.size(), b.c_.size()));
-    for (keel::usize i = 0; i < keel::max(a.c_.size(), b.c_.size()); ++i)
-        out.c_.push_back(subMod(a.coeff(i), b.coeff(i), p));
+    out.m_p = p;
+    out.m_c.reserve(keel::max(a.m_c.size(), b.m_c.size()));
+    for (keel::usize i = 0; i < keel::max(a.m_c.size(), b.m_c.size()); ++i)
+        out.m_c.push_back(subMod(a.coeff(i), b.coeff(i), p));
     out.trim();
     return out;
 }
@@ -120,26 +131,26 @@ FpPoly operator-(const FpPoly &a, const FpPoly &b)
 FpPoly FpPoly::operator-() const
 {
     FpPoly out;
-    out.p_ = p_;
-    out.c_.reserve(c_.size());
-    for (keel::u64 v : c_)
-        out.c_.push_back(v == 0 ? 0 : p_ - v);
+    out.m_p = m_p;
+    out.m_c.reserve(m_c.size());
+    for (keel::u64 v : m_c)
+        out.m_c.push_back(v == 0 ? 0 : m_p - v);
     return out;
 }
 
 FpPoly operator*(const FpPoly &a, const FpPoly &b)
 {
-    FpPoly::checkSameField(a, b);
-    if (a.isZero() || b.isZero())
+    FpPoly::check_same_field(a, b);
+    if (a.is_zero() || b.is_zero())
         return FpPoly();
-    const keel::u64 p = a.p_;
+    const keel::u64 p = a.m_p;
     FpPoly out;
-    out.p_ = p;
-    out.c_.assign(a.c_.size() + b.c_.size() - 1, 0);
-    for (keel::usize i = 0; i < a.c_.size(); ++i)
-        for (keel::usize j = 0; j < b.c_.size(); ++j) {
-            const keel::u64 v = mulMod(a.c_[i], b.c_[j], p);
-            out.c_[i + j] = addMod(out.c_[i + j], v, p);
+    out.m_p = p;
+    out.m_c.assign(a.m_c.size() + b.m_c.size() - 1, 0);
+    for (keel::usize i = 0; i < a.m_c.size(); ++i)
+        for (keel::usize j = 0; j < b.m_c.size(); ++j) {
+            const keel::u64 v = mulMod(a.m_c[i], b.m_c[j], p);
+            out.m_c[i + j] = addMod(out.m_c[i + j], v, p);
         }
     out.trim();
     return out;
@@ -148,16 +159,16 @@ FpPoly operator*(const FpPoly &a, const FpPoly &b)
 FpPoly FpPoly::operator*(keel::u64 k) const
 {
     FpPoly out;
-    out.p_ = p_;
-    out.c_.reserve(c_.size());
-    const keel::u64 kk = k % p_;
-    for (keel::u64 v : c_)
-        out.c_.push_back(mulMod(v, kk, p_));
+    out.m_p = m_p;
+    out.m_c.reserve(m_c.size());
+    const keel::u64 kk = k % m_p;
+    for (keel::u64 v : m_c)
+        out.m_c.push_back(mulMod(v, kk, m_p));
     out.trim();
     return out;
 }
 
-keel::u64 FpPoly::invModP(keel::u64 a, keel::u64 p)
+keel::u64 FpPoly::inv_mod_p(keel::u64 a, keel::u64 p)
 {
     KEEL_CAS_ASSERT(a % p != 0);
     keel::i64 t = 0, newt = 1;
@@ -178,26 +189,26 @@ keel::u64 FpPoly::invModP(keel::u64 a, keel::u64 p)
     return keel::as<keel::u64>(result);
 }
 
-void FpPoly::divMod(const FpPoly &a, const FpPoly &b, FpPoly &q, FpPoly &r)
+void FpPoly::div_mod(const FpPoly &a, const FpPoly &b, FpPoly &q, FpPoly &r)
 {
-    FpPoly::checkSameField(a, b);
-    KEEL_CAS_ASSERT(!b.isZero() && b.hasP());
-    const keel::u64 p = b.p_;
+    FpPoly::check_same_field(a, b);
+    KEEL_CAS_ASSERT(!b.is_zero() && b.has_p());
+    const keel::u64 p = b.m_p;
     r = a;
-    r.p_ = p;
+    r.m_p = p;
     q = FpPoly();
-    q.p_ = p;
-    if (a.isZero() || a.deg() < b.deg())
+    q.m_p = p;
+    if (a.is_zero() || a.deg() < b.deg())
         return;
-    q.c_.assign(keel::as<keel::usize>(a.deg() - b.deg()) + 1, 0);
-    const keel::u64 blcInv = invModP(b.lc(), p);
-    while (!r.isZero() && r.deg() >= b.deg()) {
+    q.m_c.assign(keel::as<keel::usize>(a.deg() - b.deg()) + 1, 0);
+    const keel::u64 blcInv = inv_mod_p(b.lc(), p);
+    while (!r.is_zero() && r.deg() >= b.deg()) {
         const keel::i32 shift = r.deg() - b.deg();
         const keel::u64 f = mulMod(r.lc(), blcInv, p);
-        q.c_[keel::as<keel::usize>(shift)] = addMod(q.c_[keel::as<keel::usize>(shift)], f, p);
-        for (keel::usize j = 0; j < b.c_.size(); ++j)
-            r.c_[j + keel::as<keel::usize>(shift)] =
-                subMod(r.c_[j + keel::as<keel::usize>(shift)], mulMod(f, b.c_[j], p), p);
+        q.m_c[keel::as<keel::usize>(shift)] = addMod(q.m_c[keel::as<keel::usize>(shift)], f, p);
+        for (keel::usize j = 0; j < b.m_c.size(); ++j)
+            r.m_c[j + keel::as<keel::usize>(shift)] =
+                subMod(r.m_c[j + keel::as<keel::usize>(shift)], mulMod(f, b.m_c[j], p), p);
         r.trim();
     }
 }
@@ -205,42 +216,42 @@ void FpPoly::divMod(const FpPoly &a, const FpPoly &b, FpPoly &q, FpPoly &r)
 FpPoly operator%(const FpPoly &a, const FpPoly &b)
 {
     FpPoly q, r;
-    FpPoly::divMod(a, b, q, r);
+    FpPoly::div_mod(a, b, q, r);
     return r;
 }
 
 FpPoly FpPoly::gcd(const FpPoly &a, const FpPoly &b)
 {
-    FpPoly::checkSameField(a, b);
-    const keel::u64 p = a.hasP() ? a.p_ : b.p_;
+    FpPoly::check_same_field(a, b);
+    const keel::u64 p = a.has_p() ? a.m_p : b.m_p;
     FpPoly x = a, y = b;
-    x.p_ = p;
-    y.p_ = p;
-    while (!y.isZero()) {
+    x.m_p = p;
+    y.m_p = p;
+    while (!y.is_zero()) {
         FpPoly q, r;
-        divMod(x, y, q, r);
+        div_mod(x, y, q, r);
         x = y;
         y = r;
     }
-    if (!x.isZero())
-        x = x * invModP(x.lc(), p);
+    if (!x.is_zero())
+        x = x * inv_mod_p(x.lc(), p);
     return x;
 }
 
-void FpPoly::extGcd(const FpPoly &a, const FpPoly &b, FpPoly &s, FpPoly &t)
+void FpPoly::ext_gcd(const FpPoly &a, const FpPoly &b, FpPoly &s, FpPoly &t)
 {
-    checkSameField(a, b);
-    const keel::u64 p = a.hasP() ? a.p_ : b.p_;
+    check_same_field(a, b);
+    const keel::u64 p = a.has_p() ? a.m_p : b.m_p;
     FpPoly r0 = a, r1 = b;
-    r0.p_ = p;
-    r1.p_ = p;
+    r0.m_p = p;
+    r1.m_p = p;
     // Invariant s_i*a + t_i*b == r_i: (r0, s0, t0) = (a, 1, 0),
     // (r1, s1, t1) = (b, 0, 1).
     FpPoly s0 = constant(p, 1), s1 = constant(p, 0);
     FpPoly t0 = constant(p, 0), t1 = constant(p, 1);
-    while (!r1.isZero()) {
+    while (!r1.is_zero()) {
         FpPoly q, r;
-        divMod(r0, r1, q, r);
+        div_mod(r0, r1, q, r);
         FpPoly s2 = s0 - q * s1;
         FpPoly t2 = t0 - q * t1;
         r0 = r1;
@@ -250,24 +261,24 @@ void FpPoly::extGcd(const FpPoly &a, const FpPoly &b, FpPoly &s, FpPoly &t)
         t0 = t1;
         t1 = t2;
     }
-    KEEL_CAS_ASSERT(!r0.isZero());
-    const keel::u64 inv = invModP(r0.lc(), p);
+    KEEL_CAS_ASSERT(!r0.is_zero());
+    const keel::u64 inv = inv_mod_p(r0.lc(), p);
     s = s0 * inv;
     t = t0 * inv;
 }
 
-FpPoly FpPoly::powMod(const BigInt &e, const FpPoly &m) const
+FpPoly FpPoly::pow_mod(const BigInt &e, const FpPoly &m) const
 {
-    KEEL_CAS_ASSERT(!m.isZero() && m.hasP());
-    FpPoly result = constant(m.p_, 1);
+    KEEL_CAS_ASSERT(!m.is_zero() && m.has_p());
+    FpPoly result = constant(m.m_p, 1);
     FpPoly base = *this;
-    base.p_ = m.p_;
+    base.m_p = m.m_p;
     base = base % m;
     BigInt n = e;
     while (n.signum() > 0) {
         BigInt q2, r2;
-        BigInt::divMod(n, BigInt(2), q2, r2);
-        if (!r2.isZero())
+        BigInt::div_mod(n, BigInt(2), q2, r2);
+        if (!r2.is_zero())
             result = (result * base) % m;
         base = (base * base) % m;
         n = q2;
@@ -278,16 +289,16 @@ FpPoly FpPoly::powMod(const BigInt &e, const FpPoly &m) const
 keel::u64 FpPoly::eval(keel::u64 x0) const
 {
     keel::u64 acc = 0;
-    for (keel::usize i = c_.size(); i-- > 0;)
-        acc = addMod(mulMod(acc, x0 % p_, p_), c_[i], p_);
+    for (keel::usize i = m_c.size(); i-- > 0;)
+        acc = addMod(mulMod(acc, x0 % m_p, m_p), m_c[i], m_p);
     return acc;
 }
 
 bool operator==(const FpPoly &a, const FpPoly &b)
 {
-    if (a.isZero() || b.isZero())
-        return a.c_.empty() && b.c_.empty();
-    return a.p_ == b.p_ && a.c_ == b.c_;
+    if (a.is_zero() || b.is_zero())
+        return a.m_c.empty() && b.m_c.empty();
+    return a.m_p == b.m_p && a.m_c == b.m_c;
 }
 
 bool operator!=(const FpPoly &a, const FpPoly &b)
@@ -303,7 +314,7 @@ namespace {
 // g have degree d. Deterministic via the fixed-seed PRNG.
 void edf(const FpPoly &g, keel::i32 d, keel::Array<FpPoly> &out, keel::u64 &rng)
 {
-    KEEL_CAS_ASSERT(!g.isZero());
+    KEEL_CAS_ASSERT(!g.is_zero());
     if (g.deg() < d) {
         out.push_back(g);
         return;
@@ -320,17 +331,17 @@ void edf(const FpPoly &g, keel::i32 d, keel::Array<FpPoly> &out, keel::u64 &rng)
         for (keel::i32 i = 0; i <= degA; ++i)
             cs.push_back(fpNext(rng) % p);
         const FpPoly a(p, keel::move(cs));
-        if (a.isZero() || a.deg() == 0)
+        if (a.is_zero() || a.deg() == 0)
             continue;
         // exponent (p^d - 1)/2
-        BigInt e = BigInt::powUInt(BigInt(p), keel::as<keel::u64>(d));
+        BigInt e = BigInt::pow_u64(BigInt(p), keel::as<keel::u64>(d));
         e = (e - BigInt(1)) >> 1;
-        const FpPoly b = a.powMod(e, g);
+        const FpPoly b = a.pow_mod(e, g);
         const FpPoly h = FpPoly::gcd(b - FpPoly::constant(p, 1), g);
-        if (!h.isZero() && h.deg() > 0 && h.deg() < g.deg()) {
+        if (!h.is_zero() && h.deg() > 0 && h.deg() < g.deg()) {
             FpPoly q, r;
-            FpPoly::divMod(g, h, q, r);
-            KEEL_CAS_ASSERT(r.isZero());
+            FpPoly::div_mod(g, h, q, r);
+            KEEL_CAS_ASSERT(r.is_zero());
             edf(h, d, out, rng);
             edf(q, d, out, rng);
             return;
@@ -342,7 +353,7 @@ void edf(const FpPoly &g, keel::i32 d, keel::Array<FpPoly> &out, keel::u64 &rng)
 
 keel::Array<FpPoly> FpPoly::factor(const FpPoly &f)
 {
-    KEEL_CAS_ASSERT(f.hasP() && !f.isZero());
+    KEEL_CAS_ASSERT(f.has_p() && !f.is_zero());
     const keel::u64 p = f.p();
     keel::Array<FpPoly> out;
     if (f.deg() < 1)
@@ -352,17 +363,17 @@ keel::Array<FpPoly> FpPoly::factor(const FpPoly &f)
     FpPoly d = f.derivative();
     FpPoly g = FpPoly::gcd(f, d);
     FpPoly sf;
-    if (g.isOne() || g.isZero()) {
+    if (g.is_one() || g.is_zero()) {
         sf = f;
     } else {
         FpPoly q, r;
-        FpPoly::divMod(f, g, q, r);
-        KEEL_CAS_ASSERT(r.isZero());
+        FpPoly::div_mod(f, g, q, r);
+        KEEL_CAS_ASSERT(r.is_zero());
         sf = q;
     }
     if (sf.deg() < 1)
         return out;
-    sf = sf * invModP(sf.lc(), p); // monic
+    sf = sf * inv_mod_p(sf.lc(), p); // monic
 
     // Distinct-degree factorization: h tracks x^(p^k) mod sf.
     keel::u64 rng = 0x9E3779B97F4A7C15ULL;
@@ -371,7 +382,7 @@ keel::Array<FpPoly> FpPoly::factor(const FpPoly &f)
     keel::i32 degd = 0;
     while (rest.deg() >= 1) {
         ++degd;
-        h = h.powMod(BigInt(p), rest);
+        h = h.pow_mod(BigInt(p), rest);
         FpPoly fac = FpPoly::gcd(h - FpPoly::x(p), rest);
         if (fac.deg() > 0) {
             if (fac.deg() == degd)
@@ -379,8 +390,8 @@ keel::Array<FpPoly> FpPoly::factor(const FpPoly &f)
             else
                 edf(fac, degd, out, rng);
             FpPoly q, r;
-            FpPoly::divMod(rest, fac, q, r);
-            KEEL_CAS_ASSERT(r.isZero());
+            FpPoly::div_mod(rest, fac, q, r);
+            KEEL_CAS_ASSERT(r.is_zero());
             rest = q;
             h = h % rest;
         }
@@ -398,17 +409,17 @@ keel::Array<FpPoly> FpPoly::factor(const FpPoly &f)
     return out;
 }
 
-bool FpPoly::isIrreducible() const
+bool FpPoly::is_irreducible() const
 {
     if (deg() < 1)
         return false;
     FpPoly m = *this;
     if (m.lc() != 1)
-        m = m * invModP(m.lc(), p_);
+        m = m * inv_mod_p(m.lc(), m_p);
     // x^(p^d) == x (mod g)?
-    const BigInt pd = BigInt::powUInt(BigInt(p_), keel::as<keel::u64>(deg()));
-    const FpPoly h = FpPoly::x(p_).powMod(pd, m);
-    if ((h - FpPoly::x(p_)) % m != FpPoly())
+    const BigInt pd = BigInt::pow_u64(BigInt(m_p), keel::as<keel::u64>(deg()));
+    const FpPoly h = FpPoly::x(m_p).pow_mod(pd, m);
+    if ((h - FpPoly::x(m_p)) % m != FpPoly())
         return false;
     // gcd(x^(p^(d/q)) - x, g) == 1 for each prime q | d.
     keel::i32 dd = deg();
@@ -417,15 +428,15 @@ bool FpPoly::isIrreducible() const
             continue;
         while (dd % q == 0)
             dd /= q;
-        const BigInt pk = BigInt::powUInt(BigInt(p_), keel::as<keel::u64>(deg() / q));
-        const FpPoly hq = FpPoly::x(p_).powMod(pk, m);
-        if (!(FpPoly::gcd(hq - FpPoly::x(p_), m)).isOne())
+        const BigInt pk = BigInt::pow_u64(BigInt(m_p), keel::as<keel::u64>(deg() / q));
+        const FpPoly hq = FpPoly::x(m_p).pow_mod(pk, m);
+        if (!(FpPoly::gcd(hq - FpPoly::x(m_p), m)).is_one())
             return false;
     }
     if (dd > 1) {
-        const BigInt pk = BigInt::powUInt(BigInt(p_), keel::as<keel::u64>(deg() / dd));
-        const FpPoly hq = FpPoly::x(p_).powMod(pk, m);
-        if (!(FpPoly::gcd(hq - FpPoly::x(p_), m)).isOne())
+        const BigInt pk = BigInt::pow_u64(BigInt(m_p), keel::as<keel::u64>(deg() / dd));
+        const FpPoly hq = FpPoly::x(m_p).pow_mod(pk, m);
+        if (!(FpPoly::gcd(hq - FpPoly::x(m_p), m)).is_one())
             return false;
     }
     return true;

@@ -1,15 +1,16 @@
 #include <keel/core.h>
-#include <keel/cas/poly/groebner.hpp>
+#include "keel/cas/poly/groebner.h"
 
 #include "test_parse_helper.hpp"
-#include <keel/cas/core/simplify.hpp>
+#include "keel/cas/core/simplify.h"
 
 #include <gtest/gtest.h>
 
 #include <random>
 #include <vector>
+#include "cas_internal.h"
 
-namespace numkit::cas {
+namespace keel::cas {
 
 using namespace keel::cas;
 namespace {
@@ -34,28 +35,28 @@ TEST(GroebnerTest, LexAndGrevLexReducedBasisFixedVectors)
             parseExpr(c, "x - z^3"),
             parseExpr(c, "y - z^2")};
         const GroebnerResult gbLex =
-            groebnerBasis(c, gens, {x, y, z}, MonomialOrder::Lex);
-        ASSERT_TRUE(gbLex.proved()) << gbLex.reason.c_str();
+            groebner_basis(c, gens, {x, y, z}, MonomialOrder::Lex);
+        ASSERT_TRUE(gbLex.is_proved()) << gbLex.reason.c_str();
         ASSERT_EQ(gbLex.basis.size(), 2u);
         EXPECT_TRUE(
-            c.isZero(c.simplify(c.add({gbLex.basis[0], c.neg(parseExpr(c, "y - z^2"))}))));
+            c.is_zero(c.simplify(c.add({gbLex.basis[0], c.neg(parseExpr(c, "y - z^2"))}))));
         EXPECT_TRUE(
-            c.isZero(c.simplify(c.add({gbLex.basis[1], c.neg(parseExpr(c, "x - z^3"))}))));
+            c.is_zero(c.simplify(c.add({gbLex.basis[1], c.neg(parseExpr(c, "x - z^3"))}))));
 
         const GroebnerResult gbGrev =
-            groebnerBasis(c, gens, {x, y, z}, MonomialOrder::GrevLex);
-        ASSERT_TRUE(gbGrev.proved()) << gbGrev.reason.c_str();
+            groebner_basis(c, gens, {x, y, z}, MonomialOrder::GrevLex);
+        ASSERT_TRUE(gbGrev.is_proved()) << gbGrev.reason.c_str();
         ASSERT_EQ(gbGrev.basis.size(), 3u);
         // Every generator of Lex basis reduces to 0 modulo GrevLex basis and vice versa
         for (const Expr &g : gbLex.basis) {
-            EXPECT_TRUE(c.isZero(
-                polyReduceMulti(c, g, gbGrev.basis, {x, y, z},
-                                MonomialOrder::GrevLex)));
+            EXPECT_TRUE(c.is_zero(
+                keel::cas::detail::expr_or_null(poly_reduce_multi(c, g, gbGrev.basis, {x, y, z},
+                                MonomialOrder::GrevLex))));
         }
         for (const Expr &g : gbGrev.basis) {
-            EXPECT_TRUE(c.isZero(
-                polyReduceMulti(c, g, gbLex.basis, {x, y, z},
-                                MonomialOrder::Lex)));
+            EXPECT_TRUE(c.is_zero(
+                keel::cas::detail::expr_or_null(poly_reduce_multi(c, g, gbLex.basis, {x, y, z},
+                                MonomialOrder::Lex))));
         }
     }
 
@@ -67,12 +68,12 @@ TEST(GroebnerTest, LexAndGrevLexReducedBasisFixedVectors)
             parseExpr(c, "x^2 + y^2 - 5"),
             parseExpr(c, "x*y - 2")};
         const GroebnerResult gb =
-            groebnerBasis(c, gens, {x, y}, MonomialOrder::Lex);
-        ASSERT_TRUE(gb.proved()) << gb.reason.c_str();
+            groebner_basis(c, gens, {x, y}, MonomialOrder::Lex);
+        ASSERT_TRUE(gb.is_proved()) << gb.reason.c_str();
         ASSERT_EQ(gb.basis.size(), 2u);
-        EXPECT_TRUE(c.isZero(c.simplify(
+        EXPECT_TRUE(c.is_zero(c.simplify(
             c.add({gb.basis[0], c.neg(parseExpr(c, "y^4 - 5*y^2 + 4"))}))));
-        EXPECT_TRUE(c.isZero(c.simplify(
+        EXPECT_TRUE(c.is_zero(c.simplify(
             c.add({gb.basis[1], c.neg(parseExpr(c, "x + 1/2*y^3 - 5/2*y"))}))));
     }
 
@@ -83,8 +84,8 @@ TEST(GroebnerTest, LexAndGrevLexReducedBasisFixedVectors)
             parseExpr(c, "x^2 - y^2 - 3"),
             parseExpr(c, "x - y - 1")};
         const GroebnerResult gb =
-            groebnerBasis(c, gens, {x, y}, MonomialOrder::Lex);
-        ASSERT_TRUE(gb.proved()) << gb.reason.c_str();
+            groebner_basis(c, gens, {x, y}, MonomialOrder::Lex);
+        ASSERT_TRUE(gb.is_proved()) << gb.reason.c_str();
         ASSERT_EQ(gb.basis.size(), 1u);
         EXPECT_EQ(gb.basis[0], c.one());
     }
@@ -95,12 +96,12 @@ TEST(GroebnerTest, LexAndGrevLexReducedBasisFixedVectors)
             parseExpr(c, "x^2 + y^2 - 1"),
             parseExpr(c, "x - y")};
         const GroebnerResult gb =
-            groebnerBasis(c, gens, {x, y}, MonomialOrder::Lex);
-        ASSERT_TRUE(gb.proved());
+            groebner_basis(c, gens, {x, y}, MonomialOrder::Lex);
+        ASSERT_TRUE(gb.is_proved());
         // x^3 + y^3 mod <y^2 - 1/2, x - y> == 2*y^3 == y
-        const Expr rem = polyReduceMulti(
-            c, parseExpr(c, "x^3 + y^3"), gb.basis, {x, y}, MonomialOrder::Lex);
-        EXPECT_EQ(c.toString(rem), "y");
+        const Expr rem = keel::cas::detail::expr_or_null(poly_reduce_multi(
+            c, parseExpr(c, "x^3 + y^3"), gb.basis, {x, y}, MonomialOrder::Lex));
+        EXPECT_EQ(c.to_string(rem), "y");
     }
 }
 
@@ -137,21 +138,21 @@ TEST(GroebnerTest, PropertyIdealMembershipAndCanonicalUniqueness)
         const Expr g3 = c.expand(c.add({f3, c.mul({f1, f2}), c.neg(c.mul({f1, f2}))}));
 
         const GroebnerResult gb =
-            groebnerBasis(c, {g1, g2, g3}, vars, MonomialOrder::Lex);
-        ASSERT_TRUE(gb.proved()) << gb.reason.c_str();
+            groebner_basis(c, {g1, g2, g3}, vars, MonomialOrder::Lex);
+        ASSERT_TRUE(gb.is_proved()) << gb.reason.c_str();
         ASSERT_EQ(gb.basis.size(), 3u);
         // Unique reduced monic Groebner basis of the maximal ideal <x-x0, y-y0, z-z0>
-        EXPECT_TRUE(c.isZero(c.simplify(c.add({gb.basis[0], c.neg(f3)}))));
-        EXPECT_TRUE(c.isZero(c.simplify(c.add({gb.basis[1], c.neg(f2)}))));
-        EXPECT_TRUE(c.isZero(c.simplify(c.add({gb.basis[2], c.neg(f1)}))));
+        EXPECT_TRUE(c.is_zero(c.simplify(c.add({gb.basis[0], c.neg(f3)}))));
+        EXPECT_TRUE(c.is_zero(c.simplify(c.add({gb.basis[1], c.neg(f2)}))));
+        EXPECT_TRUE(c.is_zero(c.simplify(c.add({gb.basis[2], c.neg(f1)}))));
 
         // Random combination h = (x + y)*g1 + (z - 1)*g2 must reduce to 0 modulo gb.basis
         const Expr h = c.expand(c.add(
             {c.mul({c.add({x, y}), g1}),
              c.mul({c.add({z, c.number(-1)}), g2})}));
         const Expr rem =
-            polyReduceMulti(c, h, gb.basis, vars, MonomialOrder::Lex);
-        EXPECT_TRUE(c.isZero(rem));
+            keel::cas::detail::expr_or_null(poly_reduce_multi(c, h, gb.basis, vars, MonomialOrder::Lex));
+        EXPECT_TRUE(c.is_zero(rem));
     }
 }
 
@@ -166,15 +167,15 @@ TEST(GroebnerTest, BoundaryAndInvalidInputs)
     const Expr y = c.symbol("y");
 
     // Empty generator list -> zero ideal {0}
-    const GroebnerResult gbZero = groebnerBasis(c, {c.zero()}, {x, y});
-    ASSERT_TRUE(gbZero.proved());
+    const GroebnerResult gbZero = groebner_basis(c, {c.zero()}, {x, y});
+    ASSERT_TRUE(gbZero.is_proved());
     ASSERT_EQ(gbZero.basis.size(), 1u);
-    EXPECT_TRUE(c.isZero(gbZero.basis[0]));
+    EXPECT_TRUE(c.is_zero(gbZero.basis[0]));
 
     // Duplicate variables or non-polynomial input -> Unevaluated
-    EXPECT_FALSE(groebnerBasis(c, {x}, {x, x}).proved());
-    EXPECT_FALSE(groebnerBasis(c, {parseExpr(c, "sin(x)")}, {x}).proved());
-    EXPECT_TRUE(polyReduceMulti(c, parseExpr(c, "sin(x)"), {x}, {x}).isNull());
+    EXPECT_FALSE(groebner_basis(c, {x}, {x, x}).is_proved());
+    EXPECT_FALSE(groebner_basis(c, {parseExpr(c, "sin(x)")}, {x}).is_proved());
+    EXPECT_TRUE(keel::cas::detail::expr_or_null(poly_reduce_multi(c, parseExpr(c, "sin(x)"), {x}, {x})).is_null());
 }
 
 // ============================================================================
@@ -189,17 +190,17 @@ TEST(GroebnerTest, MultivariateGcdAndFactorFixedVectors)
     const Expr z = c.symbol("z");
 
     auto samePoly = [&](Expr a, Expr b) {
-        return c.isZero(c.expand(c.add({a, c.neg(b)})));
+        return c.is_zero(c.expand(c.add({a, c.neg(b)})));
     };
 
     // 1. Bivariate and trivariate GCD fixed vectors
     {
         const Expr f = parseExpr(c, "x^2 - y^2");
         const Expr g = parseExpr(c, "x^2 + 2*x*y + y^2");
-        const Expr d = gcdMulti(c, f, g, {x, y});
-        ASSERT_FALSE(d.isNull());
+        const Expr d = keel::cas::detail::expr_or_null(gcd_multi(c, f, g, {x, y}));
+        ASSERT_FALSE(d.is_null());
         EXPECT_TRUE(samePoly(d, parseExpr(c, "x + y")))
-            << "got: " << c.toString(d).c_str();
+            << "got: " << c.to_string(d).c_str();
 
         // Trivariate GCD with monomial factor:
         // f3 = 6*x^2*y*(x + y + z)*(x - 2*y + 3*z)
@@ -209,14 +210,14 @@ TEST(GroebnerTest, MultivariateGcdAndFactorFixedVectors)
             parseExpr(c, "6*x^2*y*(x + y + z)*(x - 2*y + 3*z)"));
         const Expr g3 = c.expand(
             parseExpr(c, "9*x*y^2*(x + y + z)*(2*x + y - z)"));
-        const Expr d3 = gcdMulti(c, f3, g3);
-        ASSERT_FALSE(d3.isNull());
+        const Expr d3 = keel::cas::detail::expr_or_null(gcd_multi(c, f3, g3));
+        ASSERT_FALSE(d3.is_null());
         EXPECT_TRUE(samePoly(d3, parseExpr(c, "x*y*(x + y + z)")))
-            << "got: " << c.toString(d3).c_str();
+            << "got: " << c.to_string(d3).c_str();
 
         // Exact division check
-        const Expr q3 = divExactMulti(c, f3, d3);
-        ASSERT_FALSE(q3.isNull());
+        const Expr q3 = keel::cas::detail::expr_or_null(div_exact_multi(c, f3, d3));
+        ASSERT_FALSE(q3.is_null());
         EXPECT_TRUE(samePoly(q3, parseExpr(c, "6*x*(x - 2*y + 3*z)")));
     }
 
@@ -224,8 +225,8 @@ TEST(GroebnerTest, MultivariateGcdAndFactorFixedVectors)
     //    (a) Difference of fourth powers: x^4 - y^4 = (x - y)*(x + y)*(x^2 + y^2)
     {
         const Expr f = parseExpr(c, "x^4 - y^4");
-        const FactorMultiResult res = factorMulti(c, f, {x, y});
-        ASSERT_TRUE(res.proved()) << res.reason.c_str();
+        const FactorMultiResult res = factor_multi(c, f, {x, y});
+        ASSERT_TRUE(res.is_proved()) << res.reason.c_str();
         EXPECT_EQ(res.content, Rational(keel::i64{1}));
         EXPECT_EQ(res.factors.size(), 3u);
         for (const auto &it : res.factors)
@@ -238,8 +239,8 @@ TEST(GroebnerTest, MultivariateGcdAndFactorFixedVectors)
     {
         const Expr f = c.expand(
             parseExpr(c, "3*x*(x + 2*y - 1)^2*(x^2 - y + 2)"));
-        const FactorMultiResult res = factorMulti(c, f, {x, y});
-        ASSERT_TRUE(res.proved()) << res.reason.c_str();
+        const FactorMultiResult res = factor_multi(c, f, {x, y});
+        ASSERT_TRUE(res.is_proved()) << res.reason.c_str();
         EXPECT_EQ(res.content, Rational(keel::i64{3}));
         ASSERT_EQ(res.factors.size(), 3u);
         EXPECT_TRUE(samePoly(res.expr, f));
@@ -250,8 +251,8 @@ TEST(GroebnerTest, MultivariateGcdAndFactorFixedVectors)
     {
         const Expr f = c.expand(
             parseExpr(c, "(x*y + z + 1)*(x^2 + y^2 - z)"));
-        const FactorMultiResult res = factorMulti(c, f, {x, y, z});
-        ASSERT_TRUE(res.proved()) << res.reason.c_str();
+        const FactorMultiResult res = factor_multi(c, f, {x, y, z});
+        ASSERT_TRUE(res.is_proved()) << res.reason.c_str();
         EXPECT_EQ(res.factors.size(), 2u);
         EXPECT_TRUE(samePoly(res.expr, f));
     }
@@ -261,8 +262,8 @@ TEST(GroebnerTest, MultivariateGcdAndFactorFixedVectors)
     {
         const Expr f = c.expand(parseExpr(
             c, "(x^2 + x*y + 2*y^2 + 1)*(2*x^2 - x*y + y^2 - 3)"));
-        const FactorMultiResult res = factorMulti(c, f, {x, y});
-        ASSERT_TRUE(res.proved()) << res.reason.c_str();
+        const FactorMultiResult res = factor_multi(c, f, {x, y});
+        ASSERT_TRUE(res.is_proved()) << res.reason.c_str();
         EXPECT_EQ(res.content, Rational(keel::i64{2}));
         EXPECT_EQ(res.factors.size(), 2u);
         EXPECT_TRUE(samePoly(res.expr, f));
@@ -304,15 +305,15 @@ TEST(GroebnerTest, PropertyMultivariateGcdAndFactorRoundTrip)
 
         const Expr f = c.expand(c.mul({p1, p2}));
         const Expr g = c.expand(c.mul({p1, p3}));
-        const Expr d = gcdMulti(c, f, g, {x, y, z});
-        ASSERT_FALSE(d.isNull());
+        const Expr d = keel::cas::detail::expr_or_null(gcd_multi(c, f, g, {x, y, z}));
+        ASSERT_FALSE(d.is_null());
         // p1 must divide d
-        EXPECT_FALSE(divExactMulti(c, d, p1, {x, y, z}).isNull());
+        EXPECT_FALSE(keel::cas::detail::expr_or_null(div_exact_multi(c, d, p1, {x, y, z})).is_null());
 
         const Expr prod = c.expand(c.mul({c.pow(p1, c.number(2)), p3}));
-        const FactorMultiResult fac = factorMulti(c, prod, {x, y, z});
-        ASSERT_TRUE(fac.proved()) << fac.reason.c_str();
-        EXPECT_TRUE(c.isZero(c.expand(c.add({fac.expr, c.neg(prod)}))));
+        const FactorMultiResult fac = factor_multi(c, prod, {x, y, z});
+        ASSERT_TRUE(fac.is_proved()) << fac.reason.c_str();
+        EXPECT_TRUE(c.is_zero(c.expand(c.add({fac.expr, c.neg(prod)}))));
         int totalMult = 0;
         for (const auto &it : fac.factors)
             totalMult += it.multiplicity;
@@ -321,4 +322,4 @@ TEST(GroebnerTest, PropertyMultivariateGcdAndFactorRoundTrip)
 }
 
 } // namespace
-} // namespace numkit::cas
+} // namespace keel::cas

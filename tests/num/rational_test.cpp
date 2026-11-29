@@ -1,5 +1,5 @@
 #include <keel/core.h>
-#include <keel/cas/num/rational.hpp>
+#include "keel/cas/core/budget.h"
 
 #include <limits>
 #include <numeric>
@@ -59,9 +59,9 @@ const BinCase kCases[] = {
 
 void expectCanonical(const Rational &v)
 {
-    EXPECT_FALSE(v.den().isNegative());
+    EXPECT_FALSE(v.den().is_negative());
     EXPECT_EQ(BigInt::gcd(v.num().abs(), v.den()), BigInt(1));
-    if (v.isZero())
+    if (v.is_zero())
         EXPECT_EQ(v.den(), BigInt(1));
 }
 
@@ -75,11 +75,11 @@ TEST(RationalConstruction, Canonicalizes)
     EXPECT_EQ(Rational(BigInt(-2), BigInt(4)), parseR("-1/2"));
     EXPECT_EQ(Rational(BigInt(0), BigInt(-5)), Rational(0));
     EXPECT_EQ(Rational(BigInt(0), BigInt(7)).den(), BigInt(1));
-    EXPECT_EQ(Rational(BigInt(6), BigInt(3)).toString(), "2");
-    EXPECT_EQ(Rational(BigInt(9223372036854775807LL), BigInt(1)).toString(),
+    EXPECT_EQ(Rational(BigInt(6), BigInt(3)).to_string(), "2");
+    EXPECT_EQ(Rational(BigInt(9223372036854775807LL), BigInt(1)).to_string(),
               "9223372036854775807");
     EXPECT_EQ((Rational(parse("340282366920938463463374607431768211456"),
-                        parse("9223372036854775808"))).toString(),
+                        parse("9223372036854775808"))).to_string(),
               "36893488147419103232"); // 2^128 / 2^63 = 2^65
 
     expectCanonical(Rational(BigInt(-2), BigInt(4)));
@@ -90,29 +90,31 @@ TEST(RationalConstruction, Canonicalizes)
 TEST(RationalConstruction, ZeroHandling)
 {
     Rational z;
-    EXPECT_TRUE(z.isZero());
+    EXPECT_TRUE(z.is_zero());
     EXPECT_EQ(z.signum(), 0);
-    EXPECT_EQ(z.toString(), "0");
+    EXPECT_EQ(z.to_string(), "0");
     EXPECT_EQ(z.num(), BigInt(0));
     EXPECT_EQ(z.den(), BigInt(1));
 }
 
 TEST(RationalParse, ValidAndInvalid)
 {
-    Rational v;
-    EXPECT_TRUE(Rational::tryParse(v, "-3/4"));
-    EXPECT_EQ(v, Rational(BigInt(-3), BigInt(4)));
-    EXPECT_TRUE(Rational::tryParse(v, "007"));
-    EXPECT_EQ(v, Rational(7));
-    EXPECT_TRUE(Rational::tryParse(v, "-2/4"));
-    EXPECT_EQ(v, parseR("-1/2"));
-    EXPECT_FALSE(Rational::tryParse(v, ""));
-    EXPECT_FALSE(Rational::tryParse(v, "3/0"));
-    EXPECT_FALSE(Rational::tryParse(v, "1/"));
-    EXPECT_FALSE(Rational::tryParse(v, "/2"));
-    EXPECT_FALSE(Rational::tryParse(v, "1/2/3"));
-    EXPECT_FALSE(Rational::tryParse(v, "a/b"));
-    EXPECT_FALSE(Rational::tryParse(v, "3/-4")); // denominator must be unsigned
+    auto v1 = Rational::parse("-3/4");
+    ASSERT_TRUE(v1.is_ok());
+    EXPECT_EQ(v1.value(), Rational(BigInt(-3), BigInt(4)));
+    auto v2 = Rational::parse("007");
+    ASSERT_TRUE(v2.is_ok());
+    EXPECT_EQ(v2.value(), Rational(7));
+    auto v3 = Rational::parse("-2/4");
+    ASSERT_TRUE(v3.is_ok());
+    EXPECT_EQ(v3.value(), parseR("-1/2"));
+    EXPECT_TRUE(Rational::parse("").is_err());
+    EXPECT_TRUE(Rational::parse("3/0").is_err());
+    EXPECT_TRUE(Rational::parse("1/").is_err());
+    EXPECT_TRUE(Rational::parse("/2").is_err());
+    EXPECT_TRUE(Rational::parse("1/2/3").is_err());
+    EXPECT_TRUE(Rational::parse("a/b").is_err());
+    EXPECT_TRUE(Rational::parse("3/-4").is_err()); // denominator must be unsigned
 }
 
 TEST(RationalFixed, PythonOracleVectors)
@@ -120,10 +122,10 @@ TEST(RationalFixed, PythonOracleVectors)
     for (const BinCase &c : kCases) {
         const Rational a = parseR(c.a);
         const Rational b = parseR(c.b);
-        ASSERT_EQ((a + b).toString(), c.sum) << "a=" << c.a << " b=" << c.b;
-        ASSERT_EQ((a - b).toString(), c.diff) << "a=" << c.a << " b=" << c.b;
-        ASSERT_EQ((a * b).toString(), c.prod) << "a=" << c.a << " b=" << c.b;
-        ASSERT_EQ((a / b).toString(), c.quot) << "a=" << c.a << " b=" << c.b;
+        ASSERT_EQ((a + b).to_string(), c.sum) << "a=" << c.a << " b=" << c.b;
+        ASSERT_EQ((a - b).to_string(), c.diff) << "a=" << c.a << " b=" << c.b;
+        ASSERT_EQ((a * b).to_string(), c.prod) << "a=" << c.a << " b=" << c.b;
+        ASSERT_EQ((a / b).to_string(), c.quot) << "a=" << c.a << " b=" << c.b;
     }
 }
 
@@ -147,7 +149,7 @@ TEST(RationalProperty, FieldAxioms)
         EXPECT_EQ(a * Rational(1), a);
         EXPECT_EQ(a * Rational(0), Rational(0));
         EXPECT_EQ(-(-a), a);
-        if (!b.isZero()) {
+        if (!b.is_zero()) {
             EXPECT_EQ((a / b) * b, a);
         }
         EXPECT_EQ(a == b, !(a < b) && !(a > b));
@@ -155,7 +157,7 @@ TEST(RationalProperty, FieldAxioms)
         EXPECT_EQ(a <= b, (a < b) || (a == b));
         expectCanonical(a + b);
         expectCanonical(a * b);
-        if (!b.isZero())
+        if (!b.is_zero())
             expectCanonical(a / b);
     }
 }
@@ -169,8 +171,8 @@ TEST(RationalProperty, SmallRangeAgainstInt64)
         const keel::i64 bn = static_cast<keel::i64>(nextU64(state) % 2000) - 1000;
         const keel::i64 bd = static_cast<keel::i64>(nextU64(state) % 2000) + 1;
 
-        const Rational a(an, ad);
-        const Rational b(bn, bd);
+        const Rational a{BigInt(an), BigInt(ad)};
+        const Rational b{BigInt(bn), BigInt(bd)};
 
         // Exact int64 oracle: cross-multiplied sums/products stay in range.
         const keel::i64 sumN = an * bd + bn * ad;
@@ -178,8 +180,8 @@ TEST(RationalProperty, SmallRangeAgainstInt64)
         const keel::i64 g = std::gcd(sumN, sumD); // gcd of absolutes
         EXPECT_EQ(a + b, Rational(BigInt(sumN / g), BigInt(sumD / g)));
 
-        EXPECT_EQ(a < b, an * static_cast<keel::i64>(bd) <
-                             bn * static_cast<keel::i64>(ad));
+        EXPECT_EQ((a < b), (an * static_cast<keel::i64>(bd) <
+                            bn * static_cast<keel::i64>(ad)));
     }
 }
 
@@ -188,21 +190,18 @@ TEST(RationalProperty, StringRoundTrip)
     keel::u64 state = 0x13579BDF2468ACE0ULL;
     for (int iter = 0; iter < 10000; ++iter) {
         const Rational a = randomRational(state, 4);
-        Rational back;
-        ASSERT_TRUE(Rational::tryParse(back, a.toString()));
-        ASSERT_EQ(back, a);
+        auto back = Rational::parse(a.to_string());
+        ASSERT_TRUE(back.is_ok());
+        ASSERT_EQ(back.value(), a);
     }
 }
 
 TEST(RationalFits, Int64Boundary)
 {
-    keel::i64 out = 0;
-    EXPECT_TRUE(Rational(42).fitsInt64(out));
-    EXPECT_EQ(out, 42);
-    EXPECT_TRUE(parseR("-9223372036854775808").fitsInt64(out));
-    EXPECT_EQ(out, keel::Limits<keel::i64>::kMin);
-    EXPECT_FALSE(parseR("1/2").fitsInt64(out));
-    EXPECT_FALSE(parseR("9223372036854775808").fitsInt64(out));
-    EXPECT_EQ(Rational(keel::Limits<keel::i64>::kMin).toString(),
+    EXPECT_EQ(Rational(42).to_i64().value(), 42);
+    EXPECT_EQ(parseR("-9223372036854775808").to_i64().value(), keel::Limits<keel::i64>::kMin);
+    EXPECT_TRUE(parseR("1/2").to_i64().is_err());
+    EXPECT_TRUE(parseR("9223372036854775808").to_i64().is_err());
+    EXPECT_EQ(Rational(keel::Limits<keel::i64>::kMin).to_string(),
               "-9223372036854775808");
 }

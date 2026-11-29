@@ -55,7 +55,7 @@ TEST(ParserVector, NumbersFoldCanonically)
     EXPECT_EQ(P(c, "0.0009765625"), c.number(rat(1, 1024)));
     EXPECT_EQ(P(c, "0.0"), c.zero());
     EXPECT_EQ(P(c, "2.0"), c.number(keel::i64{2}));
-    EXPECT_EQ(c.toString(P(c, "99999999999999999999999999")),
+    EXPECT_EQ(c.to_string(P(c, "99999999999999999999999999")),
               "99999999999999999999999999");
 }
 
@@ -119,11 +119,11 @@ TEST(ParserVector, FunctionsAndSymbols)
 TEST(ParserVector, PrintedCanonicalForms)
 {
     Ctx c;
-    EXPECT_EQ(c.toString(P(c, "1/2")), "1/2");
-    EXPECT_EQ(c.toString(P(c, "x + 1 + 2")), "3 + x");
-    EXPECT_EQ(c.toString(P(c, "2^3^2")), "512");
-    EXPECT_EQ(c.toString(P(c, "0.5*x")), "1/2*x");
-    EXPECT_EQ(c.toString(P(c, "0.25*x^2 + 0.5*x")), "1/4*x^2 + 1/2*x");
+    EXPECT_EQ(c.to_string(P(c, "1/2")), "1/2");
+    EXPECT_EQ(c.to_string(P(c, "x + 1 + 2")), "3 + x");
+    EXPECT_EQ(c.to_string(P(c, "2^3^2")), "512");
+    EXPECT_EQ(c.to_string(P(c, "0.5*x")), "1/2*x");
+    EXPECT_EQ(c.to_string(P(c, "0.25*x^2 + 0.5*x")), "1/4*x^2 + 1/2*x");
 }
 
 // ── property: print -> parse round-trip into the same node ──────
@@ -135,10 +135,10 @@ TEST(ParserVector, PrintedCanonicalForms)
 Expr powSafe(Ctx &c, Expr base, Expr exp)
 {
     assert(c.kind(exp) == keel::cas::NodeKind::Number);
-    if (c.isZero(base)) {
-        keel::i64 n = 0;
-        const Rational &e = c.numberValue(exp);
-        if (!(e.den() == BigInt(1)) || !e.num().fitsInt64(n) || n < 0)
+    if (c.is_zero(base)) {
+        const Rational &e = c.number_value(exp);
+        const auto n = e.num().to_i64();
+        if (!(e.den() == BigInt(1)) || n.is_err() || n.value() < 0)
             base = c.symbol("x");
     }
     return c.pow(base, exp);
@@ -202,14 +202,10 @@ TEST(ParserProperty, PrintParseRoundTripSameNode)
     keel::u64 st = 0x9E3779B97F4A7C15ULL;
     for (int i = 0; i < 20000; ++i) {
         const Expr e = randomExpr(c, st, 4, x, y);
-        const std::string s(c.toString(e).as_ref());
-        Expr p;
-        try {
-            p = keel::cas::parseExpr(c, s);
-        } catch (const ParseError &err) {
-            FAIL() << "round-trip parse failed on '" << s << "': " << err.what();
-        }
-        ASSERT_EQ(p, e) << "round-trip changed the node for '" << s << "'";
+        const std::string s(c.to_string(e).as_ref());
+        const auto p = keel::cas::parse_expr(c, s);
+        ASSERT_TRUE(p.is_ok()) << "round-trip parse failed on '" << s << "': " << p.error().message.as_ref();
+        ASSERT_EQ(p.value(), e) << "round-trip changed the node for '" << s << "'";
     }
 }
 
@@ -227,7 +223,7 @@ TEST(ParserProperty, FractionalPowersRoundTrip)
             static_cast<keel::i64>(nextU64(st) % 4) + 1;
         const Expr e = c.pow(nextU64(st) & 1 ? x : f,
                              c.number(Rational(BigInt(num), BigInt(den))));
-        const std::string s(c.toString(e).as_ref());
+        const std::string s(c.to_string(e).as_ref());
         ASSERT_EQ(keel::cas::parseExpr(c, s), e)
             << "round-trip broke on '" << s << "'";
     }
@@ -245,10 +241,9 @@ TEST(ParserBoundary, RejectsMalformedInput)
         "1/(",   "foo(,",  "3.4.5",
     };
     for (const char *s : bad) {
-        try {
-            keel::cas::parseExpr(c, s);
+        const auto r = keel::cas::parse_expr(c, s);
+        if (r.is_ok()) {
             ADD_FAILURE() << "expected ParseError on: '" << s << "'";
-        } catch (const ParseError &) {
         }
     }
 }
@@ -256,26 +251,24 @@ TEST(ParserBoundary, RejectsMalformedInput)
 TEST(ParserBoundary, ErrorPositionsAndMessages)
 {
     Ctx c;
-    try {
-        keel::cas::parseExpr(c, "x +");
-        FAIL() << "expected ParseError";
-    } catch (const ParseError &e) {
-        EXPECT_EQ(e.pos(), 3);
+    {
+        const auto r = keel::cas::parse_expr(c, "x +");
+        ASSERT_TRUE(r.is_err());
+        EXPECT_EQ(r.error().pos, 3u);
     }
-    try {
-        keel::cas::parseExpr(c, "@");
-        FAIL() << "expected ParseError";
-    } catch (const ParseError &e) {
-        EXPECT_EQ(e.pos(), 0);
-        EXPECT_NE(std::string(e.what()).find("unexpected character"),
-                  std::string::npos);
+    {
+        const auto r = keel::cas::parse_expr(c, "@");
+        ASSERT_TRUE(r.is_err());
+        EXPECT_EQ(r.error().pos, 0u);
+        EXPECT_NE(r.error().message.as_ref().find("unexpected character"),
+                  keel::kInvalidIndex);
     }
-    try {
-        keel::cas::parseExpr(c, "x + 0.3");
-        FAIL() << "expected ParseError";
-    } catch (const ParseError &e) {
-        EXPECT_EQ(e.pos(), 4);
-        EXPECT_NE(std::string(e.what()).find("fraction"), std::string::npos);
+    {
+        const auto r = keel::cas::parse_expr(c, "x + 0.3");
+        ASSERT_TRUE(r.is_err());
+        EXPECT_EQ(r.error().pos, 4u);
+        EXPECT_NE(r.error().message.as_ref().find("fraction"),
+                  keel::kInvalidIndex);
     }
 }
 

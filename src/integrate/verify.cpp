@@ -1,12 +1,14 @@
 // integrate/verify.cpp — Tier-2a certified interval evaluation.
 #include "keel/core.h"
 #include "keel/hash_map.h"
-#include "keel/cas/integrate/verify.hpp"
+#include "keel/cas/integrate/verify.h"
 
-#include "keel/cas/poly/sturm.hpp"
-#include "keel/cas/poly/upoly.hpp"
+#include "keel/cas/poly/sturm.h"
+#include "keel/cas/poly/upoly.h"
 
 #include "keel/static_array.h"
+
+#include "cas_internal.h"
 
 namespace keel::cas {
 namespace {
@@ -90,8 +92,8 @@ RIval qRoot(const Rational &r, keel::i64 q)
         // toward the root of r/r.den^(q-1), wrong for every
         // non-integer rational; see
         // bugs/../tier2a-zero-divisor-fractional-pow)
-        if (BigInt::powUInt(mid.num(), qe) * r.den() <=
-            r.num() * BigInt::powUInt(mid.den(), qe))
+        if (BigInt::pow_u64(mid.num(), qe) * r.den() <=
+            r.num() * BigInt::pow_u64(mid.den(), qe))
             lo = mid;
         else
             hi = mid;
@@ -113,8 +115,8 @@ bool iPowRatPos(const RIval &a, keel::i64 p, keel::i64 q, RIval &out)
     const RIval rl = zeroLo ? RIval{Rational(0), Rational(0)} : qRoot(a.lo, q);
     const RIval rh = qRoot(a.hi, q);
     auto fracPow = [](const Rational &x, keel::u64 e) {
-        return Rational(BigInt::powUInt(x.num(), e),
-                        BigInt::powUInt(x.den(), e));
+        return Rational(BigInt::pow_u64(x.num(), e),
+                        BigInt::pow_u64(x.den(), e));
     };
     RIval base{fracPow(rl.lo, pe), fracPow(rh.hi, pe)};
     if (p >= 0) {
@@ -140,11 +142,11 @@ bool evalRootOf(const Ctx &c, Expr e, RootOfCache &cache, RIval &out)
         out = *hit;
         return true;
     }
-    const keel::Array<Rational> &poly = c.rootOfPoly(e);
-    const keel::i32 index = c.rootOfIndex(e);
-    UPoly p = UPoly(poly.clone()).squarefreePart();
-    p.makeMonic();
-    const keel::Array<RootInterval> ivs = isolateRealRoots(p);
+    const keel::ArrayRef<Rational> poly = c.root_of_poly(e);
+    const keel::i32 index = c.root_of_index(e);
+    UPoly p = UPoly(poly).squarefree_part();
+    p.make_monic();
+    const keel::Array<RootInterval> ivs = isolate_real_roots(p);
     if (index < 0 || index >= keel::as<keel::i32>(ivs.size()))
         return false; // complex root or out of range: Unknown
         // (deliberately NOT cached: the enclosing evalIval fails the
@@ -155,7 +157,7 @@ bool evalRootOf(const Ctx &c, Expr e, RootOfCache &cache, RIval &out)
     // coefficient errors); polynomial-cascade overestimation stays
     // orders of magnitude below any true difference.
     const RootInterval iv =
-        refineRoot(p, ivs[keel::as<keel::usize>(index)],
+        refine_root(p, ivs[keel::as<keel::usize>(index)],
                    Rational(keel::i64{1}, BigInt(1) << 24));
     out = {iv.lo, iv.hi};
     cache.try_insert(c.id(e), out);
@@ -170,7 +172,7 @@ bool evalIval(const Ctx &c, Expr e, Expr var, const Rational &x0,
 {
     switch (c.kind(e)) {
     case NodeKind::Number:
-        out = {c.numberValue(e), c.numberValue(e)};
+        out = {c.number_value(e), c.number_value(e)};
         return true;
     case NodeKind::Symbol:
         if (!(e == var))
@@ -185,9 +187,9 @@ bool evalIval(const Ctx &c, Expr e, Expr var, const Rational &x0,
             return false;
         if (c.kind(c.child(e, 1)) != NodeKind::Number)
             return false;
-        const Rational &v = c.numberValue(c.child(e, 1));
+        const Rational &v = c.number_value(c.child(e, 1));
         keel::i64 p = 0;
-        if (v.den() == BigInt(1) && v.num().fitsInt64(p)) {
+        if (v.den() == BigInt(1) && detail::fits_i64_into(v.num(), p)) {
             if (p < -64 || p > 64)
                 return false;
             if (p < 0 && containsZero(base))
@@ -196,8 +198,8 @@ bool evalIval(const Ctx &c, Expr e, Expr var, const Rational &x0,
             return true;
         }
         keel::i64 q = 0;
-        if (!v.den().fitsInt64(q) || q <= 0 || q > 16 ||
-            !v.num().fitsInt64(p) || p < -64 || p > 64)
+        if (!detail::fits_i64_into(v.den(), q) || q <= 0 || q > 16 ||
+            !detail::fits_i64_into(v.num(), p) || p < -64 || p > 64)
             return false;
         if (base.lo < Rational(keel::i64{0}) ||
             (base.lo == Rational(keel::i64{0}) && p < 0))
@@ -211,7 +213,7 @@ bool evalIval(const Ctx &c, Expr e, Expr var, const Rational &x0,
                                   Rational(keel::i64{0})}
                           : RIval{Rational(keel::i64{1}),
                                   Rational(keel::i64{1})};
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             RIval v;
             if (!evalIval(c, c.child(e, i), var, x0, cache, v))
                 return false;
@@ -232,9 +234,9 @@ bool disjoint(const RIval &a, const RIval &b)
 
 } // namespace
 
-Tier2aStatus tier2aFormCheck(Ctx &c, Expr F, Expr f, Expr var)
+Tier2aStatus tier2a_form_check(Ctx &c, Expr F, Expr f, Expr var)
 {
-    if (F.isNull())
+    if (F.is_null())
         return Tier2aStatus::Unknown;
     const Expr dF = c.diff(F, var);
 

@@ -1,13 +1,15 @@
 #include "keel/core.h"
-#include "keel/cas/transform/laplace.hpp"
+#include "keel/cas/transform/laplace.h"
 
-#include "keel/cas/core/simplify.hpp"
-#include "keel/cas/integrate/ratint.hpp"
-#include "keel/cas/linalg/symmatrix.hpp"
-#include "keel/cas/poly/zassenhaus.hpp"
+#include "keel/cas/core/simplify.h"
+#include "keel/cas/integrate/ratint.h"
+#include "keel/cas/linalg/symmatrix.h"
+#include "keel/cas/poly/zassenhaus.h"
 
 #include "keel/array.h"
 #include "keel/string.h"
+
+#include "cas_internal.h"
 
 namespace keel::cas {
 namespace {
@@ -16,7 +18,7 @@ bool checkLaplaceBudget(const Ctx &c, Budget *budget, keel::String &reasonOut)
 {
     if (!budget)
         return true;
-    if (!budget->step() || !budget->recordArenaBytes(c.nodeCount() * 32)) {
+    if (!budget->step() || !budget->record_arena_bytes(c.node_count() * 32)) {
         reasonOut.assign(budget->status() == BudgetStatus::StepExhausted
                         ? "step budget exhausted"
                         : "arena byte budget exhausted");
@@ -27,11 +29,11 @@ bool checkLaplaceBudget(const Ctx &c, Budget *budget, keel::String &reasonOut)
 
 bool mentionsSymbol(const Ctx &c, Expr e, Expr var)
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
     if (e == var)
         return true;
-    for (keel::usize i = 0; i < c.childCount(e); ++i)
+    for (keel::usize i = 0; i < c.child_count(e); ++i)
         if (mentionsSymbol(c, c.child(e, i), var))
             return true;
     return false;
@@ -50,7 +52,7 @@ Rational halfIntGammaCoeff(keel::i64 k)
 {
     const BigInt num = factorialBigInt(2 * k);
     const BigInt den =
-        BigInt::powUInt(BigInt(4), keel::as<keel::u64>(k)) *
+        BigInt::pow_u64(BigInt(4), keel::as<keel::u64>(k)) *
         factorialBigInt(k);
     return Rational(num, den);
 }
@@ -59,18 +61,18 @@ Rational halfIntGammaCoeff(keel::i64 k)
 // prod_i p_i^(k_i * exp) so that e.g. 4^(1/2) -> 2 and 8^(1/2) -> 2*2^(1/2).
 Expr factorPosRationalPower(Ctx &c, const Rational &v, const Rational &exp)
 {
-    if (v == Rational(keel::i64{1}) || exp.isZero())
+    if (v == Rational(keel::i64{1}) || exp.is_zero())
         return c.one();
     keel::Array<Expr> parts;
-    for (const auto &pk : BigInt::factorize(v.num())) {
+    for (const auto &pk : detail::factorize_or_empty(v.num())) {
         parts.push_back(c.pow(
-            c.number(Rational(pk.first, BigInt(1))),
-            c.number(exp * Rational(keel::as<keel::i64>(pk.second)))));
+            c.number(Rational(pk.prime, BigInt(1))),
+            c.number(exp * Rational(keel::as<keel::i64>(pk.exponent)))));
     }
-    for (const auto &pk : BigInt::factorize(v.den())) {
+    for (const auto &pk : detail::factorize_or_empty(v.den())) {
         parts.push_back(c.pow(
-            c.number(Rational(pk.first, BigInt(1))),
-            c.number(-exp * Rational(keel::as<keel::i64>(pk.second)))));
+            c.number(Rational(pk.prime, BigInt(1))),
+            c.number(-exp * Rational(keel::as<keel::i64>(pk.exponent)))));
     }
     return parts.empty() ? c.one() : c.mul(parts);
 }
@@ -102,7 +104,7 @@ bool extractLinearInVar(Ctx &c, Expr e, Expr var, Expr &c0Out, Expr &c1Out)
     if (c.kind(ex) == NodeKind::Mul) {
         keel::Array<Expr> others;
         keel::i32 varCount = 0;
-        for (keel::usize i = 0; i < c.childCount(ex); ++i) {
+        for (keel::usize i = 0; i < c.child_count(ex); ++i) {
             const Expr ch = c.child(ex, i);
             if (ch == var) {
                 ++varCount;
@@ -122,13 +124,13 @@ bool extractLinearInVar(Ctx &c, Expr e, Expr var, Expr &c0Out, Expr &c1Out)
     if (c.kind(ex) == NodeKind::Add) {
         keel::Array<Expr> c0Terms;
         keel::Array<Expr> c1Terms;
-        for (keel::usize i = 0; i < c.childCount(ex); ++i) {
+        for (keel::usize i = 0; i < c.child_count(ex); ++i) {
             Expr sub0, sub1;
             if (!extractLinearInVar(c, c.child(ex, i), var, sub0, sub1))
                 return false;
-            if (!c.isZero(sub0))
+            if (!c.is_zero(sub0))
                 c0Terms.push_back(sub0);
-            if (!c.isZero(sub1))
+            if (!c.is_zero(sub1))
                 c1Terms.push_back(sub1);
         }
         c0Out = c0Terms.empty() ? c.zero() : c.add(c0Terms);
@@ -163,7 +165,7 @@ bool extractQuadraticInVar(Ctx &c, Expr e, Expr var, Expr &c0Out, Expr &c1Out,
         if (c.kind(term) == NodeKind::Mul) {
             keel::Array<Expr> others;
             keel::i32 deg = 0;
-            for (keel::usize i = 0; i < c.childCount(term); ++i) {
+            for (keel::usize i = 0; i < c.child_count(term); ++i) {
                 const Expr ch = c.child(term, i);
                 if (ch == var) {
                     deg += 1;
@@ -188,7 +190,7 @@ bool extractQuadraticInVar(Ctx &c, Expr e, Expr var, Expr &c0Out, Expr &c1Out,
 
     keel::Array<Expr> degTerms[3];
     if (c.kind(ex) == NodeKind::Add) {
-        for (keel::usize i = 0; i < c.childCount(ex); ++i) {
+        for (keel::usize i = 0; i < c.child_count(ex); ++i) {
             keel::i32 d = 0;
             Expr cf;
             if (!matchMonomial(c.child(ex, i), d, cf))
@@ -205,14 +207,14 @@ bool extractQuadraticInVar(Ctx &c, Expr e, Expr var, Expr &c0Out, Expr &c1Out,
     c0Out = degTerms[0].empty() ? c.zero() : c.add(degTerms[0]);
     c1Out = degTerms[1].empty() ? c.zero() : c.add(degTerms[1]);
     c2Out = degTerms[2].empty() ? c.zero() : c.add(degTerms[2]);
-    return !c.isZero(c2Out);
+    return !c.is_zero(c2Out);
 }
 
 // Rewrite hyperbolic functions into exponentials:
 //   sinh(u) -> 1/2*(exp(u) - exp(-u)), cosh(u) -> 1/2*(exp(u) + exp(-u)).
 Expr rewriteHypToExp(Ctx &c, Expr e, Expr var)
 {
-    if (e.isNull() || !mentionsSymbol(c, e, var))
+    if (e.is_null() || !mentionsSymbol(c, e, var))
         return e;
     switch (c.kind(e)) {
     case NodeKind::Number:
@@ -220,8 +222,8 @@ Expr rewriteHypToExp(Ctx &c, Expr e, Expr var)
     case NodeKind::RootOf:
         return e;
     case NodeKind::Func: {
-        const keel::String &fn = c.funcName(e);
-        if (c.childCount(e) == 1) {
+        const keel::StringRef fn = c.func_name(e);
+        if (c.child_count(e) == 1) {
             const Expr u = rewriteHypToExp(c, c.child(e, 0), var);
             const Expr half = c.number(Rational(keel::i64{1}, BigInt(2)));
             if (fn == "sinh") {
@@ -235,8 +237,8 @@ Expr rewriteHypToExp(Ctx &c, Expr e, Expr var)
             return c.func(fn, u);
         }
         keel::Array<Expr> args;
-        args.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        args.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             args.push_back(rewriteHypToExp(c, c.child(e, i), var));
         return c.func(fn, args);
     }
@@ -246,8 +248,8 @@ Expr rewriteHypToExp(Ctx &c, Expr e, Expr var)
     case NodeKind::Add:
     case NodeKind::Mul: {
         keel::Array<Expr> kids;
-        kids.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        kids.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             kids.push_back(rewriteHypToExp(c, c.child(e, i), var));
         return c.kind(e) == NodeKind::Add ? c.add(kids) : c.mul(kids);
     }
@@ -259,18 +261,18 @@ Expr rewriteHypToExp(Ctx &c, Expr e, Expr var)
 // sin/cos calls via product-to-sum identities.
 Expr reduceTrigProductsOnce(Ctx &c, Expr e, Expr var, bool &changed)
 {
-    if (e.isNull() || !mentionsSymbol(c, e, var))
+    if (e.is_null() || !mentionsSymbol(c, e, var))
         return e;
     const Expr half = c.number(Rational(keel::i64{1}, BigInt(2)));
 
     if (c.kind(e) == NodeKind::Pow && c.kind(c.child(e, 0)) == NodeKind::Func &&
         c.kind(c.child(e, 1)) == NodeKind::Number) {
-        const keel::String &fn = c.funcName(c.child(e, 0));
+        const keel::StringRef fn = c.func_name(c.child(e, 0));
         const Expr u = c.child(c.child(e, 0), 0);
         keel::i64 k = 0;
         if ((fn == "sin" || fn == "cos" || fn == "sinh" || fn == "cosh") &&
-            c.numberValue(c.child(e, 1)).den() == BigInt(1) &&
-            c.numberValue(c.child(e, 1)).num().fitsInt64(k) && k >= 2 &&
+            c.number_value(c.child(e, 1)).den() == BigInt(1) &&
+            detail::fits_i64_into(c.number_value(c.child(e, 1)).num(), k) && k >= 2 &&
             k <= 12) {
             changed = true;
             const Expr twoU = c.mul({c.number(keel::i64{2}), u});
@@ -293,8 +295,8 @@ Expr reduceTrigProductsOnce(Ctx &c, Expr e, Expr var, bool &changed)
 
     if (c.kind(e) == NodeKind::Mul) {
         keel::Array<Expr> kids;
-        kids.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        kids.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             kids.push_back(reduceTrigProductsOnce(c, c.child(e, i), var, changed));
         if (changed)
             return c.expand(c.mul(kids));
@@ -304,7 +306,7 @@ Expr reduceTrigProductsOnce(Ctx &c, Expr e, Expr var, bool &changed)
         for (keel::usize i = 0; i < kids.size(); ++i) {
             if (c.kind(kids[i]) == NodeKind::Func &&
                 mentionsSymbol(c, kids[i], var)) {
-                const keel::String &fn = c.funcName(kids[i]);
+                const keel::StringRef fn = c.func_name(kids[i]);
                 if (fn == "sin" || fn == "cos") {
                     if (idx1 < 0) {
                         idx1 = keel::as<keel::i32>(i);
@@ -328,8 +330,8 @@ Expr reduceTrigProductsOnce(Ctx &c, Expr e, Expr var, bool &changed)
             changed = true;
             const Expr f1 = kids[keel::as<keel::usize>(idx1)];
             const Expr f2 = kids[keel::as<keel::usize>(idx2)];
-            const keel::String &fn1 = c.funcName(f1);
-            const keel::String &fn2 = c.funcName(f2);
+            const keel::StringRef fn1 = c.func_name(f1);
+            const keel::StringRef fn2 = c.func_name(f2);
             const Expr u = c.child(f1, 0);
             const Expr v = c.child(f2, 0);
             const Expr uPlusV = c.add({u, v});
@@ -381,8 +383,8 @@ Expr reduceTrigProductsOnce(Ctx &c, Expr e, Expr var, bool &changed)
 
     if (c.kind(e) == NodeKind::Add) {
         keel::Array<Expr> kids;
-        kids.reserve(c.childCount(e));
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        kids.reserve(c.child_count(e));
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             kids.push_back(reduceTrigProductsOnce(c, c.child(e, i), var, changed));
         return c.add(kids);
     }
@@ -400,38 +402,38 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
         return out;
     }
 
-    if (c.isZero(f)) {
+    if (c.is_zero(f)) {
         out.status = LaplaceResult::Status::ProvedSymbolic;
-        out.F = c.zero();
+        out.expr = c.zero();
         return out;
     }
 
     // 0a. Relational equation: L{LHS == RHS} = L{LHS} == L{RHS}.
-    if (c.kind(f) == NodeKind::Func && c.funcName(f) == "__eq" &&
-        c.childCount(f) == 2) {
+    if (c.kind(f) == NodeKind::Func && c.func_name(f) == "__eq" &&
+        c.child_count(f) == 2) {
         LaplaceResult lhsR = laplaceRec(c, c.child(f, 0), t, s, budget, depth + 1);
-        if (!lhsR.proved())
+        if (!lhsR.is_proved())
             return lhsR;
         LaplaceResult rhsR = laplaceRec(c, c.child(f, 1), t, s, budget, depth + 1);
-        if (!rhsR.proved())
+        if (!rhsR.is_proved())
             return rhsR;
         out.status = LaplaceResult::Status::ProvedSymbolic;
-        out.F = c.func("__eq", lhsR.F, rhsR.F);
+        out.expr = c.func("__eq", lhsR.expr, rhsR.expr);
         return out;
     }
 
     // 0b. Symbolic derivative of an abstract function:
     //     L{diff(y(t), t, k)}(s) = s^k * L{y(t)}(s) - sum_{j=0}^{k-1} s^(k-1-j) * D^j y(0).
-    if (c.kind(f) == NodeKind::Func && c.funcName(f) == "diff" &&
-        (c.childCount(f) == 2 || c.childCount(f) == 3) &&
+    if (c.kind(f) == NodeKind::Func && c.func_name(f) == "diff" &&
+        (c.child_count(f) == 2 || c.child_count(f) == 3) &&
         c.child(f, 1) == t) {
         keel::i64 order = 1;
         bool validOrder = true;
-        if (c.childCount(f) == 3) {
+        if (c.child_count(f) == 3) {
             const Expr ordExpr = c.child(f, 2);
             if (c.kind(ordExpr) == NodeKind::Number &&
-                c.numberValue(ordExpr).den() == BigInt(1) &&
-                c.numberValue(ordExpr).num().fitsInt64(order) &&
+                c.number_value(ordExpr).den() == BigInt(1) &&
+                detail::fits_i64_into(c.number_value(ordExpr).num(), order) &&
                 order >= 1 && order <= 6) {
                 validOrder = true;
             } else {
@@ -441,9 +443,9 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
         if (validOrder) {
             const Expr yExpr = c.child(f, 0);
             LaplaceResult ly = laplaceRec(c, yExpr, t, s, budget, depth + 1);
-            if (ly.proved()) {
+            if (ly.is_proved()) {
                 keel::Array<Expr> terms;
-                terms.push_back(c.mul({c.pow(s, c.number(order)), ly.F}));
+                terms.push_back(c.mul({c.pow(s, c.number(order)), ly.expr}));
                 for (keel::i64 j = 0; j < order; ++j) {
                     Expr icVal;
                     if (j == 0) {
@@ -458,7 +460,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
                     terms.push_back(c.neg(c.mul({sFactor, icVal})));
                 }
                 out.status = LaplaceResult::Status::ProvedSymbolic;
-                out.F = c.add(terms);
+                out.expr = c.add(terms);
                 return out;
             }
         }
@@ -467,47 +469,47 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
     // 1. Constant (free of t): L{C}(s) = C / s.
     if (!mentionsSymbol(c, f, t)) {
         out.status = LaplaceResult::Status::ProvedSymbolic;
-        out.F = c.div(f, s);
+        out.expr = c.div(f, s);
         return out;
     }
 
     // 2. Linearity over Add: L{sum f_i}(s) = sum L{f_i}(s).
     if (c.kind(f) == NodeKind::Add) {
         keel::Array<Expr> parts;
-        parts.reserve(c.childCount(f));
-        for (keel::usize i = 0; i < c.childCount(f); ++i) {
+        parts.reserve(c.child_count(f));
+        for (keel::usize i = 0; i < c.child_count(f); ++i) {
             LaplaceResult ri =
                 laplaceRec(c, c.child(f, i), t, s, budget, depth + 1);
-            if (!ri.proved())
+            if (!ri.is_proved())
                 return ri;
-            parts.push_back(ri.F);
+            parts.push_back(ri.expr);
         }
         out.status = LaplaceResult::Status::ProvedSymbolic;
-        out.F = c.add(parts);
+        out.expr = c.add(parts);
         return out;
     }
 
     // 3. Direct variable t: L{t}(s) = 1 / s^2.
     if (f == t) {
         out.status = LaplaceResult::Status::ProvedSymbolic;
-        out.F = c.pow(s, c.number(keel::i64{-2}));
+        out.expr = c.pow(s, c.number(keel::i64{-2}));
         return out;
     }
 
     // 4. Power of t: t^n (integer n >= 0) or t^(k - 1/2) (half-integer k >= 0).
     if (c.kind(f) == NodeKind::Pow && c.child(f, 0) == t &&
         c.kind(c.child(f, 1)) == NodeKind::Number) {
-        const Rational &re = c.numberValue(c.child(f, 1));
+        const Rational &re = c.number_value(c.child(f, 1));
         keel::i64 n = 0;
-        if (re.den() == BigInt(1) && re.num().fitsInt64(n) && n >= 0 &&
+        if (re.den() == BigInt(1) && detail::fits_i64_into(re.num(), n) && n >= 0 &&
             n <= 64) {
             out.status = LaplaceResult::Status::ProvedSymbolic;
-            out.F = c.mul({c.number(Rational(factorialBigInt(n), BigInt(1))),
+            out.expr = c.mul({c.number(Rational(factorialBigInt(n), BigInt(1))),
                            c.pow(s, c.number(-(n + 1)))});
             return out;
         }
         keel::i64 num2 = 0;
-        if (re.den() == BigInt(2) && re.num().fitsInt64(num2) && num2 >= -1 &&
+        if (re.den() == BigInt(2) && detail::fits_i64_into(re.num(), num2) && num2 >= -1 &&
             num2 <= 63) {
             // re = (2*k - 1)/2 -> k = (num2 + 1)/2 >= 0
             const keel::i64 k = (num2 + 1) / 2;
@@ -515,15 +517,15 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
             const Expr sqrtPi = c.pow(
                 c.symbol("pi"), c.number(Rational(keel::i64{1}, BigInt(2))));
             out.status = LaplaceResult::Status::ProvedSymbolic;
-            out.F = c.mul({c.number(coeff), sqrtPi,
+            out.expr = c.mul({c.number(coeff), sqrtPi,
                            c.pow(s, c.number(Rational(-(2 * k + 1), BigInt(2))))});
             return out;
         }
     }
 
     // 5. Elementary Func of linear argument phi + w*t: exp, sin, cos, sinh, cosh, sqrt.
-    if (c.kind(f) == NodeKind::Func && c.childCount(f) == 1) {
-        const keel::String &fn = c.funcName(f);
+    if (c.kind(f) == NodeKind::Func && c.child_count(f) == 1) {
+        const keel::StringRef fn = c.func_name(f);
         const Expr arg = c.child(f, 0);
         if (fn == "sqrt") {
             return laplaceRec(
@@ -532,96 +534,96 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
                 s, budget, depth + 1);
         }
         Expr phi, w;
-        if (extractLinearInVar(c, arg, t, phi, w) && !c.isZero(w)) {
+        if (extractLinearInVar(c, arg, t, phi, w) && !c.is_zero(w)) {
             const Expr s2 = c.pow(s, c.number(keel::i64{2}));
             const Expr w2 = c.pow(w, c.number(keel::i64{2}));
             if (fn == "exp") {
                 const Expr shiftDen = c.add({s, c.neg(w)});
                 const Expr pref =
-                    c.isZero(phi) ? c.one() : c.func("exp", phi);
+                    c.is_zero(phi) ? c.one() : c.func("exp", phi);
                 out.status = LaplaceResult::Status::ProvedSymbolic;
-                out.F = c.div(pref, shiftDen);
+                out.expr = c.div(pref, shiftDen);
                 return out;
             }
             if (fn == "sin") {
                 const Expr den = c.add({s2, w2});
                 const Expr num =
-                    c.isZero(phi)
+                    c.is_zero(phi)
                         ? w
                         : c.add({c.mul({c.func("sin", phi), s}),
                                  c.mul({c.func("cos", phi), w})});
                 out.status = LaplaceResult::Status::ProvedSymbolic;
-                out.F = c.div(num, den);
+                out.expr = c.div(num, den);
                 return out;
             }
             if (fn == "cos") {
                 const Expr den = c.add({s2, w2});
                 const Expr num =
-                    c.isZero(phi)
+                    c.is_zero(phi)
                         ? s
                         : c.add({c.mul({c.func("cos", phi), s}),
                                  c.neg(c.mul({c.func("sin", phi), w}))});
                 out.status = LaplaceResult::Status::ProvedSymbolic;
-                out.F = c.div(num, den);
+                out.expr = c.div(num, den);
                 return out;
             }
             if (fn == "sinh") {
                 const Expr den = c.add({s2, c.neg(w2)});
                 const Expr num =
-                    c.isZero(phi)
+                    c.is_zero(phi)
                         ? w
                         : c.add({c.mul({c.func("sinh", phi), s}),
                                  c.mul({c.func("cosh", phi), w})});
                 out.status = LaplaceResult::Status::ProvedSymbolic;
-                out.F = c.div(num, den);
+                out.expr = c.div(num, den);
                 return out;
             }
             if (fn == "cosh") {
                 const Expr den = c.add({s2, c.neg(w2)});
                 const Expr num =
-                    c.isZero(phi)
+                    c.is_zero(phi)
                         ? s
                         : c.add({c.mul({c.func("cosh", phi), s}),
                                  c.mul({c.func("sinh", phi), w})});
                 out.status = LaplaceResult::Status::ProvedSymbolic;
-                out.F = c.div(num, den);
+                out.expr = c.div(num, den);
                 return out;
             }
             if (fn == "heaviside" || fn == "dirac") {
                 // w*t + phi = w*(t - a), a = -phi / w.
                 bool wPos = (w == c.one());
                 if (!wPos && c.kind(w) == NodeKind::Number &&
-                    c.numberValue(w).signum() > 0) {
+                    c.number_value(w).signum() > 0) {
                     wPos = true;
                 }
                 if (wPos) {
                     const Expr a = c.simplify(c.neg(c.div(phi, w)));
                     bool aNeg = (c.kind(a) == NodeKind::Number &&
-                                 c.numberValue(a).signum() < 0);
+                                 c.number_value(a).signum() < 0);
                     if (fn == "heaviside") {
                         out.status = LaplaceResult::Status::ProvedSymbolic;
-                        if (aNeg || c.isZero(a)) {
-                            out.F = c.div(c.one(), s);
+                        if (aNeg || c.is_zero(a)) {
+                            out.expr = c.div(c.one(), s);
                         } else {
-                            out.F = c.div(c.func("exp", c.neg(c.mul({a, s}))), s);
+                            out.expr = c.div(c.func("exp", c.neg(c.mul({a, s}))), s);
                         }
                         return out;
                     }
                     // dirac(w*(t - a)) = (1/w)*dirac(t - a)
                     if (!aNeg) {
                         out.status = LaplaceResult::Status::ProvedSymbolic;
-                        const Expr expPart = c.isZero(a)
+                        const Expr expPart = c.is_zero(a)
                                                  ? c.one()
                                                  : c.func("exp", c.neg(c.mul({a, s})));
-                        out.F = c.div(expPart, w);
+                        out.expr = c.div(expPart, w);
                         return out;
                     }
                 }
             }
         }
         // Abstract symbolic function (e.g. y(t) from syms y(t)): return unevaluated laplace(y(t), t, s).
-        if (c.childCount(f) == 1 && c.child(f, 0) == t) {
-            const keel::String &fname = c.funcName(f);
+        if (c.child_count(f) == 1 && c.child(f, 0) == t) {
+            const keel::StringRef fname = c.func_name(f);
             const bool isKnownBuiltin =
                 fname == "exp" || fname == "log" || fname == "sqrt" || fname == "abs" || fname == "sign" ||
                 fname == "sin" || fname == "cos" || fname == "tan" || fname == "asin" || fname == "acos" || fname == "atan" ||
@@ -630,7 +632,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
                 fname == "dirac" || fname == "zeta" || fname == "Ei" || fname == "laplace" || fname == "ilaplace";
             if (!isKnownBuiltin) {
                 out.status = LaplaceResult::Status::ProvedSymbolic;
-                out.F = c.func("laplace", {f, t, s});
+                out.expr = c.func("laplace", {f, t, s});
                 return out;
             }
         }
@@ -644,48 +646,48 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
     //    - Frequency differentiation: L{t^n * g(t)}(s) = (-1)^n d^n/ds^n G(s)
     if (c.kind(f) == NodeKind::Mul) {
         // 6a. Check for heaviside(w*t + phi) or dirac(w*t + phi) factor first.
-        for (keel::usize i = 0; i < c.childCount(f); ++i) {
+        for (keel::usize i = 0; i < c.child_count(f); ++i) {
             const Expr ch = c.child(f, i);
             if (c.kind(ch) != NodeKind::Func)
                 continue;
-            const keel::String &fn = c.funcName(ch);
+            const keel::StringRef fn = c.func_name(ch);
             if (fn != "heaviside" && fn != "dirac")
                 continue;
             Expr phi, w;
             if (!extractLinearInVar(c, c.child(ch, 0), t, phi, w))
                 continue;
             bool wPos = (w == c.one()) ||
-                        (c.kind(w) == NodeKind::Number && c.numberValue(w).signum() > 0);
+                        (c.kind(w) == NodeKind::Number && c.number_value(w).signum() > 0);
             if (!wPos)
                 continue;
             const Expr a = c.simplify(c.neg(c.div(phi, w)));
             const bool aNeg = (c.kind(a) == NodeKind::Number &&
-                               c.numberValue(a).signum() < 0);
+                               c.number_value(a).signum() < 0);
             keel::Array<Expr> rest;
-            rest.reserve(c.childCount(f) - 1);
-            for (keel::usize j = 0; j < c.childCount(f); ++j) {
+            rest.reserve(c.child_count(f) - 1);
+            for (keel::usize j = 0; j < c.child_count(f); ++j) {
                 if (j != i)
                     rest.push_back(c.child(f, j));
             }
             const Expr g = rest.empty() ? c.one() : (rest.size() == 1 ? rest[0] : c.mul(rest));
             if (fn == "heaviside") {
-                if (aNeg || c.isZero(a)) {
+                if (aNeg || c.is_zero(a)) {
                     return laplaceRec(c, g, t, s, budget, depth + 1);
                 }
                 const Expr gShift = c.simplify(c.subs(g, t, c.add({t, a})));
                 const LaplaceResult sub = laplaceRec(c, gShift, t, s, budget, depth + 1);
-                if (sub.proved()) {
+                if (sub.is_proved()) {
                     out.status = LaplaceResult::Status::ProvedSymbolic;
-                    out.F = c.mul({c.func("exp", c.neg(c.mul({a, s}))), sub.F});
+                    out.expr = c.mul({c.func("exp", c.neg(c.mul({a, s}))), sub.expr});
                     return out;
                 }
             } else if (!aNeg) {
                 const Expr ga = c.simplify(c.subs(g, t, a));
-                const Expr expPart = c.isZero(a)
+                const Expr expPart = c.is_zero(a)
                                          ? c.one()
                                          : c.func("exp", c.neg(c.mul({a, s})));
                 out.status = LaplaceResult::Status::ProvedSymbolic;
-                out.F = c.div(c.mul({ga, expPart}), w);
+                out.expr = c.div(c.mul({ga, expPart}), w);
                 return out;
             }
         }
@@ -695,7 +697,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
         keel::i64 tPow = 0;
         keel::Array<Expr> otherFactors;
 
-        for (keel::usize i = 0; i < c.childCount(f); ++i) {
+        for (keel::usize i = 0; i < c.child_count(f); ++i) {
             const Expr ch = c.child(f, i);
             if (!mentionsSymbol(c, ch, t)) {
                 constFactors.push_back(ch);
@@ -707,20 +709,20 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
             }
             if (c.kind(ch) == NodeKind::Pow && c.child(ch, 0) == t &&
                 c.kind(c.child(ch, 1)) == NodeKind::Number) {
-                const Rational &re = c.numberValue(c.child(ch, 1));
+                const Rational &re = c.number_value(c.child(ch, 1));
                 keel::i64 k = 0;
-                if (re.den() == BigInt(1) && re.num().fitsInt64(k) && k >= 1 &&
+                if (re.den() == BigInt(1) && detail::fits_i64_into(re.num(), k) && k >= 1 &&
                     k <= 16) {
                     tPow += k;
                     continue;
                 }
             }
-            if (c.kind(ch) == NodeKind::Func && c.funcName(ch) == "exp") {
+            if (c.kind(ch) == NodeKind::Func && c.func_name(ch) == "exp") {
                 Expr phi, a;
                 if (extractLinearInVar(c, c.child(ch, 0), t, phi, a)) {
-                    if (!c.isZero(phi))
+                    if (!c.is_zero(phi))
                         expPhis.push_back(phi);
-                    if (!c.isZero(a))
+                    if (!c.is_zero(a))
                         expShifts.push_back(a);
                     continue;
                 }
@@ -744,8 +746,8 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
 
             const LaplaceResult coreRes =
                 laplaceRec(c, coreT, t, s, budget, depth + 1);
-            if (coreRes.proved()) {
-                Expr G = coreRes.F;
+            if (coreRes.is_proved()) {
+                Expr G = coreRes.expr;
                 if (applyDiffAfter) {
                     for (keel::i64 k = 0; k < tPow; ++k)
                         G = c.diff(G, s);
@@ -761,7 +763,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
                     G = c.mul(constFactors);
                 }
                 out.status = LaplaceResult::Status::ProvedSymbolic;
-                out.F = G;
+                out.expr = G;
                 return out;
             }
         }
@@ -772,7 +774,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
     if (expanded != f) {
         LaplaceResult rExp =
             laplaceRec(c, expanded, t, s, budget, depth + 1);
-        if (rExp.proved())
+        if (rExp.is_proved())
             return rExp;
     }
 
@@ -790,7 +792,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
     if (trigChanged) {
         LaplaceResult rTrig =
             laplaceRec(c, trigReduced, t, s, budget, depth + 1);
-        if (rTrig.proved())
+        if (rTrig.is_proved())
             return rTrig;
     }
 
@@ -798,7 +800,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
     if (hypExp != trigReduced) {
         LaplaceResult rHyp =
             laplaceRec(c, hypExp, t, s, budget, depth + 1);
-        if (rHyp.proved())
+        if (rHyp.is_proved())
             return rHyp;
     }
 
@@ -811,7 +813,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
 bool invertPartialFractionTerm(Ctx &c, const UPoly &R, const UPoly &P, keel::i32 j,
                                Expr t, Expr &outTerm)
 {
-    if (R.isZero()) {
+    if (R.is_zero()) {
         outTerm = c.zero();
         return true;
     }
@@ -825,7 +827,7 @@ bool invertPartialFractionTerm(Ctx &c, const UPoly &R, const UPoly &P, keel::i32
         factors.push_back(c.number(coef));
         if (j > 1)
             factors.push_back(c.pow(t, c.number(keel::as<keel::i64>(j - 1))));
-        if (!r.isZero())
+        if (!r.is_zero())
             factors.push_back(c.func("exp", c.mul({c.number(r), t})));
         outTerm = c.mul(factors);
         return true;
@@ -836,7 +838,7 @@ bool invertPartialFractionTerm(Ctx &c, const UPoly &R, const UPoly &P, keel::i32
         const Rational c0 = P.coeff(0);
         const Rational alpha = -b / Rational(keel::i64{2});
         const Rational delta = c0 - (b * b) / Rational(keel::i64{4});
-        if (delta.isZero())
+        if (delta.is_zero())
             return false;
 
         // R(s) = beta1 * s + beta0 = A * (s - alpha) + B
@@ -857,14 +859,14 @@ bool invertPartialFractionTerm(Ctx &c, const UPoly &R, const UPoly &P, keel::i32
         const Expr cosFn = isOscillatory ? c.func("cos", wt) : c.func("cosh", wt);
         const Expr sinFn = isOscillatory ? c.func("sin", wt) : c.func("sinh", wt);
         const Expr expFactor =
-            alpha.isZero() ? c.one()
+            alpha.is_zero() ? c.one()
                            : c.func("exp", c.mul({c.number(alpha), t}));
 
         if (j == 1) {
             keel::Array<Expr> pieces;
-            if (!A.isZero())
+            if (!A.is_zero())
                 pieces.push_back(c.mul({c.number(A), cosFn}));
-            if (!B.isZero())
+            if (!B.is_zero())
                 pieces.push_back(c.mul({c.number(B), invW, sinFn}));
             const Expr body = pieces.empty() ? c.zero() : c.add(pieces);
             outTerm = c.mul({expFactor, body});
@@ -875,11 +877,11 @@ bool invertPartialFractionTerm(Ctx &c, const UPoly &R, const UPoly &P, keel::i32
         //   L^{-1}{1/((s - alpha)^2 + w^2)^2} = 1/(2*w^3) * e^(alpha*t) * (sin(w*t) - w*t*cos(w*t))
         //   L^{-1}{1/((s - alpha)^2 - w^2)^2} = 1/(2*w^3) * e^(alpha*t) * (w*t*cosh(w*t) - sinh(w*t))
         keel::Array<Expr> pieces;
-        if (!A.isZero()) {
+        if (!A.is_zero()) {
             pieces.push_back(c.mul(
                 {c.number(A / Rational(keel::i64{2})), invW, t, sinFn}));
         }
-        if (!B.isZero()) {
+        if (!B.is_zero()) {
             const Expr inner =
                 isOscillatory
                     ? c.add({sinFn, c.neg(c.mul({w, t, cosFn}))})
@@ -898,15 +900,15 @@ bool tryRationalIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
                          Expr &outF, keel::String &reasonOut)
 {
     UPoly N, D;
-    if (!toRational(c, F, s, N, D))
+    if (!detail::to_rational_into(c, F, s, N, D))
         return false;
-    if (D.isZero())
+    if (D.is_zero())
         return false;
-    if (N.isZero()) {
+    if (N.is_zero()) {
         outF = c.zero();
         return true;
     }
-    if (D.isConst() || N.deg() >= D.deg()) {
+    if (D.is_const() || N.deg() >= D.deg()) {
         reasonOut.assign("rational function is not strictly proper (deg(N) >= deg(D))");
         return false;
     }
@@ -914,10 +916,10 @@ bool tryRationalIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
     // Normalize D to monic and divide N by lc(D).
     const Rational lcD = D.lc();
     N = N * UPoly(Rational(keel::i64{1}) / lcD);
-    D.makeMonic();
+    D.make_monic();
 
-    const keel::Array<UPoly> rawFactors = factorOverQ(D, budget);
-    if (budget && !budget->ok()) {
+    const keel::Array<UPoly> rawFactors = factor_over_q(D, budget);
+    if (budget && !budget->is_ok()) {
         reasonOut.assign(budget->status() == BudgetStatus::StepExhausted
                         ? "step budget exhausted"
                         : "arena byte budget exhausted");
@@ -928,7 +930,7 @@ bool tryRationalIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
 
     keel::Array<keel::Pair<UPoly, keel::u64>> grouped;
     for (UPoly f : rawFactors) {
-        f.makeMonic();
+        f.make_monic();
         bool found = false;
         for (auto &kv : grouped) {
             if (kv.first == f) {
@@ -945,7 +947,7 @@ bool tryRationalIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
     keel::Array<UPoly> primePowers;
     primePowers.reserve(grouped.size());
     for (const auto &fe : grouped)
-        primePowers.push_back(fe.first.powUInt(fe.second));
+        primePowers.push_back(fe.first.pow_u64(fe.second));
 
     keel::Array<UPoly> numerators(grouped.size());
     UPoly remNum = N;
@@ -957,13 +959,13 @@ bool tryRationalIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
             break;
         }
         UPoly Q, rDiv;
-        UPoly::divMod(remDen, PiM, Q, rDiv);
+        UPoly::div_mod(remDen, PiM, Q, rDiv);
         // v * Q == 1 (mod PiM) since gcd(PiM, Q) = 1
-        const UPoly v = UPoly::invMod(Q, PiM);
+        const UPoly v = UPoly::inv_mod(Q, PiM);
         const UPoly Ai = (remNum * v) % PiM;
         numerators[i] = Ai;
         UPoly nextNum, remZero;
-        UPoly::divMod(remNum - Ai * Q, PiM, nextNum, remZero);
+        UPoly::div_mod(remNum - Ai * Q, PiM, nextNum, remZero);
         remNum = nextNum;
         remDen = Q;
     }
@@ -976,8 +978,8 @@ bool tryRationalIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
         UPoly cur = numerators[i];
         for (keel::i32 j = m; j >= 1; --j) {
             UPoly q, rem;
-            UPoly::divMod(cur, P, q, rem);
-            if (!rem.isZero()) {
+            UPoly::div_mod(cur, P, q, rem);
+            if (!rem.is_zero()) {
                 Expr piece;
                 if (!invertPartialFractionTerm(c, rem, P, j, t, piece)) {
                     reasonOut.assign("irreducible denominator factor of degree > 2 in ilaplace");
@@ -998,9 +1000,9 @@ bool tryRationalIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
 bool tryParametricIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
                            Expr &outF)
 {
-    if (budget && !budget->ok())
+    if (budget && !budget->is_ok())
         return false;
-    if (c.isZero(F)) {
+    if (c.is_zero(F)) {
         outF = c.zero();
         return true;
     }
@@ -1008,8 +1010,8 @@ bool tryParametricIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
     // 1. Linearity over Add
     if (c.kind(F) == NodeKind::Add) {
         keel::Array<Expr> pieces;
-        pieces.reserve(c.childCount(F));
-        for (keel::usize i = 0; i < c.childCount(F); ++i) {
+        pieces.reserve(c.child_count(F));
+        for (keel::usize i = 0; i < c.child_count(F); ++i) {
             Expr pi;
             if (!tryParametricIlaplace(c, c.child(F, i), s, t, budget, pi))
                 return false;
@@ -1022,9 +1024,9 @@ bool tryParametricIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
     // 2. Half-integer power of linear (s - a): (c0 + c1*s)^(-(2*k + 1)/2)
     if (c.kind(F) == NodeKind::Pow &&
         c.kind(c.child(F, 1)) == NodeKind::Number) {
-        const Rational &re = c.numberValue(c.child(F, 1));
+        const Rational &re = c.number_value(c.child(F, 1));
         keel::i64 num2 = 0;
-        if (re.den() == BigInt(2) && re.num().fitsInt64(num2) && num2 <= -1 &&
+        if (re.den() == BigInt(2) && detail::fits_i64_into(re.num(), num2) && num2 <= -1 &&
             num2 >= -65 && (-num2) % 2 == 1) {
             const keel::i64 k = (-num2 - 1) / 2;
             Expr c0, c1;
@@ -1038,7 +1040,7 @@ bool tryParametricIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
                 const Expr tPow = c.pow(
                     t, c.number(Rational(2 * k - 1, BigInt(2))));
                 const Expr expShift =
-                    c.isZero(c0) ? c.one()
+                    c.is_zero(c0) ? c.one()
                                  : c.func("exp", c.mul({c.neg(c0), t}));
                 outF = c.mul({c.number(invCoeff), invSqrtPi, expShift, tPow});
                 return true;
@@ -1060,19 +1062,19 @@ bool tryParametricIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
         }
         if (c.kind(ch) == NodeKind::Pow &&
             c.kind(c.child(ch, 1)) == NodeKind::Number &&
-            c.numberValue(c.child(ch, 1)).signum() < 0) {
-            const Rational &re = c.numberValue(c.child(ch, 1));
+            c.number_value(c.child(ch, 1)).signum() < 0) {
+            const Rational &re = c.number_value(c.child(ch, 1));
             keel::i64 m = 0;
-            if (re.den() == BigInt(1) && (-re.num()).fitsInt64(m) && m >= 1 &&
+            if (re.den() == BigInt(1) && detail::fits_i64_into((-re.num()), m) && m >= 1 &&
                 m <= 32) {
-                if (!denBase.isNull())
+                if (!denBase.is_null())
                     return false; // multiple distinct denominator factors
                 denBase = c.child(ch, 0);
                 denMult = m;
                 return true;
             }
             // Also allow single half-integer power factor with s-free cofactors
-            if (sNumFactors.empty() && denBase.isNull()) {
+            if (sNumFactors.empty() && denBase.is_null()) {
                 denBase = ch;
                 denMult = -1;
                 return true;
@@ -1084,7 +1086,7 @@ bool tryParametricIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
     };
 
     if (c.kind(F) == NodeKind::Mul) {
-        for (keel::usize i = 0; i < c.childCount(F); ++i) {
+        for (keel::usize i = 0; i < c.child_count(F); ++i) {
             if (!inspectFactor(c.child(F, i)))
                 return false;
         }
@@ -1102,7 +1104,7 @@ bool tryParametricIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
         return true;
     }
 
-    if (denBase.isNull() || denMult < 1)
+    if (denBase.is_null() || denMult < 1)
         return false;
 
     const Expr numExpr =
@@ -1113,8 +1115,8 @@ bool tryParametricIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
 
     // 3a. Linear denominator denBase = d0 + d1 * s
     Expr d0, d1;
-    if (extractLinearInVar(c, denBase, s, d0, d1) && !c.isZero(d1)) {
-        if (!c.isZero(beta1))
+    if (extractLinearInVar(c, denBase, s, d0, d1) && !c.is_zero(d1)) {
+        if (!c.is_zero(beta1))
             return false; // not strictly proper if m == 1
         // denBase^m = d1^m * (s + d0/d1)^m, pole at r = -d0/d1
         const Expr r = c.neg(c.div(d0, d1));
@@ -1126,7 +1128,7 @@ bool tryParametricIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
         parts.push_back(scale);
         if (denMult > 1)
             parts.push_back(c.pow(t, c.number(denMult - 1)));
-        if (!c.isZero(r))
+        if (!c.is_zero(r))
             parts.push_back(c.func("exp", c.mul({r, t})));
         outF = c.mul(parts);
         return true;
@@ -1136,21 +1138,21 @@ bool tryParametricIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
     if (denMult == 1) {
         Expr q0, q1, q2;
         if (extractQuadraticInVar(c, denBase, s, q0, q1, q2) &&
-            !c.isZero(q2)) {
+            !c.is_zero(q2)) {
             const Expr twoQ2 = c.mul({c.number(keel::i64{2}), q2});
             const Expr alpha = c.simplify(c.neg(c.div(q1, twoQ2)));
             // (s - alpha)^2 + Delta where Delta = q0/q2 - alpha^2
             const Expr delta = c.simplify(
                 c.add({c.div(q0, q2),
                        c.neg(c.pow(alpha, c.number(keel::i64{2})))}));
-            if (c.isZero(delta)) {
+            if (c.is_zero(delta)) {
                 // Repeated linear pole (s - alpha)^2:
                 // (beta1*(s - alpha) + (beta0 + beta1*alpha)) / (q2 * (s - alpha)^2)
                 const Expr A = c.div(beta1, q2);
                 const Expr B =
                     c.div(c.add({beta0, c.mul({beta1, alpha})}), q2);
                 const Expr expFactor =
-                    c.isZero(alpha) ? c.one()
+                    c.is_zero(alpha) ? c.one()
                                     : c.func("exp", c.mul({alpha, t}));
                 const Expr body = c.add({A, c.mul({B, t})});
                 keel::Array<Expr> parts = constFactors.clone();
@@ -1165,11 +1167,11 @@ bool tryParametricIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
             // like -w^2), use cosh/sinh with w = sqrt(-delta); otherwise use cos/sin
             // with w = sqrt(delta).
             const Expr negDelta = c.simplify(c.neg(delta));
-            bool isHyp = c.isAssumedPositive(negDelta) ||
-                         c.isAssumedNegative(delta);
+            bool isHyp = c.is_assumed_positive(negDelta) ||
+                         c.is_assumed_negative(delta);
             if (!isHyp && c.kind(delta) == NodeKind::Mul &&
                 c.kind(c.child(delta, 0)) == NodeKind::Number &&
-                c.numberValue(c.child(delta, 0)).signum() < 0) {
+                c.number_value(c.child(delta, 0)).signum() < 0) {
                 isHyp = true;
             }
             const Expr half = c.number(Rational(keel::i64{1}, BigInt(2)));
@@ -1188,12 +1190,12 @@ bool tryParametricIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
             const Expr cosFn = isHyp ? c.func("cosh", wt) : c.func("cos", wt);
             const Expr sinFn = isHyp ? c.func("sinh", wt) : c.func("sin", wt);
             const Expr expFactor =
-                c.isZero(alpha) ? c.one()
+                c.is_zero(alpha) ? c.one()
                                 : c.func("exp", c.mul({alpha, t}));
             keel::Array<Expr> terms;
-            if (!c.isZero(A))
+            if (!c.is_zero(A))
                 terms.push_back(c.mul({A, cosFn}));
-            if (!c.isZero(B))
+            if (!c.is_zero(B))
                 terms.push_back(c.mul({c.div(B, w), sinFn}));
             const Expr body = terms.empty() ? c.zero() : c.add(terms);
             keel::Array<Expr> parts = constFactors.clone();
@@ -1211,17 +1213,17 @@ bool verifyIlaplaceRoundTrip(Ctx &c, Expr fCand, Expr origF, Expr s, Expr t,
                              Budget *budget)
 {
     const LaplaceResult fwd = laplace(c, fCand, t, s, budget);
-    if (!fwd.proved())
+    if (!fwd.is_proved())
         return false;
-    const Expr diff = c.add({fwd.F, c.neg(origF)});
-    if (c.isZero(diff))
+    const Expr diff = c.add({fwd.expr, c.neg(origF)});
+    if (c.is_zero(diff))
         return true;
-    if (c.isZero(simplifyRationalExpr(c, diff)))
+    if (c.is_zero(simplify_rational_expr(c, diff)))
         return true;
     const Expr simpDiff = c.simplify(diff);
-    if (c.isZero(simpDiff))
+    if (c.is_zero(simpDiff))
         return true;
-    return c.isZero(simplifyRationalExpr(c, simpDiff));
+    return c.is_zero(simplify_rational_expr(c, simpDiff));
 }
 
 // Try second shifting theorem in s-domain:
@@ -1231,14 +1233,14 @@ bool verifyIlaplaceRoundTrip(Ctx &c, Expr fCand, Expr origF, Expr s, Expr t,
 bool tryTimeShiftIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
                           Expr &outF, keel::i32 depth)
 {
-    if (depth > 8 || F.isNull())
+    if (depth > 8 || F.is_null())
         return false;
 
     if (c.kind(F) == NodeKind::Add) {
         keel::Array<Expr> terms;
-        terms.reserve(c.childCount(F));
+        terms.reserve(c.child_count(F));
         bool anyShift = false;
-        for (keel::usize i = 0; i < c.childCount(F); ++i) {
+        for (keel::usize i = 0; i < c.child_count(F); ++i) {
             const Expr ch = c.child(F, i);
             Expr subOut;
             if (tryTimeShiftIlaplace(c, ch, s, t, budget, subOut, depth + 1)) {
@@ -1246,9 +1248,9 @@ bool tryTimeShiftIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
                 anyShift = true;
             } else {
                 const LaplaceResult r = ilaplace(c, ch, s, t, budget);
-                if (!r.proved())
+                if (!r.is_proved())
                     return false;
-                terms.push_back(r.F);
+                terms.push_back(r.expr);
             }
         }
         if (!anyShift)
@@ -1259,8 +1261,8 @@ bool tryTimeShiftIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
 
     keel::Array<Expr> factors;
     if (c.kind(F) == NodeKind::Mul) {
-        factors.reserve(c.childCount(F));
-        for (keel::usize i = 0; i < c.childCount(F); ++i)
+        factors.reserve(c.child_count(F));
+        for (keel::usize i = 0; i < c.child_count(F); ++i)
             factors.push_back(c.child(F, i));
     } else {
         factors.push_back(F);
@@ -1270,22 +1272,22 @@ bool tryTimeShiftIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
     keel::Array<Expr> expCoeffs;
     keel::Array<Expr> rest;
     for (const Expr fac : factors) {
-        if (c.kind(fac) == NodeKind::Func && c.funcName(fac) == "exp") {
+        if (c.kind(fac) == NodeKind::Func && c.func_name(fac) == "exp") {
             Expr phi, b;
-            if (extractLinearInVar(c, c.child(fac, 0), s, phi, b) && !c.isZero(b)) {
-                if (!c.isZero(phi))
+            if (extractLinearInVar(c, c.child(fac, 0), s, phi, b) && !c.is_zero(b)) {
+                if (!c.is_zero(phi))
                     expPhis.push_back(phi);
                 expCoeffs.push_back(b);
                 continue;
             }
         } else if (c.kind(fac) == NodeKind::Pow &&
                    c.kind(c.child(fac, 0)) == NodeKind::Func &&
-                   c.funcName(c.child(fac, 0)) == "exp" &&
+                   c.func_name(c.child(fac, 0)) == "exp" &&
                    !mentionsSymbol(c, c.child(fac, 1), s)) {
             Expr phi, b;
             const Expr expArg = c.mul({c.child(fac, 1), c.child(c.child(fac, 0), 0)});
-            if (extractLinearInVar(c, expArg, s, phi, b) && !c.isZero(b)) {
-                if (!c.isZero(phi))
+            if (extractLinearInVar(c, expArg, s, phi, b) && !c.is_zero(b)) {
+                if (!c.is_zero(phi))
                     expPhis.push_back(phi);
                 expCoeffs.push_back(b);
                 continue;
@@ -1298,11 +1300,11 @@ bool tryTimeShiftIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
         return false;
 
     const Expr totalB = c.simplify(c.add(expCoeffs));
-    if (c.isZero(totalB))
+    if (c.is_zero(totalB))
         return false;
     // Shift delay a = -totalB (must be non-negative if numeric).
     const Expr a = c.simplify(c.neg(totalB));
-    if (c.kind(a) == NodeKind::Number && c.numberValue(a).signum() < 0)
+    if (c.kind(a) == NodeKind::Number && c.number_value(a).signum() < 0)
         return false;
 
     const Expr pref = expPhis.empty() ? c.one() : c.func("exp", c.add(expPhis));
@@ -1315,10 +1317,10 @@ bool tryTimeShiftIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
     }
 
     const LaplaceResult gRes = ilaplace(c, G, s, t, budget);
-    if (!gRes.proved())
+    if (!gRes.is_proved())
         return false;
 
-    const Expr gShifted = c.subs(gRes.F, t, tMinusA);
+    const Expr gShifted = c.subs(gRes.expr, t, tMinusA);
     outF = c.mul({pref, c.func("heaviside", tMinusA), gShifted});
     return true;
 }
@@ -1328,21 +1330,21 @@ bool tryTimeShiftIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
 LaplaceResult laplace(Ctx &c, Expr f, Expr t, Expr s, Budget *budget)
 {
     LaplaceResult out;
-    if (f.isNull() || t.isNull() || s.isNull() ||
+    if (f.is_null() || t.is_null() || s.is_null() ||
         c.kind(t) != NodeKind::Symbol || c.kind(s) != NodeKind::Symbol) {
         out.reason.assign("invalid arguments to laplace");
         return out;
     }
     out = laplaceRec(c, f, t, s, budget, 0);
-    if (out.proved())
-        out.F = c.simplify(out.F);
+    if (out.is_proved())
+        out.expr = c.simplify(out.expr);
     return out;
 }
 
 LaplaceResult ilaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget)
 {
     LaplaceResult out;
-    if (F.isNull() || s.isNull() || t.isNull() ||
+    if (F.is_null() || s.is_null() || t.is_null() ||
         c.kind(s) != NodeKind::Symbol || c.kind(t) != NodeKind::Symbol) {
         out.reason.assign("invalid arguments to ilaplace");
         return out;
@@ -1356,7 +1358,7 @@ LaplaceResult ilaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget)
     if (tryRationalIlaplace(c, F, s, t, budget, cand, ratReason)) {
         if (verifyIlaplaceRoundTrip(c, cand, F, s, t, budget)) {
             out.status = LaplaceResult::Status::ProvedSymbolic;
-            out.F = c.simplify(cand);
+            out.expr = c.simplify(cand);
             return out;
         }
     } else if (!ratReason.empty()) {
@@ -1365,11 +1367,11 @@ LaplaceResult ilaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget)
     }
 
     // 2. Parametric symbolic path (and simplified/expanded form).
-    for (Expr form : {F, c.simplify(F), simplifyRationalExpr(c, F)}) {
+    for (Expr form : {F, c.simplify(F), simplify_rational_expr(c, F)}) {
         if (tryParametricIlaplace(c, form, s, t, budget, cand)) {
             if (verifyIlaplaceRoundTrip(c, cand, F, s, t, budget)) {
                 out.status = LaplaceResult::Status::ProvedSymbolic;
-                out.F = c.simplify(cand);
+                out.expr = c.simplify(cand);
                 return out;
             }
         }
@@ -1379,7 +1381,7 @@ LaplaceResult ilaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget)
     for (Expr form : {F, c.expand(F), c.simplify(F)}) {
         if (tryTimeShiftIlaplace(c, form, s, t, budget, cand, 0)) {
             out.status = LaplaceResult::Status::ProvedSymbolic;
-            out.F = c.simplify(cand);
+            out.expr = c.simplify(cand);
             return out;
         }
     }

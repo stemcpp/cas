@@ -1,8 +1,9 @@
 #include <keel/core.h>
-#include <keel/cas/poly/sturm.hpp>
+#include "keel/cas/poly/sturm.h"
 
 #include <string>
 #include <gtest/gtest.h>
+#include "cas_internal.h"
 
 namespace {
 
@@ -37,7 +38,7 @@ UPoly P(const std::string &csv)
             csv.substr(pos, comma == std::string::npos ? std::string::npos
                                                        : comma - pos);
         Rational r;
-        if (!Rational::tryParse(r, tok))
+        if (!keel::cas::detail::try_parse_rational(r, tok))
             ADD_FAILURE() << "bad coeff: " << tok;
         cs.push_back(r);
         if (comma == std::string::npos)
@@ -51,7 +52,7 @@ UPoly P(const std::string &csv)
 // representable; used only against the float oracle with 1e-5 slack).
 double toD(const Rational &r)
 {
-    return std::stod(std::string(r.num().toString().as_ref())) / std::stod(std::string(r.den().toString().as_ref()));
+    return std::stod(std::string(r.num().to_string().as_ref())) / std::stod(std::string(r.den().to_string().as_ref()));
 }
 
 // Python oracle (Durand-Kerner): coefficients, real root count, roots.
@@ -89,12 +90,12 @@ TEST(SturmFixed, OracleVectors)
 {
     for (const Case &c : kCases) {
         const UPoly p = P(c.poly);
-        const keel::Array<RootInterval> roots = keel::cas::isolateRealRoots(p);
+        const keel::Array<RootInterval> roots = keel::cas::isolate_real_roots(p);
         ASSERT_EQ(roots.size(), static_cast<keel::usize>(c.count)) << c.poly;
         ASSERT_EQ(roots.size(), c.roots.size());
         for (keel::usize i = 0; i < roots.size(); ++i) {
-            const RootInterval iv = keel::cas::refineRoot(
-                p.squarefreePart(), roots[i],
+            const RootInterval iv = keel::cas::refine_root(
+                p.squarefree_part(), roots[i],
                 Rational(keel::i64{1}, BigInt(1000000)));
             EXPECT_LE(toD(iv.lo), c.roots[i] + 1e-5) << c.poly;
             EXPECT_GE(toD(iv.hi), c.roots[i] - 1e-5) << c.poly;
@@ -106,15 +107,15 @@ TEST(SturmFixed, KnownBounds)
 {
     // sqrt(2) is the positive root of x^2 - 2.
     const UPoly q = P("-2,0,1");
-    const keel::Array<RootInterval> roots = keel::cas::isolateRealRoots(q);
+    const keel::Array<RootInterval> roots = keel::cas::isolate_real_roots(q);
     ASSERT_EQ(roots.size(), 2u);
-    const RootInterval r2 = keel::cas::refineRoot(
+    const RootInterval r2 = keel::cas::refine_root(
         q, roots[1], Rational(keel::i64{1}, BigInt(1000000)));
     const double mid = 0.5 * (toD(r2.lo) + toD(r2.hi));
     EXPECT_NEAR(mid, 1.414213562, 1e-5);
 
     // All roots within the Cauchy bound.
-    const Rational B = keel::cas::cauchyRootBound(q);
+    const Rational B = keel::cas::cauchy_root_bound(q);
     for (const RootInterval &iv : roots) {
         EXPECT_LE(iv.lo.abs(), B);
         EXPECT_LE(iv.hi.abs(), B);
@@ -129,41 +130,41 @@ TEST(SturmProperty, IsolationInvariants)
         keel::Array<Rational> cs;
         for (int i = 0; i < deg; ++i)
             cs.push_back(rr(state, 6));
-        cs.push_back(rr(state, 5).isZero() ? Rational(keel::i64{1}) : rr(state, 5));
+        cs.push_back(rr(state, 5).is_zero() ? Rational(keel::i64{1}) : rr(state, 5));
         const UPoly p(std::move(cs));
 
-        const UPoly psf = p.squarefreePart();
-        if (p.isConst())
+        const UPoly psf = p.squarefree_part();
+        if (p.is_const())
             continue; // generator can produce constants (trimmed zeros)
-        const keel::Array<RootInterval> roots = keel::cas::isolateRealRoots(p);
-        const keel::Array<UPoly> sturm = keel::cas::sturmSequence(psf);
+        const keel::Array<RootInterval> roots = keel::cas::isolate_real_roots(p);
+        const keel::Array<UPoly> sturm = keel::cas::sturm_sequence(psf);
 
         // Pairwise disjoint interiors, ordered; endpoints may be exact
         // roots shared with neighbours.
         for (keel::usize i = 0; i < roots.size(); ++i) {
-            if (roots[i].exact()) {
-                EXPECT_TRUE(psf.eval(roots[i].lo).isZero());
-            } else if (!psf.eval(roots[i].lo).isZero() && !psf.eval(roots[i].hi).isZero()) {
+            if (roots[i].is_exact()) {
+                EXPECT_TRUE(psf.eval(roots[i].lo).is_zero());
+            } else if (!psf.eval(roots[i].lo).is_zero() && !psf.eval(roots[i].hi).is_zero()) {
                 // Sign change: one simple root of the squarefree part.
                 EXPECT_TRUE((psf.eval(roots[i].lo) * psf.eval(roots[i].hi)).signum() < 0);
-                EXPECT_EQ(keel::cas::countRealRoots(sturm, roots[i].lo, roots[i].hi), 1u);
+                EXPECT_EQ(keel::cas::count_real_roots(sturm, roots[i].lo, roots[i].hi), 1u);
             }
             if (i + 1 < roots.size())
                 EXPECT_LE(roots[i].hi, roots[i + 1].lo);
         }
         // Count outside all intervals is zero (within the Cauchy bound).
-        const Rational B = keel::cas::cauchyRootBound(p);
-        EXPECT_EQ(keel::cas::countRealRoots(sturm, -B, B), roots.size());
+        const Rational B = keel::cas::cauchy_root_bound(p);
+        EXPECT_EQ(keel::cas::count_real_roots(sturm, -B, B), roots.size());
 
         // Refinement keeps the root and shrinks the interval.
         for (const RootInterval &iv : roots) {
-            const RootInterval fine = keel::cas::refineRoot(
+            const RootInterval fine = keel::cas::refine_root(
                 psf, iv, Rational(keel::i64{1}, BigInt(1 << 20)));
-            if (fine.exact()) {
-                EXPECT_TRUE(psf.eval(fine.lo).isZero());
+            if (fine.is_exact()) {
+                EXPECT_TRUE(psf.eval(fine.lo).is_zero());
             } else {
                 EXPECT_LE(fine.hi - fine.lo, Rational(keel::i64{1}, BigInt(1 << 20)));
-                if (!psf.eval(fine.lo).isZero() && !psf.eval(fine.hi).isZero())
+                if (!psf.eval(fine.lo).is_zero() && !psf.eval(fine.hi).is_zero())
                     EXPECT_TRUE((psf.eval(fine.lo) * psf.eval(fine.hi)).signum() < 0);
             }
         }
@@ -180,7 +181,7 @@ TEST(SturmProperty, KnownRationalRootsContained)
         UPoly p(Rational(keel::i64{1}));
         for (int i = 0; i < k; ++i) {
             Rational r = rr(state, 8);
-            if (r.isZero())
+            if (r.is_zero())
                 r = Rational(keel::i64{1});
             bool dup = false;
             for (const Rational &w : wanted)
@@ -191,14 +192,14 @@ TEST(SturmProperty, KnownRationalRootsContained)
             wanted.push_back(r);
             p = p * UPoly(keel::Array<Rational>{Rational(-r), Rational(keel::i64{1})});
         }
-        const keel::Array<RootInterval> roots = keel::cas::isolateRealRoots(p);
+        const keel::Array<RootInterval> roots = keel::cas::isolate_real_roots(p);
         ASSERT_EQ(roots.size(), wanted.size());
         for (const Rational &w : wanted) {
             bool found = false;
             for (const RootInterval &iv : roots)
-                if (iv.exact() ? iv.lo == w : (iv.lo < w && w < iv.hi))
+                if (iv.is_exact() ? iv.lo == w : (iv.lo < w && w < iv.hi))
                     found = true;
-            EXPECT_TRUE(found) << "root " << w.toString().c_str() << " of " << p.toString().c_str();
+            EXPECT_TRUE(found) << "root " << w.to_string().c_str() << " of " << p.to_string().c_str();
         }
     }
 }

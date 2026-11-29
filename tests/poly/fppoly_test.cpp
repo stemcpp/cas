@@ -1,7 +1,8 @@
 #include <keel/core.h>
-#include <keel/cas/poly/fppoly.hpp>
+#include "keel/cas/poly/fppoly.h"
 
 #include <gtest/gtest.h>
+#include "cas_internal.h"
 
 namespace {
 
@@ -33,21 +34,21 @@ void verifyFactorization(const FpPoly &f, keel::ArrayRef<FpPoly> factors)
 {
     FpPoly prod = FpPoly::constant(f.p(), 1);
     for (const FpPoly &g : factors) {
-        ASSERT_TRUE(g.isIrreducible()) << "reducible factor in output";
+        ASSERT_TRUE(g.is_irreducible()) << "reducible factor in output";
         ASSERT_EQ(g.lc(), 1u);
         prod = prod * g;
     }
     const FpPoly sf = [&] {
         FpPoly s = f;
         const FpPoly g = FpPoly::gcd(f, f.derivative());
-        if (!g.isOne() && !g.isZero()) {
+        if (!g.is_one() && !g.is_zero()) {
             FpPoly q, r;
-            FpPoly::divMod(f, g, q, r);
+            FpPoly::div_mod(f, g, q, r);
             s = q;
         }
         // factor() output is monic: compare against the monic associate.
         FpPoly q, r;
-        FpPoly::divMod(s, FpPoly::constant(f.p(), s.lc()), q, r);
+        FpPoly::div_mod(s, FpPoly::constant(f.p(), s.lc()), q, r);
         return q;
     }();
     ASSERT_EQ(prod, sf);
@@ -67,17 +68,17 @@ TEST(FpPolyBasics, Arithmetic)
     // x^2 + 1 = (x + 2)(x + 5) mod 7: 2+5=0, 10=3? no: 2*5=10=3.
     // Correct classic: x^2+1 = (x+3)(x+4)? 3+4=0, 12=5 no. Roots of
     // x^2+1 mod 7: x^2=6 -> x=±? 1,4,2,2,4,1 -> no root; irreducible.
-    EXPECT_TRUE(P(p, {1, 0, 1}).isIrreducible());
-    EXPECT_FALSE(P(p, {1, 1, 1}).isIrreducible());
+    EXPECT_TRUE(P(p, {1, 0, 1}).is_irreducible());
+    EXPECT_FALSE(P(p, {1, 1, 1}).is_irreducible());
 }
 
 TEST(FpPolyBasics, DivisionAndGcd)
 {
     const keel::u64 p = 101;
     FpPoly q, r;
-    FpPoly::divMod(P(p, {1, 2, 3}), P(p, {5, 1}), q, r);
+    FpPoly::div_mod(P(p, {1, 2, 3}), P(p, {5, 1}), q, r);
     EXPECT_EQ(q * P(p, {5, 1}) + r, P(p, {1, 2, 3}));
-    EXPECT_TRUE(r.isZero() || r.deg() < 1);
+    EXPECT_TRUE(r.is_zero() || r.deg() < 1);
     // gcd(2+x, 4+2x) = 1 + x/... monic gcd of (x+2) and 2(x+2) is (x+2).
     EXPECT_EQ(FpPoly::gcd(P(p, {2, 1}), P(p, {4, 2})), P(p, {2, 1}));
 }
@@ -98,8 +99,8 @@ TEST(FpPolyFixed, ExtGcdIdentity)
         if (FpPoly::gcd(a, b).deg() != 0)
             continue; // need coprime
         FpPoly s, t;
-        FpPoly::extGcd(a, b, s, t);
-        ASSERT_TRUE((s * a + t * b).isOne()) << "extGcd identity broken";
+        FpPoly::ext_gcd(a, b, s, t);
+        ASSERT_TRUE((s * a + t * b).is_one()) << "extGcd identity broken";
     }
 }
 
@@ -129,7 +130,7 @@ TEST(FpPolyFixed, ClassicFactorizations)
     // in F_3 (1+1+1=0? f(1)=3=0 -> has root). Use x^3+2x+1 mod 5:
     // f(0)=1 f(1)=4 f(2)=8+4+1=13=3 f(3)=27+6+1=34=4 f(4)=64+8+1=73=3
     // -> no roots -> irreducible cubic.
-    EXPECT_TRUE(P(5, {1, 2, 0, 1}).isIrreducible());
+    EXPECT_TRUE(P(5, {1, 2, 0, 1}).is_irreducible());
     const keel::Array<FpPoly> f3 = FpPoly::factor(P(5, {1, 2, 0, 1}));
     ASSERT_EQ(f3.size(), 1u);
     verifyFactorization(P(5, {1, 2, 0, 1}), f3);
@@ -176,7 +177,7 @@ TEST(FpPolyProperty, BuiltFromKnownIrreducibles)
             cs.push_back(nextU64(state) % p);
         cs.push_back(1);
         const FpPoly f(p, std::move(cs));
-        if (f.deg() < 1 || !f.isIrreducible())
+        if (f.deg() < 1 || !f.is_irreducible())
             continue;
         const FpPoly h = P(p, {static_cast<keel::u64>(1 + nextU64(state) % 100), 1});
         const FpPoly prod = f * h;

@@ -1,7 +1,7 @@
 #include <keel/core.h>
 #include <keel/math.h>
 #include "test_parse_helper.hpp"
-#include <keel/cas/core/simplify.hpp>
+#include "keel/cas/core/simplify.h"
 
 #include <gtest/gtest.h>
 
@@ -10,8 +10,9 @@
 #include <random>
 #include <string>
 #include <vector>
+#include "cas_internal.h"
 
-namespace numkit::cas {
+namespace keel::cas {
 
 using namespace keel::cas;
 namespace {
@@ -48,8 +49,8 @@ TEST(SimplifyTest, PythagoreanAndHyperbolicIdentities)
         const Expr want = parseExpr(c, tc.expected);
         const Expr got = c.simplify(e);
         EXPECT_EQ(got, want)
-            << "in:   " << tc.in << "\n  got:  " << c.toString(got).c_str()
-            << "\n  want: " << c.toString(want).c_str();
+            << "in:   " << tc.in << "\n  got:  " << c.to_string(got).c_str()
+            << "\n  want: " << c.to_string(want).c_str();
     }
 }
 
@@ -79,8 +80,8 @@ TEST(SimplifyTest, CrossTrigAndParityIdentities)
         const Expr want = parseExpr(c, tc.expected);
         const Expr got = c.simplify(e);
         EXPECT_EQ(got, want)
-            << "in:   " << tc.in << "\n  got:  " << c.toString(got).c_str()
-            << "\n  want: " << c.toString(want).c_str();
+            << "in:   " << tc.in << "\n  got:  " << c.to_string(got).c_str()
+            << "\n  want: " << c.to_string(want).c_str();
     }
 }
 
@@ -116,8 +117,8 @@ TEST(SimplifyTest, InverseFunctionAndExpLogIdentities)
         const Expr want = parseExpr(c, tc.expected);
         const Expr got = c.simplify(e);
         EXPECT_EQ(got, want)
-            << "in:   " << tc.in << "\n  got:  " << c.toString(got).c_str()
-            << "\n  want: " << c.toString(want).c_str();
+            << "in:   " << tc.in << "\n  got:  " << c.to_string(got).c_str()
+            << "\n  want: " << c.to_string(want).c_str();
     }
 }
 
@@ -168,8 +169,8 @@ TEST(SimplifyTest, SpecialAngleTrigAndInverseTrigEvaluation)
         const Expr want = parseExpr(c, tc.expected);
         const Expr got = c.simplify(e);
         EXPECT_EQ(got, want)
-            << "in:   " << tc.in << "\n  got:  " << c.toString(got).c_str()
-            << "\n  want: " << c.toString(want).c_str();
+            << "in:   " << tc.in << "\n  got:  " << c.to_string(got).c_str()
+            << "\n  want: " << c.to_string(want).c_str();
     }
 }
 
@@ -193,8 +194,8 @@ TEST(SimplifyTest, RationalGcdAndFactorization)
         const Expr want = parseExpr(c, tc.expected);
         const Expr got = c.simplify(e);
         EXPECT_EQ(got, want)
-            << "in:   " << tc.in << "\n  got:  " << c.toString(got).c_str()
-            << "\n  want: " << c.toString(want).c_str();
+            << "in:   " << tc.in << "\n  got:  " << c.to_string(got).c_str()
+            << "\n  want: " << c.to_string(want).c_str();
     }
 }
 
@@ -246,11 +247,11 @@ TEST(SimplifyTest, PropertyZeroIdentitiesAndCostMonotonicity)
         // 4. Cost monotonicity and numerical preservation on expanded (P * Q) / Q
         const Expr unsimplified = c.div(c.expand(c.mul({P, Q})), Q);
         const Expr simp = c.simplify(unsimplified);
-        EXPECT_LE(c.exprCost(simp), c.exprCost(unsimplified));
+        EXPECT_LE(c.expr_cost(simp), c.expr_cost(unsimplified));
         EXPECT_EQ(c.simplify(simp), simp); // idempotent
         double v1 = 0.0, v2 = 0.0;
-        ASSERT_TRUE(c.evalDouble(unsimplified, {{"x", 0.37}}, v1));
-        ASSERT_TRUE(c.evalDouble(simp, {{"x", 0.37}}, v2));
+        ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, unsimplified, {{"x", 0.37}}, v1));
+        ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, simp, {{"x", 0.37}}, v2));
         EXPECT_NEAR(v1, v2, 1e-12);
     }
 }
@@ -262,7 +263,7 @@ TEST(SimplifyTest, PropertyZeroIdentitiesAndCostMonotonicity)
 TEST(SimplifyTest, BoundaryCases)
 {
     Ctx c;
-    EXPECT_TRUE(c.simplify(Expr()).isNull());
+    EXPECT_TRUE(c.simplify(Expr()).is_null());
     EXPECT_EQ(c.simplify(c.zero()), c.zero());
     EXPECT_EQ(c.simplify(c.one()), c.one());
     const Expr x = c.symbol("x");
@@ -297,15 +298,15 @@ TEST(SimplifyTest, AssumptionsInferenceAndSimplification)
     c.assume(b, AssumeDomain::Real);
 
     // Expression-level inference predicates
-    EXPECT_TRUE(c.isAssumedPositive(u));
-    EXPECT_TRUE(c.isAssumedNegative(v));
-    EXPECT_TRUE(c.isAssumedPositive(c.mul({v, v})));
-    EXPECT_TRUE(c.isAssumedNegative(c.mul({u, v})));
-    EXPECT_TRUE(c.isAssumedNonNegative(parseExpr(c, "x^2")));
-    EXPECT_TRUE(c.isAssumedPositive(parseExpr(c, "1 + x^2")));
-    EXPECT_TRUE(c.isAssumedPositive(parseExpr(c, "exp(x)")));
-    EXPECT_TRUE(c.isAssumedPositive(parseExpr(c, "cosh(x)")));
-    EXPECT_TRUE(c.isAssumedInteger(parseExpr(c, "3*n^2 - 2*n + 5")));
+    EXPECT_TRUE(c.is_assumed_positive(u));
+    EXPECT_TRUE(c.is_assumed_negative(v));
+    EXPECT_TRUE(c.is_assumed_positive(c.mul({v, v})));
+    EXPECT_TRUE(c.is_assumed_negative(c.mul({u, v})));
+    EXPECT_TRUE(c.is_assumed_non_negative(parseExpr(c, "x^2")));
+    EXPECT_TRUE(c.is_assumed_positive(parseExpr(c, "1 + x^2")));
+    EXPECT_TRUE(c.is_assumed_positive(parseExpr(c, "exp(x)")));
+    EXPECT_TRUE(c.is_assumed_positive(parseExpr(c, "cosh(x)")));
+    EXPECT_TRUE(c.is_assumed_integer(parseExpr(c, "3*n^2 - 2*n + 5")));
 
     // Positive assumptions
     EXPECT_EQ(c.simplify(parseExpr(c, "sqrt(u^2)")), u);
@@ -340,7 +341,7 @@ TEST(SimplifyTest, AssumptionsInferenceAndSimplification)
     EXPECT_EQ(c.simplify(parseExpr(c, "(-1)^(2*n)")), c.one());
 
     // Clearing assumptions restores unconstrained behavior
-    c.clearAssumptions();
+    c.clear_assumptions();
     EXPECT_EQ(c.assumption(u), AssumeDomain::Any);
     EXPECT_EQ(c.simplify(parseExpr(c, "sqrt(u^2)")), parseExpr(c, "(u^2)^(1/2)"));
 }
@@ -409,11 +410,11 @@ TEST(SimplifyTest, GammaDigammaTrigammaIdentitiesAndEvaluation)
               parseExpr(c, "trigamma(x)"));
 
     double vPsi = 0.0, vTri = 0.0, vEG = 0.0;
-    ASSERT_TRUE(c.evalDouble(parseExpr(c, "euler_gamma"), {}, vEG));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, parseExpr(c, "euler_gamma"), {}, vEG));
     EXPECT_NEAR(vEG, 0.57721566490153286, 1e-15);
-    ASSERT_TRUE(c.evalDouble(parseExpr(c, "digamma(1)"), {}, vPsi));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, parseExpr(c, "digamma(1)"), {}, vPsi));
     EXPECT_NEAR(vPsi, -vEG, 1e-14);
-    ASSERT_TRUE(c.evalDouble(parseExpr(c, "trigamma(1)"), {}, vTri));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, parseExpr(c, "trigamma(1)"), {}, vTri));
     EXPECT_NEAR(vTri, 3.14159265358979323846 * 3.14159265358979323846 / 6.0,
                 1e-14);
 }
@@ -476,11 +477,11 @@ TEST(SimplifyTest, OrthogonalPolynomialsBesselAndAiryIdentities)
 
     // 4. IEEE-754 double evaluation
     double j0At0 = 0.0, j0At1 = 0.0, aiAt0 = 0.0;
-    ASSERT_TRUE(c.evalDouble(parseExpr(c, "besselj(0, 0)"), {}, j0At0));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, parseExpr(c, "besselj(0, 0)"), {}, j0At0));
     EXPECT_DOUBLE_EQ(j0At0, 1.0);
-    ASSERT_TRUE(c.evalDouble(parseExpr(c, "besselj(0, 1)"), {}, j0At1));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, parseExpr(c, "besselj(0, 1)"), {}, j0At1));
     EXPECT_NEAR(j0At1, 0.76519768655796655, 1e-14);
-    ASSERT_TRUE(c.evalDouble(parseExpr(c, "airyAi(0)"), {}, aiAt0));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, parseExpr(c, "airyAi(0)"), {}, aiAt0));
     EXPECT_NEAR(aiAt0, 0.35502805388781724, 1e-14);
 }
 
@@ -550,17 +551,17 @@ TEST(SimplifyTest, EllipticIntegralsAndLegendreIdentity)
 
     // 4. Carlson symmetric form IEEE-754 double evaluation
     double kHalf = 0.0, eHalf = 0.0, piVal = 0.0, fInc = 0.0, eInc = 0.0;
-    ASSERT_TRUE(c.evalDouble(parseExpr(c, "ellipticK(1/2)"), {}, kHalf));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, parseExpr(c, "ellipticK(1/2)"), {}, kHalf));
     EXPECT_NEAR(kHalf, 1.8540746773013719, 1e-14);
-    ASSERT_TRUE(c.evalDouble(parseExpr(c, "ellipticE(1/2)"), {}, eHalf));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, parseExpr(c, "ellipticE(1/2)"), {}, eHalf));
     EXPECT_NEAR(eHalf, 1.3506438810476755, 1e-14);
     EXPECT_NEAR(2.0 * eHalf * kHalf - kHalf * kHalf,
                 3.14159265358979323846 / 2.0, 1e-14);
-    ASSERT_TRUE(c.evalDouble(parseExpr(c, "ellipticPi(1/3, 1/2)"), {}, piVal));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, parseExpr(c, "ellipticPi(1/3, 1/2)"), {}, piVal));
     EXPECT_NEAR(piVal, 2.3107949907542817, 1e-14);
-    ASSERT_TRUE(c.evalDouble(parseExpr(c, "ellipticF(1/3*pi, 1/2)"), {}, fInc));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, parseExpr(c, "ellipticF(1/3*pi, 1/2)"), {}, fInc));
     EXPECT_NEAR(fInc, 1.1424290580457772, 1e-14);
-    ASSERT_TRUE(c.evalDouble(parseExpr(c, "ellipticEInc(1/3*pi, 1/2)"), {}, eInc));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, parseExpr(c, "ellipticEInc(1/3*pi, 1/2)"), {}, eInc));
     EXPECT_NEAR(eInc, 0.9649514576429924, 1e-14);
 }
 
@@ -647,11 +648,11 @@ TEST(SimplifyTest, ZetaDirichletEtaPolylogAndBernoulliEuler)
 
     // 4. IEEE-754 double evaluation of zeta, dirichletEta, polylog
     double z3 = 0.0, eta3 = 0.0, li3Half = 0.0;
-    ASSERT_TRUE(c.evalDouble(parseExpr(c, "zeta(3)"), {}, z3));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, parseExpr(c, "zeta(3)"), {}, z3));
     EXPECT_NEAR(z3, 1.2020569031595942, 1e-13);
-    ASSERT_TRUE(c.evalDouble(parseExpr(c, "dirichletEta(3)"), {}, eta3));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, parseExpr(c, "dirichletEta(3)"), {}, eta3));
     EXPECT_NEAR(eta3, 0.9015426773696957, 1e-13);
-    ASSERT_TRUE(c.evalDouble(parseExpr(c, "polylog(3, 1/2)"), {}, li3Half));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, parseExpr(c, "polylog(3, 1/2)"), {}, li3Half));
     EXPECT_NEAR(li3Half, 0.5372131936080402, 1e-14);
 }
 
@@ -720,9 +721,9 @@ TEST(SimplifyTest, HypergeometricBetaPochhammerAndIncompleteGamma)
     // 4. IEEE-754 double evaluation
     double f21 = 0.0, igVal = 0.0;
     ASSERT_TRUE(
-        c.evalDouble(parseExpr(c, "hypergeom2F1(1, 1, 2, 1/2)"), {}, f21));
+        keel::cas::detail::eval_f64_into(c, parseExpr(c, "hypergeom2F1(1, 1, 2, 1/2)"), {}, f21));
     EXPECT_NEAR(f21, 2.0 * keel::log(2.0), 1e-13);
-    ASSERT_TRUE(c.evalDouble(parseExpr(c, "igamma(2, 1)"), {}, igVal));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, parseExpr(c, "igamma(2, 1)"), {}, igVal));
     EXPECT_NEAR(igVal, 2.0 * keel::exp(-1.0), 1e-13);
 }
 
@@ -807,7 +808,7 @@ TEST(SimplifyTest, StirlingNumbersAndMatlabScriptingUtilities)
 
     // 5. LaTeX and C/C++ code generation
     const Expr texExpr = parseExpr(c, "sin(pi*x)/x^(1/2) + 3/4*alpha^2");
-    const std::string tex(latex(c, texExpr).as_ref());
+    const std::string tex(to_latex(c, texExpr).as_ref());
     EXPECT_NE(tex.find("\\frac"), std::string::npos);
     EXPECT_NE(tex.find("\\sqrt{x}"), std::string::npos);
     EXPECT_NE(tex.find("\\sin"), std::string::npos);
@@ -815,7 +816,7 @@ TEST(SimplifyTest, StirlingNumbersAndMatlabScriptingUtilities)
     EXPECT_NE(tex.find("\\alpha"), std::string::npos);
 
     const Expr cExpr = parseExpr(c, "exp(-x^2)*cos(pi*x) + x^(1/2)");
-    const std::string cc(ccode(c, cExpr).as_ref());
+    const std::string cc(to_c_code(c, cExpr).as_ref());
     EXPECT_NE(cc.find("std::exp"), std::string::npos);
     EXPECT_NE(cc.find("std::cos"), std::string::npos);
     EXPECT_NE(cc.find("std::sqrt"), std::string::npos);
@@ -823,4 +824,4 @@ TEST(SimplifyTest, StirlingNumbersAndMatlabScriptingUtilities)
 }
 
 } // namespace
-} // namespace numkit::cas
+} // namespace keel::cas

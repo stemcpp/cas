@@ -1,9 +1,10 @@
 #include <keel/core.h>
-#include <keel/cas/core/expr.hpp>
+#include "keel/cas/core/expr.h"
 
 #include <algorithm>
 
 #include <gtest/gtest.h>
+#include "cas_internal.h"
 
 namespace {
 
@@ -38,23 +39,23 @@ struct ExprTest : public ::testing::Test
         z = c.symbol("z");
     }
 
-    std::string str(Expr e) const { return std::string(c.toString(e).as_ref()); }
+    std::string str(Expr e) const { return std::string(c.to_string(e).as_ref()); }
 
     Expr clone(Expr e)
     {
         switch (c.kind(e)) {
         case NodeKind::Number:
-            return c.number(c.numberValue(e));
+            return c.number(c.number_value(e));
         case NodeKind::Symbol:
-            return c.symbol(c.symbolName(e));
+            return c.symbol(c.symbol_name(e));
         case NodeKind::Pow:
             return c.pow(clone(c.child(e, 0)), clone(c.child(e, 1)));
         case NodeKind::Func:
-            return c.func(c.funcName(e), clone(c.child(e, 0)));
+            return c.func(c.func_name(e), clone(c.child(e, 0)));
         case NodeKind::Add:
         case NodeKind::Mul: {
             std::vector<Expr> cs;
-            for (keel::usize i = 0; i < c.childCount(e); ++i)
+            for (keel::usize i = 0; i < c.child_count(e); ++i)
                 cs.push_back(clone(c.child(e, i)));
             return c.kind(e) == NodeKind::Add ? c.add(cs) : c.mul(cs);
         }
@@ -74,10 +75,10 @@ TEST_F(ExprTest, AtomBasics)
     EXPECT_EQ(str(x), "x");
     EXPECT_EQ(c.kind(x), NodeKind::Symbol);
     EXPECT_EQ(c.kind(c.number(keel::i64{0})), NodeKind::Number);
-    EXPECT_TRUE(Expr().isNull());
-    EXPECT_FALSE(x.isNull());
-    EXPECT_EQ(c.symbolName(x), "x");
-    EXPECT_EQ(c.childCount(x), 0u);
+    EXPECT_TRUE(Expr().is_null());
+    EXPECT_FALSE(x.is_null());
+    EXPECT_EQ(c.symbol_name(x), "x");
+    EXPECT_EQ(c.child_count(x), 0u);
 }
 
 TEST_F(ExprTest, NumberInterningCanonicalizes)
@@ -226,10 +227,10 @@ TEST_F(ExprTest, NegativePowBaseKeepsParens)
 TEST_F(ExprTest, InterningAndDeterminism)
 {
     const Expr a = c.mul({c.add({x, c.one()}), c.add({x, c.one()})});
-    const keel::usize nodesBefore = c.nodeCount();
+    const keel::usize nodesBefore = c.node_count();
     const Expr b = c.mul({c.add({x, c.one()}), c.add({x, c.one()})});
     EXPECT_EQ(a, b);
-    EXPECT_EQ(c.nodeCount(), nodesBefore);
+    EXPECT_EQ(c.node_count(), nodesBefore);
 
     EXPECT_EQ(c.add({x, y, z}), c.add({z, y, x}));
     EXPECT_EQ(c.mul({x, y, z}), c.mul({z, x, y}));
@@ -293,17 +294,17 @@ struct RandomExprTest : public ::testing::Test
     {
         switch (c.kind(e)) {
         case NodeKind::Number:
-            return c.number(c.numberValue(e));
+            return c.number(c.number_value(e));
         case NodeKind::Symbol:
-            return c.symbol(c.symbolName(e));
+            return c.symbol(c.symbol_name(e));
         case NodeKind::Pow:
             return c.pow(clone(c.child(e, 0)), clone(c.child(e, 1)));
         case NodeKind::Func:
-            return c.func(c.funcName(e), clone(c.child(e, 0)));
+            return c.func(c.func_name(e), clone(c.child(e, 0)));
         case NodeKind::Add:
         case NodeKind::Mul: {
             std::vector<Expr> cs;
-            for (keel::usize i = 0; i < c.childCount(e); ++i)
+            for (keel::usize i = 0; i < c.child_count(e); ++i)
                 cs.push_back(clone(c.child(e, i)));
             return c.kind(e) == NodeKind::Add ? c.add(cs) : c.mul(cs);
         }
@@ -320,12 +321,12 @@ TEST_F(RandomExprTest, CloneRebuildIsIdentical)
 {
     for (int iter = 0; iter < 5000; ++iter) {
         const Expr e = rnd(4);
-        const keel::usize before = c.nodeCount();
+        const keel::usize before = c.node_count();
         const Expr again = clone(e);
-        ASSERT_EQ(again, e) << "iter " << iter << ": " << c.toString(e).c_str()
-                            << " vs " << c.toString(again).c_str();
-        ASSERT_EQ(c.nodeCount(), before) << "interner grew on rebuild";
-        ASSERT_EQ(c.toString(again), c.toString(e));
+        ASSERT_EQ(again, e) << "iter " << iter << ": " << c.to_string(e).c_str()
+                            << " vs " << c.to_string(again).c_str();
+        ASSERT_EQ(c.node_count(), before) << "interner grew on rebuild";
+        ASSERT_EQ(c.to_string(again), c.to_string(e));
         ASSERT_EQ(c.compare(again, e), 0);
     }
 }
@@ -337,7 +338,7 @@ TEST_F(RandomExprTest, CompareAntisymmetryAndIdentity)
         const Expr b = rnd(4);
         const int ab = c.compare(a, b);
         const int ba = c.compare(b, a);
-        ASSERT_EQ(ab, -ba) << c.toString(a).c_str() << " vs " << c.toString(b).c_str();
+        ASSERT_EQ(ab, -ba) << c.to_string(a).c_str() << " vs " << c.to_string(b).c_str();
         ASSERT_EQ(ab == 0, a == b);
     }
 }
@@ -346,7 +347,7 @@ TEST_F(RandomExprTest, ToStringDeterministic)
 {
     for (int iter = 0; iter < 2000; ++iter) {
         const Expr e = rnd(5);
-        ASSERT_EQ(c.toString(e), c.toString(e));
+        ASSERT_EQ(c.to_string(e), c.to_string(e));
     }
 }
 
@@ -359,7 +360,7 @@ TEST_F(RandomExprTest, RepeatedBuildIsIdentical)
         const Expr b = rnd(3);
         const Expr e1 = c.add({a, b, a});
         const Expr e2 = c.add({clone(a), clone(b), clone(a)});
-        ASSERT_EQ(e1, e2) << c.toString(e1).c_str() << " vs " << c.toString(e2).c_str();
+        ASSERT_EQ(e1, e2) << c.to_string(e1).c_str() << " vs " << c.to_string(e2).c_str();
     }
 }
 
@@ -371,9 +372,9 @@ TEST_F(ExprTest, ZeroDenominatorIsNullInRelease)
 {
 #ifdef NDEBUG
     const Expr e = c.div(x, c.zero());
-    EXPECT_TRUE(e.isNull());
+    EXPECT_TRUE(e.is_null());
     const Expr p = c.pow(c.zero(), c.number(keel::i64{-2}));
-    EXPECT_TRUE(p.isNull());
+    EXPECT_TRUE(p.is_null());
 #else
     GTEST_SKIP() << "Debug: the assert is the contract";
 #endif
@@ -382,19 +383,19 @@ TEST_F(ExprTest, ZeroDenominatorIsNullInRelease)
 TEST_F(ExprTest, LeafCountAndExprCostMetrics)
 {
     // Null Expr has 0 leaves and 0 cost.
-    EXPECT_EQ(c.leafCount(Expr()), 0u);
-    EXPECT_EQ(c.exprCost(Expr()), 0u);
+    EXPECT_EQ(c.leaf_count(Expr()), 0u);
+    EXPECT_EQ(c.expr_cost(Expr()), 0u);
 
     // Atoms (Number, Symbol, RootOf) have leafCount = 1, exprCost = 1.
-    EXPECT_EQ(c.leafCount(x), 1u);
-    EXPECT_EQ(c.exprCost(x), 1u);
-    EXPECT_EQ(c.leafCount(c.number(keel::i64{42})), 1u);
-    EXPECT_EQ(c.exprCost(c.number(keel::i64{42})), 1u);
+    EXPECT_EQ(c.leaf_count(x), 1u);
+    EXPECT_EQ(c.expr_cost(x), 1u);
+    EXPECT_EQ(c.leaf_count(c.number(keel::i64{42})), 1u);
+    EXPECT_EQ(c.expr_cost(c.number(keel::i64{42})), 1u);
 
     // Compound tree: Pow(x, 2) -> 1 (Pow) + 1 (x) + 1 (2) = 3 leaves, 3 DAG nodes.
     const Expr x2 = c.pow(x, c.number(keel::i64{2}));
-    EXPECT_EQ(c.leafCount(x2), 3u);
-    EXPECT_EQ(c.exprCost(x2), 3u);
+    EXPECT_EQ(c.leaf_count(x2), 3u);
+    EXPECT_EQ(c.expr_cost(x2), 3u);
 
     // DAG sharing vs tree leafCount:
     // u = x + y (leafCount = 3, exprCost = 3: Add, x, y).
@@ -402,20 +403,20 @@ TEST_F(ExprTest, LeafCountAndExprCostMetrics)
     //   leafCount counts `u` twice: 1(Add) + (1+3) + (1+3) = 9.
     //   exprCost counts unique DAG nodes: Add(1) + sin(3) + cos(3) + u(Add:1, x:1, y:1) = 10.
     const Expr u = c.add({x, y});
-    EXPECT_EQ(c.leafCount(u), 3u);
-    EXPECT_EQ(c.exprCost(u), 3u);
+    EXPECT_EQ(c.leaf_count(u), 3u);
+    EXPECT_EQ(c.expr_cost(u), 3u);
     const Expr trigSum = c.add({c.func("sin", u), c.func("cos", u)});
-    EXPECT_EQ(c.leafCount(trigSum), 9u);
-    EXPECT_EQ(c.exprCost(trigSum), 10u);
+    EXPECT_EQ(c.leaf_count(trigSum), 9u);
+    EXPECT_EQ(c.expr_cost(trigSum), 10u);
 
     // Elementary function vs abs-inside-log vs special function:
     // abs(x): abs(3) + x(1) = 4.
     // log(abs(x)): log(3) + abs-inside-log(5) + x(1) = 9.
     // erf(x): erf(10) + x(1) = 11.
     const Expr absX = c.func("abs", x);
-    EXPECT_EQ(c.exprCost(absX), 4u);
+    EXPECT_EQ(c.expr_cost(absX), 4u);
     const Expr logAbsX = c.func("log", absX);
-    EXPECT_EQ(c.exprCost(logAbsX), 9u);
+    EXPECT_EQ(c.expr_cost(logAbsX), 9u);
     const Expr erfX = c.func("erf", x);
-    EXPECT_EQ(c.exprCost(erfX), 11u);
+    EXPECT_EQ(c.expr_cost(erfX), 11u);
 }

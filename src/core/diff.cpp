@@ -1,20 +1,22 @@
 #include "keel/core.h"
-#include "keel/cas/core/expr.hpp"
+#include "keel/cas/core/expr.h"
+
+#include "cas_internal.h"
 
 namespace keel::cas {
 
 Expr Ctx::diff(Expr e, Expr var)
 {
-    if (e.isNull() || var.isNull())
+    if (e.is_null() || var.is_null())
         return Expr();
     KEEL_CAS_ASSERT(kind(var) == NodeKind::Symbol && "diff variable must be a Symbol");
     keel::HashMap<keel::u32, Expr> memo;
-    return diffRec(e, var, memo);
+    return diff_rec(e, var, memo);
 }
 
-Expr Ctx::diffRec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
+Expr Ctx::diff_rec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
 {
-    if (e.isNull())
+    if (e.is_null())
         return Expr();
     if (const Expr *cached = memo.get(id(e)))
         return *cached;
@@ -30,9 +32,9 @@ Expr Ctx::diffRec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
     case NodeKind::Add: {
         keel::Array<Expr> ds;
         bool failed = false;
-        for (keel::usize i = 0; i < childCount(e); ++i) {
-            const Expr di = diffRec(child(e, i), var, memo);
-            if (di.isNull()) {
+        for (keel::usize i = 0; i < child_count(e); ++i) {
+            const Expr di = diff_rec(child(e, i), var, memo);
+            if (di.is_null()) {
                 failed = true;
                 break;
             }
@@ -44,12 +46,12 @@ Expr Ctx::diffRec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
     }
     case NodeKind::Mul: {
         // n-ary product rule: sum_i (d(fi) * prod_{j != i} fj).
-        const keel::usize n = childCount(e);
+        const keel::usize n = child_count(e);
         keel::Array<Expr> terms;
         bool failed = false;
         for (keel::usize i = 0; i < n; ++i) {
-            const Expr di = diffRec(child(e, i), var, memo);
-            if (di.isNull()) {
+            const Expr di = diff_rec(child(e, i), var, memo);
+            if (di.is_null()) {
                 failed = true;
                 break;
             }
@@ -69,23 +71,23 @@ Expr Ctx::diffRec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
         const Expr v = child(e, 1);
         if (kind(v) == NodeKind::Number) {
             // d(u^c) = c * u^(c-1) * u'
-            const Expr du = diffRec(u, var, memo);
-            if (du.isNull())
+            const Expr du = diff_rec(u, var, memo);
+            if (du.is_null())
                 break;
-            if (isZero(du)) {
+            if (is_zero(du)) {
                 result = zero();
                 break;
             }
-            const Rational c = numberValue(v);
+            const Rational c = number_value(v);
             result = mul({number(c),
                           pow(u, number(c - Rational(keel::i64{1}))),
                           du});
         } else if (kind(u) == NodeKind::Number) {
             // d(a^v) = a^v * log(a) * v'
-            const Expr dv = diffRec(v, var, memo);
-            if (dv.isNull())
+            const Expr dv = diff_rec(v, var, memo);
+            if (dv.is_null())
                 break;
-            if (isZero(dv)) {
+            if (is_zero(dv)) {
                 result = zero();
                 break;
             }
@@ -94,13 +96,13 @@ Expr Ctx::diffRec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
             // d(u^v) = u^v * (v' * log(u) + v * u'/u). The guards keep the
             // u^(-1) factor from being built when u is a constant (its
             // evaluation could be singular, e.g. log(0)).
-            const Expr du = diffRec(u, var, memo);
-            const Expr dv = diffRec(v, var, memo);
-            if (du.isNull() || dv.isNull())
+            const Expr du = diff_rec(u, var, memo);
+            const Expr dv = diff_rec(v, var, memo);
+            if (du.is_null() || dv.is_null())
                 break;
-            if (isZero(du) && isZero(dv)) {
+            if (is_zero(du) && is_zero(dv)) {
                 result = zero();
-            } else if (isZero(du)) {
+            } else if (is_zero(du)) {
                 result = mul({e, mul({dv, func("log", u)})});
             } else {
                 result = mul({e,
@@ -114,53 +116,53 @@ Expr Ctx::diffRec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
         result = zero();
         break;
     case NodeKind::Func: {
-        const keel::String &name = funcName(e);
-        if (childCount(e) == 2 &&
+        const keel::StringRef name = func_name(e);
+        if (child_count(e) == 2 &&
             (name == "__eq" || name == "__ne" || name == "__lt" ||
              name == "__le" || name == "__gt" || name == "__ge")) {
-            const Expr dl = diffRec(child(e, 0), var, memo);
-            const Expr dr = diffRec(child(e, 1), var, memo);
-            if (!dl.isNull() && !dr.isNull())
+            const Expr dl = diff_rec(child(e, 0), var, memo);
+            const Expr dr = diff_rec(child(e, 1), var, memo);
+            if (!dl.is_null() && !dr.is_null())
                 result = func(name, dl, dr);
             break;
         }
-        if (name == "diff" && childCount(e) == 2) {
+        if (name == "diff" && child_count(e) == 2) {
             if (child(e, 1) == var) {
                 result = func("diff", {child(e, 0), var, number(keel::i64{2})});
             } else {
-                const Expr df = diffRec(child(e, 0), var, memo);
-                if (df.isNull())
+                const Expr df = diff_rec(child(e, 0), var, memo);
+                if (df.is_null())
                     break;
-                result = isZero(df) ? zero() : func("diff", {e, var});
+                result = is_zero(df) ? zero() : func("diff", {e, var});
             }
             break;
         }
-        if (name == "diff" && childCount(e) == 3) {
+        if (name == "diff" && child_count(e) == 3) {
             if (child(e, 1) == var) {
                 result = func("diff", {child(e, 0), var, add({child(e, 2), one()})});
             } else {
-                const Expr df = diffRec(child(e, 0), var, memo);
-                if (df.isNull())
+                const Expr df = diff_rec(child(e, 0), var, memo);
+                if (df.is_null())
                     break;
-                result = isZero(df) ? zero() : func("diff", {e, var});
+                result = is_zero(df) ? zero() : func("diff", {e, var});
             }
             break;
         }
-        if (childCount(e) == 4 && name == "hypergeom2F1") {
+        if (child_count(e) == 4 && name == "hypergeom2F1") {
             const Expr a = child(e, 0);
             const Expr b = child(e, 1);
             const Expr cParam = child(e, 2);
             const Expr u = child(e, 3);
-            const Expr da = diffRec(a, var, memo);
-            const Expr db = diffRec(b, var, memo);
-            const Expr dc = diffRec(cParam, var, memo);
-            const Expr du = diffRec(u, var, memo);
-            if (da.isNull() || db.isNull() || dc.isNull() || du.isNull())
+            const Expr da = diff_rec(a, var, memo);
+            const Expr db = diff_rec(b, var, memo);
+            const Expr dc = diff_rec(cParam, var, memo);
+            const Expr du = diff_rec(u, var, memo);
+            if (da.is_null() || db.is_null() || dc.is_null() || du.is_null())
                 break;
-            if (isZero(da) && isZero(db) && isZero(dc)) {
-                if (isZero(du) || isZero(a) || isZero(b)) {
+            if (is_zero(da) && is_zero(db) && is_zero(dc)) {
+                if (is_zero(du) || is_zero(a) || is_zero(b)) {
                     result = zero();
-                } else if (!isZero(cParam)) {
+                } else if (!is_zero(cParam)) {
                     const Expr a1 = add({a, one()});
                     const Expr b1 = add({b, one()});
                     const Expr c1 = add({cParam, one()});
@@ -171,19 +173,19 @@ Expr Ctx::diffRec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
             }
             break;
         }
-        if (childCount(e) == 3 && name == "hypergeom1F1") {
+        if (child_count(e) == 3 && name == "hypergeom1F1") {
             const Expr a = child(e, 0);
             const Expr b = child(e, 1);
             const Expr u = child(e, 2);
-            const Expr da = diffRec(a, var, memo);
-            const Expr db = diffRec(b, var, memo);
-            const Expr du = diffRec(u, var, memo);
-            if (da.isNull() || db.isNull() || du.isNull())
+            const Expr da = diff_rec(a, var, memo);
+            const Expr db = diff_rec(b, var, memo);
+            const Expr du = diff_rec(u, var, memo);
+            if (da.is_null() || db.is_null() || du.is_null())
                 break;
-            if (isZero(da) && isZero(db)) {
-                if (isZero(du) || isZero(a)) {
+            if (is_zero(da) && is_zero(db)) {
+                if (is_zero(du) || is_zero(a)) {
                     result = zero();
-                } else if (!isZero(b)) {
+                } else if (!is_zero(b)) {
                     const Expr a1 = add({a, one()});
                     const Expr b1 = add({b, one()});
                     result = mul({
@@ -193,14 +195,14 @@ Expr Ctx::diffRec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
             }
             break;
         }
-        if (childCount(e) == 2) {
+        if (child_count(e) == 2) {
             const Expr n = child(e, 0);
             const Expr u = child(e, 1);
-            const Expr dn = diffRec(n, var, memo);
-            const Expr du = diffRec(u, var, memo);
-            if (dn.isNull() || du.isNull())
+            const Expr dn = diff_rec(n, var, memo);
+            const Expr du = diff_rec(u, var, memo);
+            if (dn.is_null() || du.is_null())
                 break;
-            if (isZero(dn) && isZero(du)) {
+            if (is_zero(dn) && is_zero(du)) {
                 result = zero();
                 break;
             }
@@ -216,13 +218,13 @@ Expr Ctx::diffRec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
                 const Expr fInc = func("ellipticF", n, u);
                 const Expr eInc = func("ellipticEInc", n, u);
                 keel::Array<Expr> totalTerms;
-                if (!isZero(dn)) {
+                if (!is_zero(dn)) {
                     const Expr dPhi =
                         (name == "ellipticF") ? pow(radArg, mHalf)
                                               : pow(radArg, half);
                     totalTerms.push_back(mul({dPhi, dn}));
                 }
-                if (!isZero(du)) {
+                if (!is_zero(du)) {
                     const Expr oneMinusM = add({one(), neg(u)});
                     Expr dM;
                     if (name == "ellipticF") {
@@ -255,7 +257,7 @@ Expr Ctx::diffRec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
                 const Expr nMinus1 = add({n, number(keel::i64{-1})});
                 const Expr oneMinusM = add({one(), neg(u)});
                 keel::Array<Expr> totalTerms;
-                if (!isZero(dn)) {
+                if (!is_zero(dn)) {
                     const Expr numN = add({
                         em,
                         mul({mMinusN, pow(n, number(keel::i64{-1})), km}),
@@ -267,7 +269,7 @@ Expr Ctx::diffRec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
                         pow(nMinus1, number(keel::i64{-1}))});
                     totalTerms.push_back(mul({dN, dn}));
                 }
-                if (!isZero(du)) {
+                if (!is_zero(du)) {
                     const Expr numM = add({em, neg(mul({oneMinusM, e}))});
                     const Expr dM = mul({
                         half, numM,
@@ -282,11 +284,11 @@ Expr Ctx::diffRec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
                 const Expr nPlusU = add({n, u});
                 const Expr psiSum = func("digamma", nPlusU);
                 keel::Array<Expr> totalTerms;
-                if (!isZero(dn)) {
+                if (!is_zero(dn)) {
                     totalTerms.push_back(mul({
                         e, add({func("digamma", n), neg(psiSum)}), dn}));
                 }
-                if (!isZero(du)) {
+                if (!is_zero(du)) {
                     totalTerms.push_back(mul({
                         e, add({func("digamma", u), neg(psiSum)}), du}));
                 }
@@ -297,17 +299,17 @@ Expr Ctx::diffRec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
                 const Expr nPlusU = add({n, u});
                 const Expr psiSum = func("digamma", nPlusU);
                 keel::Array<Expr> totalTerms;
-                if (!isZero(dn)) {
+                if (!is_zero(dn)) {
                     totalTerms.push_back(mul({
                         e, add({psiSum, neg(func("digamma", n))}), dn}));
                 }
-                if (!isZero(du)) {
+                if (!is_zero(du)) {
                     totalTerms.push_back(mul({e, psiSum, du}));
                 }
                 result = totalTerms.size() == 1 ? totalTerms[0] : add(totalTerms);
                 break;
             }
-            if (!isZero(dn))
+            if (!is_zero(dn))
                 break;
             if (name == "igamma") {
                 const Expr nm1 = add({n, number(keel::i64{-1})});
@@ -327,7 +329,7 @@ Expr Ctx::diffRec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
                 break;
             }
             if (name == "legendreP") {
-                if (isZero(n)) {
+                if (is_zero(n)) {
                     result = zero();
                 } else {
                     const Expr nm1 = add({n, number(keel::i64{-1})});
@@ -339,14 +341,14 @@ Expr Ctx::diffRec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
                     result = mul({num, pow(den, number(keel::i64{-1})), du});
                 }
             } else if (name == "chebyshevT") {
-                if (isZero(n)) {
+                if (is_zero(n)) {
                     result = zero();
                 } else {
                     const Expr nm1 = add({n, number(keel::i64{-1})});
                     result = mul({n, func("chebyshevU", nm1, u), du});
                 }
             } else if (name == "chebyshevU") {
-                if (isZero(n)) {
+                if (is_zero(n)) {
                     result = zero();
                 } else {
                     const Expr np1 = add({n, one()});
@@ -358,7 +360,7 @@ Expr Ctx::diffRec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
                     result = mul({num, pow(den, number(keel::i64{-1})), du});
                 }
             } else if (name == "hermiteH") {
-                if (isZero(n)) {
+                if (is_zero(n)) {
                     result = zero();
                 } else {
                     const Expr nm1 = add({n, number(keel::i64{-1})});
@@ -366,7 +368,7 @@ Expr Ctx::diffRec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
                                   func("hermiteH", nm1, u), du});
                 }
             } else if (name == "laguerreL") {
-                if (isZero(n)) {
+                if (is_zero(n)) {
                     result = zero();
                 } else {
                     const Expr nm1 = add({n, number(keel::i64{-1})});
@@ -378,7 +380,7 @@ Expr Ctx::diffRec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
                        name == "besselk") {
                 const Expr np1 = add({n, one()});
                 const Expr nextF = func(name, np1, u);
-                if (isZero(n)) {
+                if (is_zero(n)) {
                     result = mul({neg(nextF), du});
                 } else {
                     result = mul({
@@ -389,7 +391,7 @@ Expr Ctx::diffRec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
             } else if (name == "besseli") {
                 const Expr np1 = add({n, one()});
                 const Expr nextF = func(name, np1, u);
-                if (isZero(n)) {
+                if (is_zero(n)) {
                     result = mul({nextF, du});
                 } else {
                     result = mul({
@@ -404,7 +406,7 @@ Expr Ctx::diffRec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
                     pow(u, number(keel::i64{-1})),
                     du});
             } else if (name == "bernoulliB" || name == "eulerE") {
-                if (isZero(n)) {
+                if (is_zero(n)) {
                     result = zero();
                 } else {
                     const Expr nm1 = add({n, number(keel::i64{-1})});
@@ -415,15 +417,15 @@ Expr Ctx::diffRec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
             }
             break;
         }
-        if (childCount(e) != 1) {
+        if (child_count(e) != 1) {
             result = Expr();
             break;
         }
         const Expr u = child(e, 0);
-        const Expr du = diffRec(u, var, memo);
-        if (du.isNull())
+        const Expr du = diff_rec(u, var, memo);
+        if (du.is_null())
             break;
-        if (isZero(du)) {
+        if (is_zero(du)) {
             result = zero();
             break;
         }

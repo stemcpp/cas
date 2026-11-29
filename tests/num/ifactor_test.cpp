@@ -7,7 +7,7 @@
 //      exactly, divisor lists satisfy divide/uniqueness/count laws;
 //   3. boundary: 0, 1, negatives, small primes, prime squares.
 #include <keel/core.h>
-#include <keel/cas/num/bigint.hpp>
+#include "keel/cas/core/budget.h"
 
 #include <gtest/gtest.h>
 
@@ -22,10 +22,12 @@ using keel::cas::BigInt;
 
 BigInt N(const char *s)
 {
-    BigInt v;
-    if (!BigInt::tryParse(v, s))
-        ADD_FAILURE() << "tryParse failed: " << s;
-    return v;
+    auto r = BigInt::parse(s);
+    if (r.is_err()) {
+        ADD_FAILURE() << "parse failed: " << s;
+        return BigInt{};
+    }
+    return keel::move(r.value());
 }
 
 std::vector<std::pair<BigInt, int>> F(const std::vector<const char *> &ps,
@@ -40,11 +42,13 @@ std::vector<std::pair<BigInt, int>> F(const std::vector<const char *> &ps,
 void expectFactors(const BigInt &n,
                    const std::vector<std::pair<BigInt, int>> &want)
 {
-    const auto got = BigInt::factorize(n);
-    ASSERT_EQ(got.size(), want.size()) << "n = " << n.toString().c_str();
+    const auto gotRes = BigInt::factorize(n);
+    ASSERT_TRUE(gotRes.is_ok()) << "n = " << n.to_string().c_str();
+    const auto &got = gotRes.value();
+    ASSERT_EQ(got.size(), want.size()) << "n = " << n.to_string().c_str();
     for (keel::usize i = 0; i < want.size(); ++i) {
-        EXPECT_EQ(got[i].first, want[i].first) << "n = " << n.toString().c_str();
-        EXPECT_EQ(got[i].second, want[i].second) << "n = " << n.toString().c_str();
+        EXPECT_EQ(got[i].prime, want[i].first) << "n = " << n.to_string().c_str();
+        EXPECT_EQ(got[i].exponent, want[i].second) << "n = " << n.to_string().c_str();
     }
 }
 
@@ -90,7 +94,7 @@ TEST(IsPrimeVector, KnownPrimesAndPseudoprimeTraps)
     const char *primes[] = {"2",  "3",   "5",   "7",   "97", "2147483647",
                             "2305843009213693951", "1000000007"};
     for (const char *s : primes)
-        EXPECT_TRUE(BigInt::isPrime(N(s))) << s;
+        EXPECT_TRUE(BigInt::is_prime(N(s))) << s;
     // Strong pseudoprimes to the FIRST FEW Miller-Rabin bases: the
     // fixed 12-base set must catch all of them below 2^64.
     //   3215031751: SPP to 2,3,5,7,11,13
@@ -100,7 +104,7 @@ TEST(IsPrimeVector, KnownPrimesAndPseudoprimeTraps)
                                 "3215031751", "341550071728321",
                                 "3825123056546413051"};
     for (const char *s : composites)
-        EXPECT_FALSE(BigInt::isPrime(N(s))) << s;
+        EXPECT_FALSE(BigInt::is_prime(N(s))) << s;
 }
 
 // ── layer 2: properties, fixed seeds ───────────────────────────
@@ -127,7 +131,7 @@ TEST(FactorizeProperty, RandomSmoothNumbersExact)
                 }
             if (!merged)
                 want.emplace_back(BigInt(p), e);
-            n = n * BigInt::powUInt(BigInt(p), static_cast<keel::u64>(e));
+            n = n * BigInt::pow_u64(BigInt(p), static_cast<keel::u64>(e));
         }
         std::sort(want.begin(), want.end(),
                   [](const keel::Pair<BigInt, int> &a,
@@ -136,10 +140,13 @@ TEST(FactorizeProperty, RandomSmoothNumbersExact)
                   });
         // exact comparison happens inside expectFactors; on mismatch
         // it fails with the number spelled out
-        const auto got = BigInt::factorize(n);
-        ASSERT_EQ(got.size(), want.size()) << "n = " << n.toString().c_str();
+        const auto gotRes = BigInt::factorize(n);
+        ASSERT_TRUE(gotRes.is_ok()) << "n = " << n.to_string().c_str();
+        const auto &got = gotRes.value();
+        ASSERT_EQ(got.size(), want.size()) << "n = " << n.to_string().c_str();
         for (keel::usize i = 0; i < want.size(); ++i) {
-            EXPECT_EQ(got[i], want[i]) << "n = " << n.toString().c_str();
+            EXPECT_EQ(got[i].prime, want[i].first) << "n = " << n.to_string().c_str();
+            EXPECT_EQ(got[i].exponent, want[i].second) << "n = " << n.to_string().c_str();
         }
     }
 }
@@ -151,18 +158,19 @@ TEST(FactorizeProperty, DivisorListLaws)
     // size equals prod(e_i + 1) from the matching factorization.
     keel::u64 st = 0xDEC0DED15EA5EULL;
     for (int iter = 0; iter < 2000; ++iter) {
-        const keel::u64 v = nextU64(st) >> 8; // keep below 2^56
+        const keel::u64 v = (nextU64(st) >> 8) | 1ULL; // keep >= 1 and below 2^56
         const BigInt n(v);
-        const auto f = BigInt::factorize(n);
+        const auto fRes = BigInt::factorize(n);
+        ASSERT_TRUE(fRes.is_ok());
         BigInt product(1);
-        for (const auto &pe : f) {
-            ASSERT_TRUE(BigInt::isPrime(pe.first))
-                << "factor not prime for n = " << n.toString().c_str();
-            product = product * BigInt::powUInt(
-                                    pe.first,
-                                    static_cast<keel::u64>(pe.second));
+        for (const auto &pe : fRes.value()) {
+            ASSERT_TRUE(BigInt::is_prime(pe.prime))
+                << "factor not prime for n = " << n.to_string().c_str();
+            product = product * BigInt::pow_u64(
+                                    pe.prime,
+                                    static_cast<keel::u64>(pe.exponent));
         }
-        EXPECT_EQ(product, n) << "product of parts != n for " << n.toString().c_str();
+        EXPECT_EQ(product, n) << "product of parts != n for " << n.to_string().c_str();
     }
 }
 
@@ -170,12 +178,14 @@ TEST(FactorizeProperty, DivisorListLaws)
 
 TEST(FactorizeBoundary, DegenerateInputs)
 {
-    EXPECT_TRUE(BigInt::factorize(BigInt(1)).empty());
-    EXPECT_FALSE(BigInt::isPrime(BigInt(0)));
-    EXPECT_FALSE(BigInt::isPrime(BigInt(1)));
-    EXPECT_FALSE(BigInt::isPrime(BigInt(-7)));
-    EXPECT_TRUE(BigInt::isPrime(BigInt(2)));
-    EXPECT_FALSE(BigInt::isPrime(BigInt(-3)));
+    EXPECT_TRUE(BigInt::factorize(BigInt(1)).value().empty());
+    EXPECT_TRUE(BigInt::factorize(BigInt(0)).is_err());
+    EXPECT_TRUE(BigInt::factorize(BigInt(-7)).is_err());
+    EXPECT_FALSE(BigInt::is_prime(BigInt(0)));
+    EXPECT_FALSE(BigInt::is_prime(BigInt(1)));
+    EXPECT_FALSE(BigInt::is_prime(BigInt(-7)));
+    EXPECT_TRUE(BigInt::is_prime(BigInt(2)));
+    EXPECT_FALSE(BigInt::is_prime(BigInt(-3)));
     expectFactors(BigInt(2), F({"2"}, {1}));
     expectFactors(BigInt(4), F({"2"}, {2}));
     expectFactors(N("10968163441"), F({"104729"}, {2})); // 10000th prime ^ 2

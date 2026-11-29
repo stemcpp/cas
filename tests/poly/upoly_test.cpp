@@ -1,7 +1,8 @@
 #include <keel/core.h>
-#include <keel/cas/poly/upoly.hpp>
+#include "keel/cas/poly/upoly.h"
 
 #include <gtest/gtest.h>
+#include "cas_internal.h"
 
 namespace {
 
@@ -20,7 +21,7 @@ UPoly P(const std::string &csv)
             csv.substr(pos, comma == std::string::npos ? std::string::npos
                                                        : comma - pos);
         Rational r;
-        if (!Rational::tryParse(r, tok))
+        if (!keel::cas::detail::try_parse_rational(r, tok))
             ADD_FAILURE() << "bad coeff token: " << tok;
         cs.push_back(r);
         if (comma == std::string::npos)
@@ -36,7 +37,7 @@ std::string S(const UPoly &p)
     for (const Rational &c : p.coeffs()) {
         if (!out.empty())
             out += ",";
-        out += c.toString().c_str();
+        out += c.to_string().c_str();
     }
     return out;
 }
@@ -110,12 +111,12 @@ const Case kCases[] = {
 
 TEST(UPolyBasics, ConstructionAndDegree)
 {
-    EXPECT_TRUE(UPoly().isZero());
+    EXPECT_TRUE(UPoly().is_zero());
     EXPECT_EQ(UPoly().deg(), -1);
     EXPECT_EQ(UPoly(Rational(keel::i64{5})).deg(), 0);
     EXPECT_EQ(P("1,2,3").deg(), 2);
     EXPECT_EQ(P("1,2,0").deg(), 1); // trailing zero trimmed
-    EXPECT_EQ(P("0,0,0").isZero(), true);
+    EXPECT_EQ(P("0,0,0").is_zero(), true);
     EXPECT_EQ(UPoly::monomial(Rational(keel::i64{3}), 4).coeff(4),
               Rational(keel::i64{3}));
     EXPECT_EQ(UPoly::monomial(Rational(keel::i64{3}), 4).deg(), 4);
@@ -127,20 +128,20 @@ TEST(UPolyBasics, ArithmeticAndToString)
     EXPECT_EQ(S(P("1,2,3") - P("1,1,1")), "0,1,2");
     EXPECT_EQ(S(P("1,2") * P("3,4")), "3,10,8");
     EXPECT_EQ(S(-P("1,-2,3")), "-1,2,-3");
-    EXPECT_EQ(P("0,1").powUInt(3), P("0,0,0,1"));
-    EXPECT_EQ(P("0,2").powUInt(0), UPoly(Rational(keel::i64{1})));
+    EXPECT_EQ(P("0,1").pow_u64(3), P("0,0,0,1"));
+    EXPECT_EQ(P("0,2").pow_u64(0), UPoly(Rational(keel::i64{1})));
 
-    EXPECT_EQ(P("0,0,0,-3,1").toString(), "x^4 - 3*x^3");
-    EXPECT_EQ(P("4,0,-3/2,1").toString(), "x^3 - 3/2*x^2 + 4");
-    EXPECT_EQ(P("-2,1").toString(), "x - 2");
-    EXPECT_EQ(P("5").toString(), "5");
-    EXPECT_EQ(P("0,-1").toString(), "-x");
+    EXPECT_EQ(P("0,0,0,-3,1").to_string(), "x^4 - 3*x^3");
+    EXPECT_EQ(P("4,0,-3/2,1").to_string(), "x^3 - 3/2*x^2 + 4");
+    EXPECT_EQ(P("-2,1").to_string(), "x - 2");
+    EXPECT_EQ(P("5").to_string(), "5");
+    EXPECT_EQ(P("0,-1").to_string(), "-x");
 }
 
 TEST(UPolyBasics, DerivativeAndEval)
 {
     EXPECT_EQ(P("1,2,3").derivative(), P("2,6"));
-    EXPECT_EQ(P("7").derivative().isZero(), true);
+    EXPECT_EQ(P("7").derivative().is_zero(), true);
     EXPECT_EQ(P("0,0,0,1").derivative(), P("0,0,3"));
     EXPECT_EQ(P("-2,1").eval(Rational(keel::i64{7})), Rational(keel::i64{5}));
     EXPECT_EQ(P("1,0,1").eval(Rational(BigInt(1), BigInt(2))),
@@ -152,7 +153,7 @@ TEST(UPolyFixed, PythonOracleGcdAndResultant)
     for (const Case &c : kCases) {
         const UPoly a = P(c.a), b = P(c.b);
         EXPECT_EQ(S(UPoly::gcd(a, b)), c.g) << c.a << " vs " << c.b;
-        EXPECT_EQ(UPoly::resultant(a, b).toString(), c.r) << c.a << " vs " << c.b;
+        EXPECT_EQ(UPoly::resultant(a, b).to_string(), c.r) << c.a << " vs " << c.b;
     }
 }
 
@@ -172,11 +173,11 @@ TEST(UPolyProperty, RingAndDivisionInvariants)
         EXPECT_EQ((a + b) - b, a);
         EXPECT_EQ(a - a, UPoly());
 
-        if (!b.isZero()) {
+        if (!b.is_zero()) {
             UPoly q, r;
-            UPoly::divMod(a, b, q, r);
+            UPoly::div_mod(a, b, q, r);
             ASSERT_EQ(q * b + r, a) << S(a) << " / " << S(b);
-            ASSERT_TRUE(r.isZero() || r.deg() < b.deg());
+            ASSERT_TRUE(r.is_zero() || r.deg() < b.deg());
         }
     }
 }
@@ -188,20 +189,20 @@ TEST(UPolyProperty, GcdInvariants)
         const UPoly u = rndPoly(state, 3);
         const UPoly v = rndPoly(state, 3);
         const UPoly g0 = rndPoly(state, 2);
-        if (g0.isZero())
+        if (g0.is_zero())
             continue;
         const UPoly a = g0 * u;
         const UPoly b = g0 * v;
-        if (a.isZero() || b.isZero())
+        if (a.is_zero() || b.is_zero())
             continue;
         const UPoly g = UPoly::gcd(a, b);
 
         ASSERT_EQ(g.lc(), Rational(keel::i64{1})); // monic
         UPoly q, r;
-        UPoly::divMod(a, g, q, r);
-        ASSERT_TRUE(r.isZero()) << S(a) << " gcd " << S(b) << " = " << S(g);
-        UPoly::divMod(b, g, q, r);
-        ASSERT_TRUE(r.isZero());
+        UPoly::div_mod(a, g, q, r);
+        ASSERT_TRUE(r.is_zero()) << S(a) << " gcd " << S(b) << " = " << S(g);
+        UPoly::div_mod(b, g, q, r);
+        ASSERT_TRUE(r.is_zero());
         // gcd is associative and commutative up to monicity.
         ASSERT_EQ(UPoly::gcd(a, UPoly::gcd(b, a)), g);
     }
@@ -214,43 +215,43 @@ TEST(UPolyProperty, Squarefree)
         // Build a product of pairwise-coprime squarefree factors with
         // powers: a = f1^3 * f2 * f3^2. Random polys are neither coprime
         // nor squarefree, so reduce both properties explicitly.
-        UPoly f1 = rndPoly(state, 2).squarefreePart();
-        UPoly f2 = rndPoly(state, 2).squarefreePart();
-        UPoly f3 = rndPoly(state, 1).squarefreePart();
+        UPoly f1 = rndPoly(state, 2).squarefree_part();
+        UPoly f2 = rndPoly(state, 2).squarefree_part();
+        UPoly f3 = rndPoly(state, 1).squarefree_part();
         UPoly g = UPoly::gcd(f1, f2);
-        if (!g.isConst()) {
+        if (!g.is_const()) {
             UPoly q, r;
-            UPoly::divMod(f2, g, q, r);
+            UPoly::div_mod(f2, g, q, r);
             f2 = q;
         }
         g = UPoly::gcd(f1 * f2, f3);
-        if (!g.isConst()) {
+        if (!g.is_const()) {
             UPoly q, r;
-            UPoly::divMod(f3, g, q, r);
+            UPoly::div_mod(f3, g, q, r);
             f3 = q;
         }
-        if (f1.isZero() || f2.isZero() || f3.isZero() || f1.isConst())
+        if (f1.is_zero() || f2.is_zero() || f3.is_zero() || f1.is_const())
             continue;
         const UPoly a = f1 * f1 * f1 * f2 * f3 * f3;
 
-        const UPoly sfp = a.squarefreePart();
-        EXPECT_EQ(UPoly::gcd(sfp, sfp.derivative()).isConst(), true);
+        const UPoly sfp = a.squarefree_part();
+        EXPECT_EQ(UPoly::gcd(sfp, sfp.derivative()).is_const(), true);
         // squarefreePart is defined up to a rational scalar: compare
         // cross-multiplied by leading coefficients.
         const UPoly prod = f1 * f2 * f3;
         ASSERT_EQ(sfp * prod.lc(), prod * sfp.lc())
             << S(a) << " sfp=" << S(sfp) << " prod=" << S(prod);
 
-        const keel::Array<UPoly> fs = a.squarefreeDecomposition();
+        const keel::Array<UPoly> fs = a.squarefree_decomposition();
         UPoly rebuild = UPoly(Rational(a.lc()));
         for (keel::usize i = 0; i < fs.size(); ++i)
-            rebuild = rebuild * fs[i].powUInt(i + 1);
+            rebuild = rebuild * fs[i].pow_u64(i + 1);
         ASSERT_EQ(rebuild, a) << S(a);
         for (const UPoly &f : fs) {
-            if (f.isConst())
+            if (f.is_const())
                 continue;
             ASSERT_EQ(f.lc(), Rational(keel::i64{1}));
-            ASSERT_TRUE(UPoly::gcd(f, f.derivative()).isConst());
+            ASSERT_TRUE(UPoly::gcd(f, f.derivative()).is_const());
         }
     }
 }
@@ -262,7 +263,7 @@ TEST(UPolyProperty, ResultantIdentities)
         const UPoly a = rndPoly(state, 4);
         const UPoly b = rndPoly(state, 3);
         const UPoly c = rndPoly(state, 3);
-        if (a.isZero() || b.isZero() || c.isZero())
+        if (a.is_zero() || b.is_zero() || c.is_zero())
             continue;
 
         // Sign symmetry.

@@ -1,10 +1,12 @@
 #include "keel/algo.h"
 #include "keel/bits.h"
 #include "keel/core.h"
-#include "keel/cas/poly/zassenhaus.hpp"
+#include "keel/cas/poly/zassenhaus.h"
 
-#include "keel/cas/poly/fppoly.hpp"
+#include "keel/cas/poly/fppoly.h"
 
+
+#include "cas_internal.h"
 
 namespace keel::cas {
 
@@ -24,7 +26,7 @@ const BigInt B1()
 
 void bpTrim(keel::Array<BigInt> &a)
 {
-    while (!a.empty() && a.back().isZero())
+    while (!a.empty() && a.back().is_zero())
         a.pop_back();
 }
 
@@ -59,8 +61,8 @@ void bpMod(keel::Array<BigInt> &a, const BigInt &m)
 {
     for (BigInt &c : a) {
         BigInt q, r;
-        BigInt::divMod(c, m, q, r);
-        if (r.isNegative())
+        BigInt::div_mod(c, m, q, r);
+        if (r.is_negative())
             r = r + m;
         c = r;
     }
@@ -71,10 +73,10 @@ void bpMod(keel::Array<BigInt> &a, const BigInt &m)
 keel::u64 modP(const BigInt &c, keel::u64 p)
 {
     BigInt q, r;
-    BigInt::divMod(c, BigInt(p), q, r);
-    if (r.isNegative())
+    BigInt::div_mod(c, BigInt(p), q, r);
+    if (r.is_negative())
         r = r + BigInt(p);
-    return r.isZero() ? 0 : keel::as<keel::u64>(r.lowLimb());
+    return r.is_zero() ? 0 : keel::as<keel::u64>(r.low_limb());
 }
 
 FpPoly toFp(keel::ArrayRef<BigInt> a, keel::u64 p)
@@ -89,7 +91,7 @@ keel::Array<BigInt> fromFp(const FpPoly &a, keel::u64 p)
 {
     (void)p;
     keel::Array<BigInt> out;
-    for (keel::u64 c : a.coeffsAll())
+    for (keel::u64 c : a.coeffs())
         out.push_back(BigInt(c));
     return out;
 }
@@ -116,8 +118,8 @@ bool bpDivExact(keel::ArrayRef<BigInt> a, keel::ArrayRef<BigInt> b,
         if (shift < 0)
             return false;
         BigInt quo, rem;
-        BigInt::divMod(r[dr], b[db], quo, rem);
-        if (!rem.isZero())
+        BigInt::div_mod(r[dr], b[db], quo, rem);
+        if (!rem.is_zero())
             return false;
         q[keel::as<keel::usize>(shift)] = quo;
         for (keel::usize j = 0; j < b.size(); ++j)
@@ -133,18 +135,18 @@ void bpNormalize(keel::Array<BigInt> &a)
 {
     if (a.empty())
         return;
-    if (a.back().isNegative())
+    if (a.back().is_negative())
         for (BigInt &c : a)
             c = -c;
     BigInt cont = B0();
     for (const BigInt &c : a)
-        if (!c.isZero())
+        if (!c.is_zero())
             cont = BigInt::gcd(cont, c);
-    if (!cont.isZero() && !(cont == B1())) {
+    if (!cont.is_zero() && !(cont == B1())) {
         for (BigInt &c : a) {
             BigInt q, r;
-            BigInt::divMod(c, cont, q, r);
-            KEEL_CAS_ASSERT(r.isZero());
+            BigInt::div_mod(c, cont, q, r);
+            KEEL_CAS_ASSERT(r.is_zero());
             c = q;
         }
     }
@@ -160,11 +162,11 @@ void bpNormalize(keel::Array<BigInt> &a)
 keel::Array<BigInt> divisorsOf(const BigInt &n)
 {
     keel::Array<BigInt> divs{B1()};
-    for (const auto &pe : BigInt::factorize(n)) {
+    for (const auto &pe : detail::factorize_or_empty(n)) {
         const keel::usize base = divs.size();
         BigInt pw(1);
-        for (keel::i32 e = 1; e <= pe.second; ++e) {
-            pw = pw * pe.first;
+        for (keel::i32 e = 1; e <= pe.exponent; ++e) {
+            pw = pw * pe.prime;
             for (keel::usize w = 0; w < base; ++w)
                 divs.push_back(divs[w] * pw);
         }
@@ -204,8 +206,8 @@ void henselStep(keel::ArrayRef<BigInt> target,
     keel::Array<keel::u64> eFpCs;
     for (const BigInt &c : e) {
         BigInt q, r;
-        BigInt::divMod(c, m, q, r);
-        KEEL_CAS_ASSERT(r.isZero() && "henselStep: congruence invariant broken");
+        BigInt::div_mod(c, m, q, r);
+        KEEL_CAS_ASSERT(r.is_zero() && "henselStep: congruence invariant broken");
         eFpCs.push_back(modP(q, p));
     }
     const FpPoly eFp(p, keel::move(eFpCs));
@@ -249,7 +251,7 @@ void henselGroup(keel::ArrayRef<BigInt> target,
 
     const FpPoly aFp = toFp(A, p);
     FpPoly sFp, tFp;
-    FpPoly::extGcd(aFp, gFp[mid], sFp, tFp);
+    FpPoly::ext_gcd(aFp, gFp[mid], sFp, tFp);
 
     BigInt m = BigInt(p);
     keel::Array<BigInt> B = g[mid].clone();
@@ -300,9 +302,9 @@ keel::Array<keel::Array<BigInt>> singletonPoly(keel::Array<BigInt> f)
 } // namespace
 
 keel::Array<keel::Array<BigInt>>
-factorPrimitiveInteger(keel::ArrayRef<BigInt> fIn, Budget *budget)
+factor_primitive_integer(keel::ArrayRef<BigInt> fIn, Budget *budget)
 {
-    if (budget && !budget->tryConsume())
+    if (budget && !budget->try_consume())
         return {};
     keel::Array<BigInt> f = keel::Array<BigInt>::from(fIn);
     bpTrim(f);
@@ -333,7 +335,7 @@ factorPrimitiveInteger(keel::ArrayRef<BigInt> fIn, Budget *budget)
         if (!isOddPrime(cand))
             continue;
         FpPoly fp = toFp(f, cand);
-        if (fp.isZero() || fp.deg() != degF) // p must not divide the lc
+        if (fp.is_zero() || fp.deg() != degF) // p must not divide the lc
             continue;
         if (FpPoly::gcd(fp, fp.derivative()).deg() != 0)
             continue;
@@ -390,13 +392,13 @@ factorPrimitiveInteger(keel::ArrayRef<BigInt> fIn, Budget *budget)
         // solve lc*lcInv + pk*y = gcd (=1) via the same loop as invModP
         BigInt t0(0), t1(1), r0(pk), r1 = (([&] {
             BigInt q2, r2;
-            BigInt::divMod(lcF, pk, q2, r2);
-            return r2.isZero() ? BigInt(0) : r2;
+            BigInt::div_mod(lcF, pk, q2, r2);
+            return r2.is_zero() ? BigInt(0) : r2;
         })());
         // r1 = lcF mod pk, guaranteed nonzero
-        while (!r1.isZero()) {
+        while (!r1.is_zero()) {
             BigInt q3, r3;
-            BigInt::divMod(r0, r1, q3, r3);
+            BigInt::div_mod(r0, r1, q3, r3);
             BigInt t2 = t0 - q3 * t1;
             r0 = r1;
             r1 = r3;
@@ -405,7 +407,7 @@ factorPrimitiveInteger(keel::ArrayRef<BigInt> fIn, Budget *budget)
         }
         // r0 is gcd(lcF, pk) = 1 here (p does not divide lc)
         lcInv = t0 % pk;
-        if (lcInv.isNegative())
+        if (lcInv.is_negative())
             lcInv = lcInv + pk;
     }
     (void)lcRem;
@@ -459,19 +461,19 @@ factorPrimitiveInteger(keel::ArrayRef<BigInt> fIn, Budget *budget)
                 const BigInt &sym0 = sym[0];
                 const BigInt halfConst = pk >> 1;
                 for (const BigInt &d : divs) {
-                    if (budget && !budget->tryConsume())
+                    if (budget && !budget->try_consume())
                         return {};
-                    if (!curConst.isZero() && !sym0.isZero()) {
+                    if (!curConst.is_zero() && !sym0.is_zero()) {
                         BigInt rep0 = (d * sym0) % pk;
-                        if (rep0.isNegative())
+                        if (rep0.is_negative())
                             rep0 = rep0 + pk;
                         if (rep0 > halfConst)
                             rep0 = rep0 - pk;
-                        if (rep0.isZero() || rep0.abs() > bound)
+                        if (rep0.is_zero() || rep0.abs() > bound)
                             continue;
                         BigInt q0, r0;
-                        BigInt::divMod(curConst, rep0, q0, r0);
-                        if (!r0.isZero())
+                        BigInt::div_mod(curConst, rep0, q0, r0);
+                        if (!r0.is_zero())
                             continue;
                     }
                     keel::Array<BigInt> scaled = sym.clone();
@@ -538,12 +540,12 @@ factorPrimitiveInteger(keel::ArrayRef<BigInt> fIn, Budget *budget)
     return out;
 }
 
-keel::Array<UPoly> factorOverQ(const UPoly &f, Budget *budget)
+keel::Array<UPoly> factor_over_q(const UPoly &f, Budget *budget)
 {
     keel::Array<UPoly> out;
-    if (f.isZero() || f.deg() < 1)
+    if (f.is_zero() || f.deg() < 1)
         return out;
-    if (budget && !budget->tryConsume())
+    if (budget && !budget->try_consume())
         return out;
 
     // Multiplicity-aware: Yun's decomposition over Q, distinct factors
@@ -551,10 +553,10 @@ keel::Array<UPoly> factorOverQ(const UPoly &f, Budget *budget)
     // components are monic, so clearing their denominators by the lcm
     // already yields a primitive integer polynomial (minimality of the
     // lcm: any common prime factor would contradict it).
-    const keel::Array<UPoly> comps = f.squarefreeDecomposition();
+    const keel::Array<UPoly> comps = f.squarefree_decomposition();
     for (keel::usize i = 0; i < comps.size(); ++i) {
         const UPoly &comp = comps[i];
-        if (comp.isConst())
+        if (comp.is_const())
             continue;
         BigInt denLcm2(1);
         for (const Rational &c : comp.coeffs())
@@ -562,11 +564,11 @@ keel::Array<UPoly> factorOverQ(const UPoly &f, Budget *budget)
         keel::Array<BigInt> ip2;
         for (const Rational &c : comp.coeffs()) {
             BigInt q2, r2;
-            BigInt::divMod(denLcm2, c.den(), q2, r2);
+            BigInt::div_mod(denLcm2, c.den(), q2, r2);
             ip2.push_back(c.num() * q2);
         }
-        for (const keel::Array<BigInt> &g : factorPrimitiveInteger(ip2, budget)) {
-            if (budget && !budget->ok())
+        for (const keel::Array<BigInt> &g : factor_primitive_integer(ip2, budget)) {
+            if (budget && !budget->is_ok())
                 return {};
             keel::Array<Rational> cs;
             const BigInt glc = g.back();
@@ -576,7 +578,7 @@ keel::Array<UPoly> factorOverQ(const UPoly &f, Budget *budget)
             for (keel::usize k = 0; k <= i; ++k) // multiplicity i+1
                 out.push_back(fact);
         }
-        if (budget && !budget->ok())
+        if (budget && !budget->is_ok())
             return {};
     }
     return out;

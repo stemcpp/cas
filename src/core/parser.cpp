@@ -1,7 +1,9 @@
 // core/parser.cpp — exception-free Pratt parser: source text -> Ctx constructors.
 #include "keel/core.h"
 #include "keel/format.h"
-#include "keel/cas/core/parser.hpp"
+#include "keel/cas/core/parser.h"
+
+#include "cas_internal.h"
 
 namespace keel::cas {
 namespace {
@@ -60,21 +62,18 @@ class Parser
 public:
     Parser(Ctx &c, keel::StringRef src) : c_(c), src_(src) { advance(); }
 
-    bool run(Expr &out, ParseErrorInfo *err)
+    Result<Expr, ParseError> run()
     {
         if (failed_) {
-            if (err) *err = keel::move(err_);
-            return false;
+            return err_;
         }
         Expr e = parseExpr(0);
         if (!failed_ && cur_.kind != Tok::End)
             fail(cur_.pos, "unexpected token after expression");
         if (failed_) {
-            if (err) *err = keel::move(err_);
-            return false;
+            return err_;
         }
-        out = e;
-        return true;
+        return e;
     }
 
 private:
@@ -84,8 +83,9 @@ private:
     {
         if (!failed_) {
             failed_ = true;
+            err_.code = ErrorCode::InvalidData;
             err_.pos = pos;
-            err_.message = keel::String::from(msg);
+            err_.message.assign(msg);
         }
     }
 
@@ -231,15 +231,15 @@ private:
         case Tok::Minus: res = c_.add({a, c_.neg(b)}); break;
         case Tok::Star: res = c_.mul({a, b}); break;
         case Tok::Slash:
-            if (c_.isZero(b)) {
+            if (c_.is_zero(b)) {
                 fail(opPos, "division by zero");
                 return {};
             }
             res = c_.div(a, b);
             break;
         case Tok::Caret:
-            if (c_.isZero(a) && c_.kind(b) == NodeKind::Number &&
-                c_.numberValue(b).signum() < 0) {
+            if (c_.is_zero(a) && c_.kind(b) == NodeKind::Number &&
+                c_.number_value(b).signum() < 0) {
                 fail(opPos, "zero raised to negative power");
                 return {};
             }
@@ -247,7 +247,7 @@ private:
             break;
         default: KEEL_CAS_ASSERT(false && "not a binary token"); return {};
         }
-        if (res.isNull()) {
+        if (res.is_null()) {
             fail(opPos, "invalid operation");
             return {};
         }
@@ -259,7 +259,7 @@ private:
         const Token t = cur_;
         advance();
         BigInt ipart;
-        if (!BigInt::tryParse(ipart, t.text)) {
+        if (!detail::try_parse_bigint(ipart, t.text)) {
             fail(t.pos, keel::format("malformed number '{}'", t.text));
             return {};
         }
@@ -270,7 +270,7 @@ private:
             return {};
         }
         BigInt frac;
-        if (!BigInt::tryParse(frac, t.frac)) {
+        if (!detail::try_parse_bigint(frac, t.frac)) {
             fail(t.pos, keel::format("malformed number '0.{}'", t.frac));
             return {};
         }
@@ -278,8 +278,8 @@ private:
         const BigInt five(5);
         while (k > 0) {
             BigInt q, r;
-            BigInt::divMod(frac, five, q, r);
-            if (!r.isZero())
+            BigInt::div_mod(frac, five, q, r);
+            if (!r.is_zero())
                 break;
             frac = keel::move(q);
             --k;
@@ -289,7 +289,7 @@ private:
                                      t.text, t.frac));
             return {};
         }
-        const BigInt scale = BigInt::powUInt(BigInt(2), t.frac.size());
+        const BigInt scale = BigInt::pow_u64(BigInt(2), t.frac.size());
         BigInt num = ipart * scale + frac;
         return c_.number(Rational(keel::move(num), scale));
     }
@@ -322,14 +322,14 @@ private:
     keel::i32 depth_ = 0;
     Token cur_;
     bool failed_ = false;
-    ParseErrorInfo err_;
+    ParseError err_;
 };
 
 } // namespace
 
-bool tryParseExpr(Ctx &c, keel::StringRef src, Expr &out, ParseErrorInfo *err)
+Result<Expr, ParseError> parse_expr(Ctx &c, keel::StringRef src)
 {
-    return Parser(c, src).run(out, err);
+    return Parser(c, src).run();
 }
 
 } // namespace keel::cas

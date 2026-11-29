@@ -1,7 +1,8 @@
 #include <keel/core.h>
-#include <keel/cas/poly/modcpoly.hpp>
+#include "keel/cas/poly/modcpoly.h"
 
 #include <gtest/gtest.h>
+#include "cas_internal.h"
 
 namespace {
 
@@ -38,7 +39,7 @@ UPoly P(const std::string &csv)
             csv.substr(pos, comma == std::string::npos ? std::string::npos
                                                        : comma - pos);
         Rational r;
-        if (!Rational::tryParse(r, tok))
+        if (!keel::cas::detail::try_parse_rational(r, tok))
             ADD_FAILURE() << "bad coeff: " << tok;
         cs.push_back(r);
         if (comma == std::string::npos)
@@ -54,7 +55,7 @@ std::string S(const UPoly &p)
     for (const Rational &c : p.coeffs()) {
         if (!out.empty())
             out += ",";
-        out += c.toString().c_str();
+        out += c.to_string().c_str();
     }
     return out;
 }
@@ -159,7 +160,7 @@ TEST(ModCRingProperty, FieldAxioms)
                                       std::to_string(static_cast<int>(nextU64(state) % 13) - 6)));
         const UPoly c = ring.reduce(P(std::to_string(static_cast<int>(nextU64(state) % 13) - 6) + "," +
                                       std::to_string(static_cast<int>(nextU64(state) % 13) - 6)));
-        if (a.isZero() || b.isZero())
+        if (a.is_zero() || b.is_zero())
             continue;
 
         EXPECT_EQ(ring.add(a, b), ring.add(b, a));
@@ -195,7 +196,7 @@ TEST(ModCRingProperty, QuadraticFastPathsMatchGenericReduction)
             };
             const UPoly a = randElem();
             const UPoly b = randElem();
-            if (a.isZero())
+            if (a.is_zero())
                 continue;
             // fast mul == generic mul (reduce of the plain product)
             EXPECT_EQ(ring.mul(a, b), ring.reduce(a * b));
@@ -203,7 +204,7 @@ TEST(ModCRingProperty, QuadraticFastPathsMatchGenericReduction)
             EXPECT_EQ(ring.mul(a, ring.inv(a)), ring.one());
             EXPECT_EQ(ring.inv(ring.inv(a)), a);
             // zero and constant edges through the fast path
-            EXPECT_TRUE(ring.mul(a, ring.zero()).isZero());
+            EXPECT_TRUE(ring.mul(a, ring.zero()).is_zero());
             EXPECT_EQ(ring.mul(a, ring.one()), a);
             const UPoly k = ring.reduce(P("3/7"));
             EXPECT_EQ(ring.mul(k, ring.inv(k)), ring.one());
@@ -232,7 +233,7 @@ TEST(ModCPolyProperty, RingAndDivision)
         const ModCPoly f = rndPoly(4);
         const ModCPoly g = rndPoly(3);
         const ModCPoly h = rndPoly(3);
-        if (f.isZero() || g.isZero() || h.isZero())
+        if (f.is_zero() || g.is_zero() || h.is_zero())
             continue;
 
         EXPECT_EQ(f * g, g * f);
@@ -244,19 +245,19 @@ TEST(ModCPolyProperty, RingAndDivision)
         EXPECT_EQ(ModCPoly::gcd(f, zero), monicF);
 
         const ModCPoly gg = ModCPoly::gcd(f, g);
-        if (!gg.isZero()) {
+        if (!gg.is_zero()) {
             ModCPoly q, r;
-            ModCPoly::divMod(f, gg, q, r);
-            ASSERT_TRUE(r.isZero()) << "gcd does not divide f";
-            ModCPoly::divMod(g, gg, q, r);
-            ASSERT_TRUE(r.isZero()) << "gcd does not divide g";
+            ModCPoly::div_mod(f, gg, q, r);
+            ASSERT_TRUE(r.is_zero()) << "gcd does not divide f";
+            ModCPoly::div_mod(g, gg, q, r);
+            ASSERT_TRUE(r.is_zero()) << "gcd does not divide g";
         }
         ModCPoly q, r;
         const ModCPoly d = g + ModCPoly::constant(ring, ring.one()); // avoid zero divisor
-        if (!d.isZero()) {
-            ModCPoly::divMod(f, d, q, r);
+        if (!d.is_zero()) {
+            ModCPoly::div_mod(f, d, q, r);
             ASSERT_EQ(q * d + r, f) << "divMod invariant";
-            ASSERT_TRUE(r.isZero() || r.deg() < d.deg());
+            ASSERT_TRUE(r.is_zero() || r.deg() < d.deg());
         }
     }
 }

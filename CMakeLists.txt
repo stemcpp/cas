@@ -1,8 +1,12 @@
 cmake_minimum_required(VERSION 3.20)
-project(keel_cas VERSION 0.1.0 LANGUAGES CXX)
+project(keel_cas VERSION 1.0.0 LANGUAGES CXX)
 
 option(KEEL_CAS_NO_EXCEPTIONS_RTTI "Compile keel_cas without C++ exceptions and RTTI" OFF)
 option(KEEL_CAS_BUILD_TESTS "Build keel_cas unit tests and header purity checks" ${PROJECT_IS_TOP_LEVEL})
+
+if(KEEL_CAS_BUILD_TESTS)
+    enable_testing()
+endif()
 
 if(NOT TARGET keel::keel)
     find_package(keel QUIET CONFIG)
@@ -18,7 +22,7 @@ if(NOT TARGET keel::keel)
     FetchContent_Declare(
         keel
         GIT_REPOSITORY https://github.com/keelcpp/keel.git
-        GIT_TAG        4b37783925fe7af7a64daaff90f268df267fbbf3
+        GIT_TAG        cb3ae76d5e77343d164c51ddd2240ed1b891df9c
     )
     FetchContent_MakeAvailable(keel)
 endif()
@@ -41,7 +45,7 @@ if(NOT TARGET keel::bignum)
     FetchContent_Declare(
         keel_bignum
         GIT_REPOSITORY https://github.com/keelcpp/bignum.git
-        GIT_TAG        f8f729794d47ef1403ac45701fc141a0939f87d0
+        GIT_TAG        2079b906b627b02823460c364e70604ac9264669
     )
     FetchContent_MakeAvailable(keel_bignum)
 endif()
@@ -85,6 +89,9 @@ set_target_properties(keel_cas PROPERTIES
 target_include_directories(keel_cas PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
+)
+target_include_directories(keel_cas PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
 if(MSVC)
@@ -143,8 +150,6 @@ install(FILES
 )
 
 if(KEEL_CAS_BUILD_TESTS)
-    enable_testing()
-
     add_executable(test_cas tests/test_cas.cpp)
     target_link_libraries(test_cas PRIVATE keel::cas)
     if(MSVC)
@@ -162,60 +167,48 @@ if(KEEL_CAS_BUILD_TESTS)
     endif()
     add_test(NAME test_cas COMMAND test_cas)
 
-    if(NOT KEEL_CAS_NO_EXCEPTIONS_RTTI)
-        if(NOT TARGET GTest::gtest_main)
-            include(FetchContent)
-            set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-            set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
-            set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
-            FetchContent_Declare(
-                googletest
-                GIT_REPOSITORY https://github.com/google/googletest.git
-                GIT_TAG        v1.14.0
-                GIT_SHALLOW    TRUE
-            )
-            FetchContent_MakeAvailable(googletest)
-        endif()
-
-        add_executable(keel_cas_gtest
-            tests/num/bigint_test.cpp
-            tests/num/rational_test.cpp
-            tests/num/ifactor_test.cpp
-            tests/core/expr_test.cpp
-            tests/core/diff_test.cpp
-            tests/core/rootof_test.cpp
-            tests/core/parser_test.cpp
-            tests/core/subs_test.cpp
-            tests/core/eval_test.cpp
-            tests/core/expand_test.cpp
-            tests/core/series_test.cpp
-            tests/core/simplify_test.cpp
-            tests/core/symsolve_test.cpp
-            tests/poly/upoly_test.cpp
-            tests/poly/sturm_test.cpp
-            tests/poly/solve_test.cpp
-            tests/poly/algebraic_test.cpp
-            tests/poly/modcpoly_test.cpp
-            tests/poly/fppoly_test.cpp
-            tests/poly/zassenhaus_test.cpp
-            tests/poly/groebner_test.cpp
-            tests/integrate/ratint_test.cpp
-            tests/linalg/symmatrix_test.cpp
-            tests/ode/dsolve_test.cpp
-            tests/corpus_runner_test.cpp
-            tests/corpus_runner.cpp
-            tests/rubi/rules_test.cpp
-            tests/transform/fourier_test.cpp
-            tests/transform/laplace_test.cpp
-            tests/transform/ztrans_test.cpp
-        )
-        target_include_directories(keel_cas_gtest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-        target_link_libraries(keel_cas_gtest PRIVATE keel::cas GTest::gtest_main)
-        if(MSVC)
-            target_compile_options(keel_cas_gtest PRIVATE /MP /bigobj)
-        endif()
-        add_test(NAME keel_cas_gtest COMMAND keel_cas_gtest)
+    add_executable(test_cas_suite
+        tests/cas_suite_main.cpp
+        tests/num/bigint_test.cpp
+        tests/num/rational_test.cpp
+        tests/num/ifactor_test.cpp
+        tests/core/expr_test.cpp
+        tests/core/diff_test.cpp
+        tests/core/rootof_test.cpp
+        tests/core/parser_test.cpp
+        tests/core/subs_test.cpp
+        tests/core/eval_test.cpp
+        tests/core/expand_test.cpp
+        tests/core/series_test.cpp
+        tests/core/simplify_test.cpp
+        tests/core/symsolve_test.cpp
+        tests/poly/upoly_test.cpp
+        tests/poly/sturm_test.cpp
+        tests/poly/solve_test.cpp
+        tests/poly/algebraic_test.cpp
+        tests/poly/modcpoly_test.cpp
+        tests/poly/fppoly_test.cpp
+        tests/poly/zassenhaus_test.cpp
+        tests/poly/groebner_test.cpp
+        tests/integrate/ratint_test.cpp
+        tests/linalg/symmatrix_test.cpp
+        tests/ode/dsolve_test.cpp
+        tests/corpus_runner_test.cpp
+        tests/corpus_runner.cpp
+        tests/rubi/rules_test.cpp
+        tests/transform/fourier_test.cpp
+        tests/transform/laplace_test.cpp
+        tests/transform/ztrans_test.cpp
+    )
+    target_include_directories(test_cas_suite PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+    )
+    target_link_libraries(test_cas_suite PRIVATE keel::cas)
+    if(MSVC)
+        target_compile_options(test_cas_suite PRIVATE /utf-8 /MP /bigobj)
     endif()
+    add_test(NAME test_cas_suite COMMAND test_cas_suite)
 
     get_target_property(KEEL_CORE_INC_DIRS keel::keel INTERFACE_INCLUDE_DIRECTORIES)
     get_target_property(KEEL_BIGNUM_INC_DIRS keel::bignum INTERFACE_INCLUDE_DIRECTORIES)

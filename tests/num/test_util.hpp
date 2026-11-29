@@ -2,27 +2,12 @@
 // seeded PRNG generators for property tests.
 #pragma once
 
+#include "gtest/gtest.h"
 #include <keel/core.h>
-#include <keel/cas/num/bigint.hpp>
-#include <keel/cas/num/rational.hpp>
+#include "keel/cas/core/budget.h"
 
 #include <cstdint>
-#include <ostream>
 #include <string>
-
-namespace keel::cas {
-
-inline void PrintTo(const BigInt &v, std::ostream *os)
-{
-    *os << v.toString().c_str();
-}
-
-inline void PrintTo(const Rational &v, std::ostream *os)
-{
-    *os << v.toString().c_str();
-}
-
-} // namespace keel::cas
 
 namespace cas_test {
 
@@ -39,18 +24,22 @@ inline keel::u64 nextU64(keel::u64 &state)
 
 inline BigInt parse(const std::string &s)
 {
-    BigInt v;
-    if (!BigInt::tryParse(v, s))
-        ADD_FAILURE() << "BigInt::tryParse failed on: " << s;
-    return v;
+    auto r = BigInt::parse(keel::StringRef(s.data(), s.size()));
+    if (r.is_err()) {
+        ADD_FAILURE() << "BigInt::parse failed on: " << s.c_str();
+        return BigInt{};
+    }
+    return keel::move(r.value());
 }
 
 inline Rational parseR(const std::string &s)
 {
-    Rational v;
-    if (!Rational::tryParse(v, s))
-        ADD_FAILURE() << "Rational::tryParse failed on: " << s;
-    return v;
+    auto r = Rational::parse(keel::StringRef(s.data(), s.size()));
+    if (r.is_err()) {
+        ADD_FAILURE() << "Rational::parse failed on: " << s.c_str();
+        return Rational{};
+    }
+    return keel::move(r.value());
 }
 
 inline BigInt randomBig(keel::u64 &state, int maxLimbs)
@@ -70,7 +59,7 @@ inline BigInt randomBig(keel::u64 &state, int maxLimbs)
         const keel::u64 limb = nextU64(state) | (i + 1 == limbs ? 1 : 0);
         out = (out << 64) + BigInt(limb);
     }
-    if (!out.isZero() && nextU64(state) & 1)
+    if (!out.is_zero() && nextU64(state) & 1)
         out = -out;
     return out;
 }
@@ -78,7 +67,7 @@ inline BigInt randomBig(keel::u64 &state, int maxLimbs)
 inline Rational randomRational(keel::u64 &state, int maxLimbs)
 {
     BigInt den = randomBig(state, maxLimbs).abs();
-    if (den.isZero())
+    if (den.is_zero())
         den = BigInt(1);
     return Rational(randomBig(state, maxLimbs), den);
 }

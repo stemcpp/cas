@@ -1,34 +1,35 @@
 #include <keel/core.h>
-#include <keel/cas/transform/laplace.hpp>
+#include "keel/cas/transform/laplace.h"
 
 #include "test_parse_helper.hpp"
-#include <keel/cas/core/simplify.hpp>
-#include <keel/cas/linalg/symmatrix.hpp>
+#include "keel/cas/core/simplify.h"
+#include "keel/cas/linalg/symmatrix.h"
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
 #include <random>
 #include <vector>
+#include "cas_internal.h"
 
-namespace numkit::cas {
+namespace keel::cas {
 
 using namespace keel::cas;
 namespace {
 
 bool equivExpr(Ctx &c, Expr a, Expr b)
 {
-    if (a.isNull() || b.isNull())
-        return a.isNull() && b.isNull();
+    if (a.is_null() || b.is_null())
+        return a.is_null() && b.is_null();
     const Expr d = c.add({a, c.neg(b)});
-    if (c.isZero(d))
+    if (c.is_zero(d))
         return true;
-    if (c.isZero(simplifyRationalExpr(c, d)))
+    if (c.is_zero(simplify_rational_expr(c, d)))
         return true;
     const Expr sd = c.simplify(d);
-    if (c.isZero(sd))
+    if (c.is_zero(sd))
         return true;
-    return c.isZero(simplifyRationalExpr(c, sd));
+    return c.is_zero(simplify_rational_expr(c, sd));
 }
 
 // ============================================================================
@@ -74,10 +75,10 @@ TEST(LaplaceTest, ForwardLaplaceFixedVectors)
         const Expr f = parseExpr(c, tc.f);
         const Expr want = parseExpr(c, tc.expected);
         const LaplaceResult r = laplace(c, f, t, s);
-        ASSERT_TRUE(r.proved()) << "f = " << tc.f << ": " << r.reason.c_str();
-        EXPECT_TRUE(equivExpr(c, r.F, want))
-            << "f = " << tc.f << "\n  got:  " << c.toString(r.F).c_str()
-            << "\n  want: " << c.toString(want).c_str();
+        ASSERT_TRUE(r.is_proved()) << "f = " << tc.f << ": " << r.reason.c_str();
+        EXPECT_TRUE(equivExpr(c, r.expr, want))
+            << "f = " << tc.f << "\n  got:  " << c.to_string(r.expr).c_str()
+            << "\n  want: " << c.to_string(want).c_str();
     }
 }
 
@@ -119,13 +120,13 @@ TEST(LaplaceTest, InverseLaplaceFixedVectors)
         const Expr F = parseExpr(c, tc.F);
         const Expr want = parseExpr(c, tc.expected);
         const LaplaceResult r = ilaplace(c, F, s, t);
-        ASSERT_TRUE(r.proved()) << "F = " << tc.F << ": " << r.reason.c_str();
-        // Both r.F and want must have identical Laplace transform F(s), and
-        // simplify(r.F - want) == 0.
-        const LaplaceResult fwdGot = laplace(c, r.F, t, s);
-        ASSERT_TRUE(fwdGot.proved());
-        EXPECT_TRUE(equivExpr(c, fwdGot.F, F))
-            << "F = " << tc.F << "\n  got f(t): " << c.toString(r.F).c_str();
+        ASSERT_TRUE(r.is_proved()) << "F = " << tc.F << ": " << r.reason.c_str();
+        // Both r.expr and want must have identical Laplace transform F(s), and
+        // simplify(r.expr - want) == 0.
+        const LaplaceResult fwdGot = laplace(c, r.expr, t, s);
+        ASSERT_TRUE(fwdGot.is_proved());
+        EXPECT_TRUE(equivExpr(c, fwdGot.expr, F))
+            << "F = " << tc.F << "\n  got f(t): " << c.to_string(r.expr).c_str();
     }
 }
 
@@ -164,18 +165,18 @@ TEST(LaplaceTest, PropertyLaplaceIlaplaceRoundTrip)
         const Expr f = c.add({term1, term2});
 
         const LaplaceResult fwd = laplace(c, f, t, s);
-        ASSERT_TRUE(fwd.proved()) << "iter " << iter << ": " << fwd.reason.c_str();
+        ASSERT_TRUE(fwd.is_proved()) << "iter " << iter << ": " << fwd.reason.c_str();
 
         // Combine into a single rational function in s and invert via ilaplace
-        const Expr F_rat = simplifyRationalExpr(c, fwd.F);
+        const Expr F_rat = simplify_rational_expr(c, fwd.expr);
         const LaplaceResult inv = ilaplace(c, F_rat, s, t);
-        ASSERT_TRUE(inv.proved())
-            << "iter " << iter << " F_rat=" << c.toString(F_rat).c_str() << ": "
+        ASSERT_TRUE(inv.is_proved())
+            << "iter " << iter << " F_rat=" << c.to_string(F_rat).c_str() << ": "
             << inv.reason.c_str();
 
-        EXPECT_TRUE(equivExpr(c, inv.F, f))
-            << "iter " << iter << "\n  orig: " << c.toString(f).c_str()
-            << "\n  inv:  " << c.toString(inv.F).c_str();
+        EXPECT_TRUE(equivExpr(c, inv.expr, f))
+            << "iter " << iter << "\n  orig: " << c.to_string(f).c_str()
+            << "\n  inv:  " << c.to_string(inv.expr).c_str();
     }
 }
 
@@ -192,26 +193,26 @@ TEST(LaplaceTest, BoundaryAndHonestDeclines)
     // Zero transforms to zero in both directions
     {
         const LaplaceResult fwd0 = laplace(c, c.zero(), t, s);
-        ASSERT_TRUE(fwd0.proved());
-        EXPECT_EQ(fwd0.F, c.zero());
+        ASSERT_TRUE(fwd0.is_proved());
+        EXPECT_EQ(fwd0.expr, c.zero());
         const LaplaceResult inv0 = ilaplace(c, c.zero(), s, t);
-        ASSERT_TRUE(inv0.proved());
-        EXPECT_EQ(inv0.F, c.zero());
+        ASSERT_TRUE(inv0.is_proved());
+        EXPECT_EQ(inv0.expr, c.zero());
     }
 
     // Improper rational functions in s (deg(N) >= deg(D)) decline in ilaplace
     {
         const LaplaceResult r1 = ilaplace(c, c.one(), s, t);
-        EXPECT_FALSE(r1.proved());
+        EXPECT_FALSE(r1.is_proved());
         const LaplaceResult r2 =
             ilaplace(c, parseExpr(c, "s^2/(s^2 + 1)"), s, t);
-        EXPECT_FALSE(r2.proved());
+        EXPECT_FALSE(r2.is_proved());
     }
 
     // Non-elementary / super-exponential functions decline in laplace
     {
         const LaplaceResult r = laplace(c, parseExpr(c, "exp(t^2)"), t, s);
-        EXPECT_FALSE(r.proved());
+        EXPECT_FALSE(r.is_proved());
     }
 
     // Budget exhaustion stops cleanly
@@ -219,10 +220,10 @@ TEST(LaplaceTest, BoundaryAndHonestDeclines)
         Budget exhausted(0);
         const LaplaceResult r =
             laplace(c, parseExpr(c, "sin(t)"), t, s, &exhausted);
-        EXPECT_FALSE(r.proved());
+        EXPECT_FALSE(r.is_proved());
         EXPECT_EQ(exhausted.status(), BudgetStatus::StepExhausted);
     }
 }
 
 } // namespace
-} // namespace numkit::cas
+} // namespace keel::cas

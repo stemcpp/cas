@@ -1,33 +1,35 @@
 #include "keel/core.h"
 #include "keel/algo.h"
-#include "keel/cas/poly/sturm.hpp"
+#include "keel/cas/poly/sturm.h"
 
+
+#include "cas_internal.h"
 
 namespace keel::cas {
 
-keel::Array<UPoly> sturmSequence(const UPoly &p)
+keel::Array<UPoly> sturm_sequence(const UPoly &p)
 {
     keel::Array<UPoly> s;
-    if (p.isZero() || p.deg() < 1)
+    if (p.is_zero() || p.deg() < 1)
         return s;
     s.push_back(p);
     UPoly cur = p.derivative();
-    if (cur.isZero())
+    if (cur.is_zero())
         return s;
     s.push_back(cur);
     while (true) {
         UPoly q, r;
-        UPoly::divMod(s[s.size() - 2], s[s.size() - 1], q, r);
-        if (r.isZero())
+        UPoly::div_mod(s[s.size() - 2], s[s.size() - 1], q, r);
+        if (r.is_zero())
             break;
         s.push_back(-r);
     }
     return s;
 }
 
-Rational cauchyRootBound(const UPoly &p)
+Rational cauchy_root_bound(const UPoly &p)
 {
-    KEEL_CAS_ASSERT(!p.isZero());
+    KEEL_CAS_ASSERT(!p.is_zero());
     const Rational an = p.lc().abs();
     Rational m(0);
     for (keel::usize i = 0; i + 1 < p.coeffs().size(); ++i)
@@ -61,7 +63,7 @@ keel::usize variations(keel::ArrayRef<UPoly> sturm, const Rational &x)
 
 } // namespace
 
-keel::usize countRealRoots(keel::ArrayRef<UPoly> sturm,
+keel::usize count_real_roots(keel::ArrayRef<UPoly> sturm,
                            const Rational &a, const Rational &b)
 {
     KEEL_CAS_ASSERT(!sturm.empty());
@@ -71,17 +73,17 @@ keel::usize countRealRoots(keel::ArrayRef<UPoly> sturm,
     return va >= vb ? va - vb : 0;
 }
 
-keel::Array<RootInterval> isolateRealRoots(const UPoly &p0)
+keel::Array<RootInterval> isolate_real_roots(const UPoly &p0)
 {
     keel::Array<RootInterval> out;
-    if (p0.isZero())
+    if (p0.is_zero())
         return out;
-    const UPoly p = p0.squarefreePart();
-    if (p.isConst())
+    const UPoly p = p0.squarefree_part();
+    if (p.is_const())
         return out;
 
-    const keel::Array<UPoly> sturm = sturmSequence(p);
-    const Rational B = cauchyRootBound(p);
+    const keel::Array<UPoly> sturm = sturm_sequence(p);
+    const Rational B = cauchy_root_bound(p);
 
     // Work items carry (lo, hi, rootAtHi): count(lo, hi) has (lo, hi]
     // semantics, so an interval whose right endpoint is an already
@@ -98,7 +100,7 @@ keel::Array<RootInterval> isolateRealRoots(const UPoly &p0)
         const Item it = keel::move(work.back());
         work.pop_back();
         const keel::usize n =
-            countRealRoots(sturm, it.lo, it.hi) - (it.rootAtHi ? 1 : 0);
+            count_real_roots(sturm, it.lo, it.hi) - (it.rootAtHi ? 1 : 0);
         if (n == 0)
             continue;
         if (n == 1) {
@@ -106,7 +108,7 @@ keel::Array<RootInterval> isolateRealRoots(const UPoly &p0)
             continue;
         }
         const Rational mid = (it.lo + it.hi) * Rational(keel::i64{1}, BigInt(2));
-        if (p.eval(mid).isZero()) {
+        if (p.eval(mid).is_zero()) {
             out.push_back(RootInterval{mid, mid});
             work.push_back({it.lo, mid, true});
             work.push_back({mid, it.hi, it.rootAtHi});
@@ -123,23 +125,23 @@ keel::Array<RootInterval> isolateRealRoots(const UPoly &p0)
     return out;
 }
 
-RootInterval refineRoot(const UPoly &p, RootInterval iv,
+RootInterval refine_root(const UPoly &p, RootInterval iv,
                         const Rational &targetWidth)
 {
-    if (iv.exact() || targetWidth.signum() <= 0 || p.isZero() || p.deg() < 1)
+    if (iv.is_exact() || targetWidth.signum() <= 0 || p.is_zero() || p.deg() < 1)
         return iv;
     // Endpoints of an isolated interval may themselves be recorded exact
     // roots; the (a, b] Sturm count excludes a, so half selection by
     // counting stays correct with root endpoints.
-    const UPoly psf = p.squarefreePart();
+    const UPoly psf = p.squarefree_part();
     if (psf.deg() < 1)
         return iv;
-    const keel::Array<UPoly> sturm = sturmSequence(psf);
+    const keel::Array<UPoly> sturm = sturm_sequence(psf);
     for (keel::i32 iter = 0; iter < 4096 && iv.hi - iv.lo > targetWidth; ++iter) {
         const Rational mid = (iv.lo + iv.hi) * Rational(keel::i64{1}, BigInt(2));
-        if (psf.eval(mid).isZero())
+        if (psf.eval(mid).is_zero())
             return RootInterval{mid, mid};
-        if (countRealRoots(sturm, iv.lo, mid) > 0)
+        if (count_real_roots(sturm, iv.lo, mid) > 0)
             iv.hi = mid;
         else
             iv.lo = mid;

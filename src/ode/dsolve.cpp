@@ -1,17 +1,19 @@
 #include "keel/core.h"
 #include "keel/algo.h"
-#include "keel/cas/ode/dsolve.hpp"
+#include "keel/cas/ode/dsolve.h"
 
-#include "keel/cas/core/series.hpp"
-#include "keel/cas/core/simplify.hpp"
-#include "keel/cas/core/symsolve.hpp"
-#include "keel/cas/integrate/ratint.hpp"
-#include "keel/cas/linalg/symmatrix.hpp"
-#include "keel/cas/poly/zassenhaus.hpp"
+#include "keel/cas/core/series.h"
+#include "keel/cas/core/simplify.h"
+#include "keel/cas/core/symsolve.h"
+#include "keel/cas/integrate/ratint.h"
+#include "keel/cas/linalg/symmatrix.h"
+#include "keel/cas/poly/zassenhaus.h"
 
 #include "keel/array.h"
 #include "keel/format.h"
 #include "keel/string.h"
+
+#include "cas_internal.h"
 
 namespace keel::cas {
 
@@ -21,16 +23,16 @@ bool checkOdeBudget(const Ctx &c, Budget *budget)
 {
     if (!budget)
         return true;
-    return budget->step() && budget->recordArenaBytes(c.nodeCount() * 32);
+    return budget->step() && budget->record_arena_bytes(c.node_count() * 32);
 }
 
 bool mentionsSym(const Ctx &c, Expr e, Expr sym)
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
     if (e == sym)
         return true;
-    for (keel::usize i = 0; i < c.childCount(e); ++i)
+    for (keel::usize i = 0; i < c.child_count(e); ++i)
         if (mentionsSym(c, c.child(e, i), sym))
             return true;
     return false;
@@ -38,27 +40,27 @@ bool mentionsSym(const Ctx &c, Expr e, Expr sym)
 
 bool isZeroSimp(Ctx &c, Expr e)
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
-    if (c.isZero(e))
+    if (c.is_zero(e))
         return true;
     const Expr fastExp = c.expand(c.expand(e));
-    if (!fastExp.isNull() && c.isZero(fastExp))
+    if (!fastExp.is_null() && c.is_zero(fastExp))
         return true;
     const Expr s = c.simplify(e);
-    if (s.isNull())
+    if (s.is_null())
         return false;
-    if (c.isZero(s))
+    if (c.is_zero(s))
         return true;
     const Expr expS = c.simplify(c.expand(c.expand(s)));
-    if (!expS.isNull() && c.isZero(expS))
+    if (!expS.is_null() && c.is_zero(expS))
         return true;
-    const Expr r = simplifyRationalExpr(c, s);
-    if (!r.isNull()) {
-        if (c.isZero(r))
+    const Expr r = simplify_rational_expr(c, s);
+    if (!r.is_null()) {
+        if (c.is_zero(r))
             return true;
         const Expr expR = c.simplify(c.expand(c.expand(r)));
-        if (!expR.isNull() && c.isZero(expR))
+        if (!expR.is_null() && c.is_zero(expR))
             return true;
     }
     return false;
@@ -72,12 +74,12 @@ Expr expOfIntegral(Ctx &c, Expr intA)
     keel::Array<Expr> factors;
     keel::Array<Expr> remAdd;
     auto processTerm = [&](Expr t) {
-        if (c.kind(t) == NodeKind::Func && c.funcName(t) == "log") {
+        if (c.kind(t) == NodeKind::Func && c.func_name(t) == "log") {
             factors.push_back(c.child(t, 0));
-        } else if (c.kind(t) == NodeKind::Mul && c.childCount(t) == 2 &&
+        } else if (c.kind(t) == NodeKind::Mul && c.child_count(t) == 2 &&
                    c.kind(c.child(t, 0)) == NodeKind::Number &&
                    c.kind(c.child(t, 1)) == NodeKind::Func &&
-                   c.funcName(c.child(t, 1)) == "log") {
+                   c.func_name(c.child(t, 1)) == "log") {
             factors.push_back(
                 c.pow(c.child(c.child(t, 1), 0), c.child(t, 0)));
         } else {
@@ -86,7 +88,7 @@ Expr expOfIntegral(Ctx &c, Expr intA)
     };
 
     if (c.kind(expd) == NodeKind::Add) {
-        for (keel::usize i = 0; i < c.childCount(expd); ++i)
+        for (keel::usize i = 0; i < c.child_count(expd); ++i)
             processTerm(c.child(expd, i));
     } else {
         processTerm(expd);
@@ -100,20 +102,20 @@ void splitRationalNumDen(Ctx &c, Expr e, Expr &numOut, Expr &denOut);
 
 bool verifyOde1(Ctx &c, Expr ySol, Expr rhs, Expr x, Expr y)
 {
-    if (ySol.isNull())
+    if (ySol.is_null())
         return false;
     const Expr dy = c.diff(ySol, x);
-    if (dy.isNull())
+    if (dy.is_null())
         return false;
     const Expr subRhs = c.subs(rhs, y, ySol);
-    if (subRhs.isNull())
+    if (subRhs.is_null())
         return false;
     if (isZeroSimp(c, c.add({dy, c.neg(subRhs)})))
         return true;
 
     Expr num, den;
     splitRationalNumDen(c, rhs, num, den);
-    if (!num.isNull() && !den.isNull()) {
+    if (!num.is_null() && !den.is_null()) {
         const Expr subDen = c.expand(c.subs(den, y, ySol));
         if (!isZeroSimp(c, subDen)) {
             const Expr subNum = c.expand(c.subs(num, y, ySol));
@@ -128,13 +130,13 @@ bool verifyOde1(Ctx &c, Expr ySol, Expr rhs, Expr x, Expr y)
 
 bool verifyOde2(Ctx &c, Expr ySol, Expr a, Expr b, Expr d, Expr f, Expr x)
 {
-    if (ySol.isNull())
+    if (ySol.is_null())
         return false;
     const Expr dy = c.diff(ySol, x);
-    if (dy.isNull())
+    if (dy.is_null())
         return false;
     const Expr d2y = c.diff(dy, x);
-    if (d2y.isNull())
+    if (d2y.is_null())
         return false;
     const Expr lhs =
         c.add({c.mul({a, d2y}), c.mul({b, dy}), c.mul({d, ySol})});
@@ -149,7 +151,7 @@ void splitIntoBasisTerms(Ctx &c, Expr e, Expr x,
 {
     const Expr expd = c.expand(e);
     auto processTerm = [&](Expr t) {
-        if (c.isZero(t))
+        if (c.is_zero(t))
             return;
         if (!mentionsSym(c, t, x)) {
             out.emplace_back(t, c.one());
@@ -158,7 +160,7 @@ void splitIntoBasisTerms(Ctx &c, Expr e, Expr x,
         if (c.kind(t) == NodeKind::Mul) {
             keel::Array<Expr> constPart;
             keel::Array<Expr> xPart;
-            for (keel::usize i = 0; i < c.childCount(t); ++i) {
+            for (keel::usize i = 0; i < c.child_count(t); ++i) {
                 const Expr f = c.child(t, i);
                 if (mentionsSym(c, f, x))
                     xPart.push_back(f);
@@ -176,7 +178,7 @@ void splitIntoBasisTerms(Ctx &c, Expr e, Expr x,
     };
 
     if (c.kind(expd) == NodeKind::Add) {
-        for (keel::usize i = 0; i < c.childCount(expd); ++i)
+        for (keel::usize i = 0; i < c.child_count(expd); ++i)
             processTerm(c.child(expd, i));
     } else {
         processTerm(expd);
@@ -185,7 +187,7 @@ void splitIntoBasisTerms(Ctx &c, Expr e, Expr x,
 
 void addUniqueAtom(Ctx &c, keel::Array<Expr> &atoms, Expr atom)
 {
-    if (atom.isNull() || c.isZero(atom))
+    if (atom.is_null() || c.is_zero(atom))
         return;
     for (const Expr &existing : atoms) {
         if (existing == atom)
@@ -223,7 +225,7 @@ bool tryUndeterminedCoeffs(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
 
     auto applyL = [&](Expr phi) -> Expr {
         const Expr d1 = c.diff(phi, x);
-        const Expr d2 = c.isZero(a) ? c.zero() : c.diff(d1, x);
+        const Expr d2 = c.is_zero(a) ? c.zero() : c.diff(d1, x);
         return c.simplify(
             c.add({c.mul({a, d2}), c.mul({b, d1}), c.mul({d, phi})}));
     };
@@ -240,7 +242,7 @@ bool tryUndeterminedCoeffs(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
 
     for (const Expr &phi : rawAtoms) {
         const Expr psi = applyL(phi);
-        if (psi.isNull() || isZeroSimp(c, psi))
+        if (psi.is_null() || isZeroSimp(c, psi))
             continue;
         phiBasis.push_back(phi);
         psiImages.push_back(psi);
@@ -289,11 +291,11 @@ bool tryUndeterminedCoeffs(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
                 rhsVec.at(r, 0) = c.simplify(c.add({rhsVec.at(r, 0), kv.first}));
         }
 
-        const SymMatrix sol = linsolve(c, M, rhsVec, budget);
+        const SymMatrix sol = detail::mat_or_empty(linsolve(c, M, rhsVec, budget));
         if (!sol.empty()) {
             keel::Array<Expr> ypTerms;
             for (keel::usize j = 0; j < nCols; ++j) {
-                if (!c.isZero(sol.at(j, 0)))
+                if (!c.is_zero(sol.at(j, 0)))
                     ypTerms.push_back(c.mul({sol.at(j, 0), activePhi[j]}));
             }
             ypOut = ypTerms.empty() ? c.zero() : c.simplify(c.add(ypTerms));
@@ -310,28 +312,28 @@ bool tryLinearOde1(Ctx &c, Expr rhs, Expr x, Expr y, Expr C1, Budget *budget,
                    Expr &yOut)
 {
     const Expr A = c.simplify(c.diff(rhs, y));
-    if (A.isNull() || mentionsSym(c, A, y))
+    if (A.is_null() || mentionsSym(c, A, y))
         return false;
     const Expr B = c.simplify(c.add({rhs, c.neg(c.mul({A, y}))}));
-    if (B.isNull() || mentionsSym(c, B, y))
+    if (B.is_null() || mentionsSym(c, B, y))
         return false;
 
     // Integrate A(x) dx
     const RationalIntegral intA = integrate(c, A, x, budget);
-    if (!intA.proved())
+    if (!intA.is_proved())
         return false;
 
-    const Expr expPos = expOfIntegral(c, intA.F);
+    const Expr expPos = expOfIntegral(c, intA.antideriv);
     if (isZeroSimp(c, B)) {
         yOut = c.simplify(c.mul({C1, expPos}));
         return true;
     }
 
-    const Expr expNeg = expOfIntegral(c, c.neg(intA.F));
+    const Expr expNeg = expOfIntegral(c, c.neg(intA.antideriv));
     const Expr integrand = c.simplify(c.mul({B, expNeg}));
     const RationalIntegral intB = integrate(c, integrand, x, budget);
-    if (intB.proved()) {
-        yOut = c.simplify(c.mul({expPos, c.add({intB.F, C1})}));
+    if (intB.is_proved()) {
+        yOut = c.simplify(c.mul({expPos, c.add({intB.antideriv, C1})}));
         return true;
     }
 
@@ -370,7 +372,7 @@ bool trySeparableOde1(Ctx &c, Expr rhs, Expr x, Expr y, Expr C1,
     };
 
     if (c.kind(factoredRhs) == NodeKind::Mul) {
-        for (keel::usize i = 0; i < c.childCount(factoredRhs); ++i)
+        for (keel::usize i = 0; i < c.child_count(factoredRhs); ++i)
             if (!classifyFactor(c.child(factoredRhs, i)))
                 return false;
     } else {
@@ -388,24 +390,24 @@ bool trySeparableOde1(Ctx &c, Expr rhs, Expr x, Expr y, Expr C1,
 
     const Expr invHY = c.simplify(c.pow(hY, c.number(keel::i64{-1})));
     const RationalIntegral intG = integrate(c, gX, x, budget);
-    if (!intG.proved())
+    if (!intG.is_proved())
         return false;
     const RationalIntegral intH = integrate(c, invHY, y, budget);
-    if (!intH.proved())
+    if (!intH.is_proved())
         return false;
 
     // Solve H(y) - (G(x) + C1) = 0 for y.
     const Expr implicitEq =
-        c.add({intH.F, c.neg(intG.F), c.neg(C1)});
-    const keel::Array<Expr> sols = solveSymbolic(c, implicitEq, y, budget);
+        c.add({intH.antideriv, c.neg(intG.antideriv), c.neg(C1)});
+    const keel::Array<Expr> sols = solve_symbolic(c, implicitEq, y, budget);
     Expr bestCand;
     for (const Expr &cand : sols) {
         if (verifyOde1(c, cand, rhs, x, y)) {
-            if (bestCand.isNull() || c.exprCost(cand) < c.exprCost(bestCand))
+            if (bestCand.is_null() || c.expr_cost(cand) < c.expr_cost(bestCand))
                 bestCand = cand;
         }
     }
-    if (!bestCand.isNull()) {
+    if (!bestCand.is_null()) {
         yOut = bestCand;
         return true;
     }
@@ -425,7 +427,7 @@ bool tryBernoulliOde1(Ctx &c, Expr rhs, Expr x, Expr y, Expr C1,
     Rational nExp(0);
     bool hasPower = false;
 
-    for (keel::usize i = 0; i < c.childCount(expd); ++i) {
+    for (keel::usize i = 0; i < c.child_count(expd); ++i) {
         const Expr term = c.child(expd, i);
         // Extract power of y in `term`
         Rational pY(0);
@@ -438,14 +440,14 @@ bool tryBernoulliOde1(Ctx &c, Expr rhs, Expr x, Expr y, Expr C1,
                 pY += Rational(keel::i64{1});
             } else if (c.kind(f) == NodeKind::Pow && c.child(f, 0) == y &&
                        c.kind(c.child(f, 1)) == NodeKind::Number) {
-                pY += c.numberValue(c.child(f, 1));
+                pY += c.number_value(c.child(f, 1));
             } else {
                 validTerm = false;
             }
         };
 
         if (c.kind(term) == NodeKind::Mul) {
-            for (keel::usize j = 0; j < c.childCount(term); ++j)
+            for (keel::usize j = 0; j < c.child_count(term); ++j)
                 inspectFactor(c.child(term, j));
         } else {
             inspectFactor(term);
@@ -456,7 +458,7 @@ bool tryBernoulliOde1(Ctx &c, Expr rhs, Expr x, Expr y, Expr C1,
         const Expr cof = xRest.empty() ? c.one() : c.mul(xRest);
         if (pY == Rational(keel::i64{1})) {
             linearTerms.push_back(cof);
-        } else if (!pY.isZero()) {
+        } else if (!pY.is_zero()) {
             if (!hasPower) {
                 nExp = pY;
                 hasPower = true;
@@ -472,7 +474,7 @@ bool tryBernoulliOde1(Ctx &c, Expr rhs, Expr x, Expr y, Expr C1,
     if (!hasPower || powerCoeffs.empty())
         return false;
     const Rational oneMinusN = Rational(keel::i64{1}) - nExp;
-    if (oneMinusN.isZero())
+    if (oneMinusN.is_zero())
         return false;
 
     const Expr A = linearTerms.empty() ? c.zero() : c.simplify(c.add(linearTerms));
@@ -498,18 +500,18 @@ bool tryHomogeneousOde1(Ctx &c, Expr rhs, Expr x, Expr y, Expr C1,
 {
     const Expr uSym = c.symbol("_ode_hom_u");
     Expr Fu = c.simplify(c.subs(rhs, y, c.mul({uSym, x})));
-    if (Fu.isNull())
+    if (Fu.is_null())
         return false;
     if (mentionsSym(c, Fu, x)) {
-        const Expr ratFu = simplifyRationalExpr(c, Fu);
-        if (!ratFu.isNull())
+        const Expr ratFu = simplify_rational_expr(c, Fu);
+        if (!ratFu.is_null())
             Fu = ratFu;
     }
     if (mentionsSym(c, Fu, x))
         return false;
 
     Expr diffU = c.simplify(c.add({Fu, c.neg(uSym)}));
-    if (const Expr ratDiff = simplifyRationalExpr(c, diffU); !ratDiff.isNull())
+    if (const Expr ratDiff = simplify_rational_expr(c, diffU); !ratDiff.is_null())
         diffU = ratDiff;
     if (isZeroSimp(c, diffU)) {
         yOut = c.simplify(c.mul({C1, x}));
@@ -533,16 +535,16 @@ bool tryHomogeneousOde1(Ctx &c, Expr rhs, Expr x, Expr y, Expr C1,
     // exponentiated algebraic forms exp(k * H(u)) = C1 * x^k.
     const Expr invDiffU = c.simplify(c.pow(diffU, c.number(keel::i64{-1})));
     const RationalIntegral intU = integrate(c, invDiffU, uSym, budget);
-    if (!intU.proved())
+    if (!intU.is_proved())
         return false;
 
     const keel::i64 kScales[] = {1, -1, 2, -2, 3, -3, 4, -4};
     for (keel::i64 k : kScales) {
         const Expr kExpr = c.number(k);
-        const Expr lhsExp = expOfIntegral(c, c.mul({kExpr, intU.F}));
+        const Expr lhsExp = expOfIntegral(c, c.mul({kExpr, intU.antideriv}));
         const Expr rhsExp = c.mul({C1, c.pow(x, kExpr)});
         const Expr algEq = c.simplify(c.add({lhsExp, c.neg(rhsExp)}));
-        const keel::Array<Expr> sols = solveSymbolic(c, algEq, uSym, budget);
+        const keel::Array<Expr> sols = solve_symbolic(c, algEq, uSym, budget);
         for (const Expr &uCand : sols) {
             const Expr cand = c.simplify(c.mul({uCand, x}));
             if (verifyOde1(c, cand, rhs, x, y)) {
@@ -557,8 +559,8 @@ bool tryHomogeneousOde1(Ctx &c, Expr rhs, Expr x, Expr y, Expr C1,
 
 void splitRationalNumDen(Ctx &c, Expr e, Expr &numOut, Expr &denOut)
 {
-    Expr rat = simplifyRationalExpr(c, e);
-    if (rat.isNull())
+    Expr rat = simplify_rational_expr(c, e);
+    if (rat.is_null())
         rat = c.simplify(e);
 
     keel::Array<Expr> numFactors;
@@ -566,8 +568,8 @@ void splitRationalNumDen(Ctx &c, Expr e, Expr &numOut, Expr &denOut)
     auto inspect = [&](Expr f) {
         if (c.kind(f) == NodeKind::Pow &&
             c.kind(c.child(f, 1)) == NodeKind::Number &&
-            c.numberValue(c.child(f, 1)).signum() < 0) {
-            const Rational posExp = -c.numberValue(c.child(f, 1));
+            c.number_value(c.child(f, 1)).signum() < 0) {
+            const Rational posExp = -c.number_value(c.child(f, 1));
             denFactors.push_back(c.pow(c.child(f, 0), c.number(posExp)));
         } else {
             numFactors.push_back(f);
@@ -575,7 +577,7 @@ void splitRationalNumDen(Ctx &c, Expr e, Expr &numOut, Expr &denOut)
     };
 
     if (c.kind(rat) == NodeKind::Mul) {
-        for (keel::usize i = 0; i < c.childCount(rat); ++i)
+        for (keel::usize i = 0; i < c.child_count(rat); ++i)
             inspect(c.child(rat, i));
     } else {
         inspect(rat);
@@ -592,7 +594,7 @@ bool tryExactOde1(Ctx &c, Expr rhs, Expr x, Expr y, Expr C1, Budget *budget,
 {
     Expr num, den;
     splitRationalNumDen(c, rhs, num, den);
-    if (num.isNull() || den.isNull() || isZeroSimp(c, den))
+    if (num.is_null() || den.is_null() || isZeroSimp(c, den))
         return false;
 
     // y' = num / den  <=>  (-num)*dx + den*dy = 0
@@ -601,20 +603,20 @@ bool tryExactOde1(Ctx &c, Expr rhs, Expr x, Expr y, Expr C1, Budget *budget,
 
     const Expr My = c.diff(M, y);
     const Expr Nx = c.diff(N, x);
-    if (My.isNull() || Nx.isNull())
+    if (My.is_null() || Nx.is_null())
         return false;
 
     const Expr diffMN = c.simplify(c.add({My, c.neg(Nx)}));
     if (!isZeroSimp(c, diffMN)) {
         bool foundMu = false;
         // Try integrating factor mu(x): p(x) = (M_y - N_x) / N independent of y
-        Expr px = simplifyRationalExpr(c, c.div(diffMN, N));
-        if (px.isNull())
+        Expr px = simplify_rational_expr(c, c.div(diffMN, N));
+        if (px.is_null())
             px = c.simplify(c.div(diffMN, N));
-        if (!px.isNull() && !mentionsSym(c, px, y)) {
+        if (!px.is_null() && !mentionsSym(c, px, y)) {
             const RationalIntegral intP = integrate(c, px, x, budget);
-            if (intP.proved()) {
-                const Expr mu = expOfIntegral(c, intP.F);
+            if (intP.is_proved()) {
+                const Expr mu = expOfIntegral(c, intP.antideriv);
                 M = c.simplify(c.expand(c.mul({mu, M})));
                 N = c.simplify(c.expand(c.mul({mu, N})));
                 foundMu = isZeroSimp(c, c.add({c.diff(M, y), c.neg(c.diff(N, x))}));
@@ -623,13 +625,13 @@ bool tryExactOde1(Ctx &c, Expr rhs, Expr x, Expr y, Expr C1, Budget *budget,
 
         // Try integrating factor mu(y): q(y) = (N_x - M_y) / M independent of x
         if (!foundMu && !isZeroSimp(c, M)) {
-            Expr qy = simplifyRationalExpr(c, c.div(c.neg(diffMN), M));
-            if (qy.isNull())
+            Expr qy = simplify_rational_expr(c, c.div(c.neg(diffMN), M));
+            if (qy.is_null())
                 qy = c.simplify(c.div(c.neg(diffMN), M));
-            if (!qy.isNull() && !mentionsSym(c, qy, x)) {
+            if (!qy.is_null() && !mentionsSym(c, qy, x)) {
                 const RationalIntegral intQ = integrate(c, qy, y, budget);
-                if (intQ.proved()) {
-                    const Expr mu = expOfIntegral(c, intQ.F);
+                if (intQ.is_proved()) {
+                    const Expr mu = expOfIntegral(c, intQ.antideriv);
                     M = c.simplify(c.expand(c.mul({mu, M})));
                     N = c.simplify(c.expand(c.mul({mu, N})));
                     foundMu =
@@ -644,25 +646,25 @@ bool tryExactOde1(Ctx &c, Expr rhs, Expr x, Expr y, Expr C1, Budget *budget,
 
     // Reconstruct potential Phi(x, y) = int M(x, y) dx + int (N - d/dy int M dx) dy
     const RationalIntegral intMx = integrate(c, c.expand(M), x, budget);
-    if (!intMx.proved())
+    if (!intMx.is_proved())
         return false;
 
-    Expr remY = c.simplify(c.expand(c.add({N, c.neg(c.diff(intMx.F, y))})));
+    Expr remY = c.simplify(c.expand(c.add({N, c.neg(c.diff(intMx.antideriv, y))})));
     if (mentionsSym(c, remY, x)) {
-        const Expr ratRem = simplifyRationalExpr(c, remY);
-        if (!ratRem.isNull())
+        const Expr ratRem = simplify_rational_expr(c, remY);
+        if (!ratRem.is_null())
             remY = ratRem;
     }
     if (mentionsSym(c, remY, x))
         return false;
 
     const RationalIntegral intNy = integrate(c, remY, y, budget);
-    if (!intNy.proved())
+    if (!intNy.is_proved())
         return false;
 
-    const Expr Phi = c.simplify(c.add({intMx.F, intNy.F}));
+    const Expr Phi = c.simplify(c.add({intMx.antideriv, intNy.antideriv}));
     const Expr implicitEq = c.add({Phi, c.neg(C1)});
-    const keel::Array<Expr> sols = solveSymbolic(c, implicitEq, y, budget);
+    const keel::Array<Expr> sols = solve_symbolic(c, implicitEq, y, budget);
     for (const Expr &cand : sols) {
         if (verifyOde1(c, cand, rhs, x, y)) {
             yOut = cand;
@@ -679,13 +681,13 @@ bool extractRiccatiCoeffs(Ctx &c, Expr rhs, Expr y, Expr &q0Out, Expr &q1Out,
 {
     const Expr expd = c.expand(rhs);
     const Expr d1 = c.diff(expd, y);
-    if (d1.isNull())
+    if (d1.is_null())
         return false;
     const Expr d2 = c.diff(d1, y);
-    if (d2.isNull())
+    if (d2.is_null())
         return false;
     const Expr d3 = c.diff(d2, y);
-    if (d3.isNull() || !isZeroSimp(c, d3))
+    if (d3.is_null() || !isZeroSimp(c, d3))
         return false;
     // Also ensure expd has no negative or fractional powers of y (e.g. d2 is y-free)
     if (mentionsSym(c, c.simplify(d2), y))
@@ -696,7 +698,7 @@ bool extractRiccatiCoeffs(Ctx &c, Expr rhs, Expr y, Expr &q0Out, Expr &q1Out,
         return false;
     q1Out = c.simplify(c.subs(d1, y, c.zero()));
     q0Out = c.simplify(c.subs(expd, y, c.zero()));
-    if (q1Out.isNull() || q0Out.isNull())
+    if (q1Out.is_null() || q0Out.is_null())
         return false;
     const Expr recon = c.add(
         {q0Out, c.mul({q1Out, y}), c.mul({q2Out, c.pow(y, c.number(2))})});
@@ -709,15 +711,15 @@ bool solveRiccatiWithParticular(Ctx &c, Expr rhs, Expr q1, Expr q2, Expr yp,
                                 Expr x, Expr y, Expr C1, Budget *budget,
                                 Expr &yOut)
 {
-    if (yp.isNull() || !verifyOde1(c, yp, rhs, x, y))
+    if (yp.is_null() || !verifyOde1(c, yp, rhs, x, y))
         return false;
     const Expr uSym = c.symbol("_riccati_u");
     const Expr uLinCoef =
         c.simplify(c.neg(c.add({q1, c.mul({c.number(2), q2, yp})})));
     const Expr uRhs = c.add({c.mul({uLinCoef, uSym}), c.neg(q2)});
     Expr uSol;
-    if (!tryLinearOde1(c, uRhs, x, uSym, C1, budget, uSol) || uSol.isNull() ||
-        c.isZero(uSol)) {
+    if (!tryLinearOde1(c, uRhs, x, uSym, C1, budget, uSol) || uSol.is_null() ||
+        c.is_zero(uSol)) {
         return false;
     }
     const Expr cand =
@@ -740,7 +742,7 @@ bool tryRiccatiOde1(Ctx &c, Expr rhs, Expr x, Expr y, Expr C1, Budget *budget,
     // 7a. Try algebraic roots of q0(x) + q1(x)*y + q2(x)*y^2 = 0 (exact when constant)
     //     and power-law / linear ansatze yp(x) = k * x^m (m in {-1, 0, 1, 2}) or a*x + b.
     {
-        const keel::Array<Expr> algRoots = solveSymbolic(c, rhs, y, budget);
+        const keel::Array<Expr> algRoots = solve_symbolic(c, rhs, y, budget);
         for (const Expr &r : algRoots) {
             if (solveRiccatiWithParticular(c, rhs, q1, q2, r, x, y, C1, budget,
                                            yOut)) {
@@ -758,9 +760,9 @@ bool tryRiccatiOde1(Ctx &c, Expr rhs, Expr x, Expr y, Expr C1, Budget *budget,
                 c.expand(c.add({dyp, c.neg(c.subs(rhs, y, ypAns))})));
             // Check at x = 1 and x = 2 to determine candidate constants kSym
             const Expr resAt1 = c.simplify(c.subs(res, x, c.one()));
-            if (!resAt1.isNull() && mentionsSym(c, resAt1, kSym)) {
+            if (!resAt1.is_null() && mentionsSym(c, resAt1, kSym)) {
                 const keel::Array<Expr> kVals =
-                    solveSymbolic(c, resAt1, kSym, budget);
+                    solve_symbolic(c, resAt1, kSym, budget);
                 for (const Expr &kv : kVals) {
                     const Expr ypCand = c.simplify(c.subs(ypAns, kSym, kv));
                     if (solveRiccatiWithParticular(c, rhs, q1, q2, ypCand, x, y,
@@ -776,19 +778,19 @@ bool tryRiccatiOde1(Ctx &c, Expr rhs, Expr x, Expr y, Expr C1, Budget *budget,
     //     v'' - (q1 + q2'/q2)*v' + (q0*q2)*v = 0.
     {
         const Expr dq2 = c.diff(q2, x);
-        if (!dq2.isNull()) {
+        if (!dq2.is_null()) {
             const Expr bCoeff =
                 c.simplify(c.neg(c.add({q1, c.div(dq2, q2)})));
             const Expr dCoeff = c.simplify(c.mul({q0, q2}));
             const Expr C2 = c.symbol("C2");
             // Constant-coefficient 2nd-order linear reduction
             if (!mentionsSym(c, bCoeff, x) && !mentionsSym(c, dCoeff, x)) {
-                const OdeResult vSol = dsolve2Linear(
+                const OdeResult vSol = dsolve2_linear(
                     c, c.one(), bCoeff, dCoeff, c.zero(), x, budget);
-                if (vSol.proved()) {
+                if (vSol.is_proved()) {
                     const Expr v = c.simplify(c.subs(vSol.y, C2, c.one()));
                     const Expr dv = c.diff(v, x);
-                    if (!dv.isNull() && !isZeroSimp(c, v)) {
+                    if (!dv.is_null() && !isZeroSimp(c, v)) {
                         const Expr cand =
                             c.simplify(c.neg(c.div(dv, c.mul({q2, v}))));
                         if (verifyOde1(c, cand, rhs, x, y)) {
@@ -799,17 +801,17 @@ bool tryRiccatiOde1(Ctx &c, Expr rhs, Expr x, Expr y, Expr C1, Budget *budget,
                 }
             }
             // Euler-Cauchy 2nd-order linear reduction: x^2*v'' + bEC*x*v' + dEC*v = 0
-            const Expr bEC = simplifyRationalExpr(c, c.mul({x, bCoeff}));
+            const Expr bEC = simplify_rational_expr(c, c.mul({x, bCoeff}));
             const Expr dEC =
-                simplifyRationalExpr(c, c.mul({c.pow(x, c.number(2)), dCoeff}));
-            if (!bEC.isNull() && !dEC.isNull() && !mentionsSym(c, bEC, x) &&
+                simplify_rational_expr(c, c.mul({c.pow(x, c.number(2)), dCoeff}));
+            if (!bEC.is_null() && !dEC.is_null() && !mentionsSym(c, bEC, x) &&
                 !mentionsSym(c, dEC, x)) {
-                const OdeResult vSol = dsolve2EulerCauchy(
+                const OdeResult vSol = dsolve2_euler_cauchy(
                     c, c.one(), bEC, dEC, c.zero(), x, budget);
-                if (vSol.proved()) {
+                if (vSol.is_proved()) {
                     const Expr v = c.simplify(c.subs(vSol.y, C2, c.one()));
                     const Expr dv = c.diff(v, x);
-                    if (!dv.isNull() && !isZeroSimp(c, v)) {
+                    if (!dv.is_null() && !isZeroSimp(c, v)) {
                         const Expr cand =
                             c.simplify(c.neg(c.div(dv, c.mul({q2, v}))));
                         if (verifyOde1(c, cand, rhs, x, y)) {
@@ -819,12 +821,12 @@ bool tryRiccatiOde1(Ctx &c, Expr rhs, Expr x, Expr y, Expr C1, Budget *budget,
                     }
                 }
             } else {
-                const OdeResult vSol = dsolve2Special(
+                const OdeResult vSol = dsolve2_special(
                     c, c.one(), bCoeff, dCoeff, c.zero(), x, budget);
-                if (vSol.proved()) {
+                if (vSol.is_proved()) {
                     const Expr v = c.simplify(c.subs(vSol.y, C2, c.one()));
                     const Expr dv = c.diff(v, x);
-                    if (!dv.isNull() && !isZeroSimp(c, v)) {
+                    if (!dv.is_null() && !isZeroSimp(c, v)) {
                         const Expr cand =
                             c.simplify(c.neg(c.div(dv, c.mul({q2, v}))));
                         if (verifyOde1(c, cand, rhs, x, y)) {
@@ -845,7 +847,7 @@ bool tryRiccatiOde1(Ctx &c, Expr rhs, Expr x, Expr y, Expr C1, Budget *budget,
 OdeResult dsolve1(Ctx &c, Expr rhs, Expr x, Expr y, Budget *budget)
 {
     OdeResult out;
-    if (rhs.isNull() || x.isNull() || y.isNull()) {
+    if (rhs.is_null() || x.is_null() || y.is_null()) {
         out.reason.assign("null input expression");
         return out;
     }
@@ -859,8 +861,8 @@ OdeResult dsolve1(Ctx &c, Expr rhs, Expr x, Expr y, Budget *budget)
     // 1. Direct quadrature: y' = f(x)
     if (!mentionsSym(c, rhs, y)) {
         const RationalIntegral r = integrate(c, rhs, x, budget);
-        if (r.proved()) {
-            const Expr cand = c.simplify(c.add({r.F, C1}));
+        if (r.is_proved()) {
+            const Expr cand = c.simplify(c.add({r.antideriv, C1}));
             if (verifyOde1(c, cand, rhs, x, y)) {
                 out.status = OdeResult::Status::Proved;
                 out.y = cand;
@@ -939,11 +941,11 @@ OdeResult dsolve1(Ctx &c, Expr rhs, Expr x, Expr y, Budget *budget)
     return out;
 }
 
-OdeResult dsolve1Riccati(Ctx &c, Expr rhs, Expr x, Expr y, Expr yPart,
+OdeResult dsolve1_riccati(Ctx &c, Expr rhs, Expr x, Expr y, Expr yPart,
                          Budget *budget)
 {
     OdeResult out;
-    if (rhs.isNull() || x.isNull() || y.isNull()) {
+    if (rhs.is_null() || x.is_null() || y.is_null()) {
         out.reason.assign("null input expression");
         return out;
     }
@@ -958,7 +960,7 @@ OdeResult dsolve1Riccati(Ctx &c, Expr rhs, Expr x, Expr y, Expr yPart,
         return out;
     }
     Expr cand;
-    if (!yPart.isNull()) {
+    if (!yPart.is_null()) {
         if (solveRiccatiWithParticular(c, rhs, q1, q2, yPart, x, y, C1, budget,
                                        cand)) {
             out.status = OdeResult::Status::Proved;
@@ -977,11 +979,11 @@ OdeResult dsolve1Riccati(Ctx &c, Expr rhs, Expr x, Expr y, Expr yPart,
     return out;
 }
 
-ClairautResult dsolve1Clairaut(Ctx &c, Expr gOfP, Expr x, Expr p,
+ClairautResult dsolve1_clairaut(Ctx &c, Expr gOfP, Expr x, Expr p,
                                Budget *budget)
 {
     ClairautResult out;
-    if (gOfP.isNull() || x.isNull() || p.isNull() ||
+    if (gOfP.is_null() || x.is_null() || p.is_null() ||
         c.kind(x) != NodeKind::Symbol || c.kind(p) != NodeKind::Symbol) {
         out.reason.assign("invalid Clairaut input arguments");
         return out;
@@ -996,10 +998,10 @@ ClairautResult dsolve1Clairaut(Ctx &c, Expr gOfP, Expr x, Expr p,
     }
 
     auto verifyClairaut = [&](Expr yCand) -> bool {
-        if (yCand.isNull())
+        if (yCand.is_null())
             return false;
         const Expr dy = c.diff(yCand, x);
-        if (dy.isNull())
+        if (dy.is_null())
             return false;
         const Expr rhsClairaut =
             c.add({c.mul({x, dy}), c.subs(gOfP, p, dy)});
@@ -1018,9 +1020,9 @@ ClairautResult dsolve1Clairaut(Ctx &c, Expr gOfP, Expr x, Expr p,
 
     // Singular envelope solution: x + g'(p) = 0
     const Expr dg = c.diff(gOfP, p);
-    if (!dg.isNull()) {
+    if (!dg.is_null()) {
         const Expr envEq = c.add({x, dg});
-        const keel::Array<Expr> pRoots = solveSymbolic(c, envEq, p, budget);
+        const keel::Array<Expr> pRoots = solve_symbolic(c, envEq, p, budget);
         for (const Expr &pSol : pRoots) {
             const Expr ySing = c.simplify(
                 c.add({c.mul({x, pSol}), c.subs(gOfP, p, pSol)}));
@@ -1033,11 +1035,11 @@ ClairautResult dsolve1Clairaut(Ctx &c, Expr gOfP, Expr x, Expr p,
     return out;
 }
 
-OdeResult dsolve1IVP(Ctx &c, Expr rhs, Expr x, Expr y, Expr x0, Expr y0,
+OdeResult dsolve1_ivp(Ctx &c, Expr rhs, Expr x, Expr y, Expr x0, Expr y0,
                      Budget *budget)
 {
     OdeResult gen = dsolve1(c, rhs, x, y, budget);
-    if (!gen.proved())
+    if (!gen.is_proved())
         return gen;
 
     const Expr C1 = c.symbol("C1");
@@ -1049,12 +1051,12 @@ OdeResult dsolve1IVP(Ctx &c, Expr rhs, Expr x, Expr y, Expr x0, Expr y0,
     for (const Expr &branch : branches) {
         const Expr atX0 = c.simplify(c.subs(branch, x, x0));
         const Expr icEq = c.add({atX0, c.neg(y0)});
-        const keel::Array<Expr> c1Vals = solveSymbolic(c, icEq, C1, budget);
+        const keel::Array<Expr> c1Vals = solve_symbolic(c, icEq, C1, budget);
         for (const Expr &cVal : c1Vals) {
             const Expr yPart = c.simplify(c.subs(branch, C1, cVal));
             const Expr checkIC =
                 c.simplify(c.add({c.subs(yPart, x, x0), c.neg(y0)}));
-            if (c.isZero(checkIC) && verifyOde1(c, yPart, rhs, x, y)) {
+            if (c.is_zero(checkIC) && verifyOde1(c, yPart, rhs, x, y)) {
                 OdeResult out;
                 out.status = OdeResult::Status::Proved;
                 out.y = yPart;
@@ -1072,11 +1074,11 @@ OdeResult dsolve1IVP(Ctx &c, Expr rhs, Expr x, Expr y, Expr x0, Expr y0,
 // 2nd-Order Constant-Coefficient Linear ODE Solver
 // ============================================================================
 
-OdeResult dsolve2Linear(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
+OdeResult dsolve2_linear(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
                         Budget *budget)
 {
     OdeResult out;
-    if (a.isNull() || b.isNull() || d.isNull() || f.isNull() || x.isNull()) {
+    if (a.is_null() || b.is_null() || d.is_null() || f.is_null() || x.is_null()) {
         out.reason.assign("null input expression");
         return out;
     }
@@ -1085,7 +1087,7 @@ OdeResult dsolve2Linear(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
         return out;
     }
     if (mentionsSym(c, a, x) || mentionsSym(c, b, x) || mentionsSym(c, d, x)) {
-        return dsolve2Special(c, a, b, d, f, x, budget);
+        return dsolve2_special(c, a, b, d, f, x, budget);
     }
     if (!checkOdeBudget(c, budget)) {
         out.reason.assign("budget exhausted");
@@ -1107,12 +1109,12 @@ OdeResult dsolve2Linear(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
         y1 = c.simplify(c.func("exp", c.mul({r, x})));
         y2 = c.simplify(c.mul({x, y1}));
     } else if (c.kind(disc) == NodeKind::Number &&
-               c.numberValue(disc).signum() < 0) {
+               c.number_value(disc).signum() < 0) {
         // Underdamped (complex conjugate roots alpha +- i*omega):
         // real fundamental basis exp(alpha*x)*cos(omega*x), exp(alpha*x)*sin(omega*x).
         const Expr alpha = c.simplify(c.div(c.neg(b), twoA));
         const Expr negDisc = c.neg(disc);
-        const keel::Array<Expr> wRoots = solveSymbolic(
+        const keel::Array<Expr> wRoots = solve_symbolic(
             c, c.add({c.mul({four, c.pow(a, two), c.pow(x, two)}), c.neg(negDisc)}),
             x, budget);
         Expr omega = wRoots.empty()
@@ -1128,7 +1130,7 @@ OdeResult dsolve2Linear(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
         const Expr rSym = c.symbol("_ode_r");
         const Expr charEq =
             c.add({c.mul({a, c.pow(rSym, two)}), c.mul({b, rSym}), d});
-        const keel::Array<Expr> roots = solveSymbolic(c, charEq, rSym, budget);
+        const keel::Array<Expr> roots = solve_symbolic(c, charEq, rSym, budget);
         if (roots.size() < 2) {
             out.reason.assign("unable to solve characteristic equation");
             return out;
@@ -1165,9 +1167,9 @@ OdeResult dsolve2Linear(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
             const Expr int2 = c.simplify(c.div(c.mul({y1, f}), aW));
             const RationalIntegral u1 = integrate(c, int1, x, budget);
             const RationalIntegral u2 = integrate(c, int2, x, budget);
-            if (u1.proved() && u2.proved()) {
+            if (u1.is_proved() && u2.is_proved()) {
                 yp = c.simplify(
-                    c.add({c.mul({u1.F, y1}), c.mul({u2.F, y2})}));
+                    c.add({c.mul({u1.antideriv, y1}), c.mul({u2.antideriv, y2})}));
                 foundYp = verifyOde2(c, yp, a, b, d, f, x);
             }
         }
@@ -1189,11 +1191,11 @@ OdeResult dsolve2Linear(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
     return out;
 }
 
-OdeResult dsolve2LinearIVP(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
+OdeResult dsolve2_linear_ivp(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
                            Expr x0, Expr y0, Expr dy0, Budget *budget)
 {
-    OdeResult gen = dsolve2Linear(c, a, b, d, f, x, budget);
-    if (!gen.proved())
+    OdeResult gen = dsolve2_linear(c, a, b, d, f, x, budget);
+    if (!gen.is_proved())
         return gen;
 
     const Expr C1 = c.symbol("C1");
@@ -1220,7 +1222,7 @@ OdeResult dsolve2LinearIVP(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
     const SymMatrix rhs(2, 1,
                         {c.simplify(c.add({y0, c.neg(const0)})),
                          c.simplify(c.add({dy0, c.neg(const1)}))});
-    const SymMatrix sol = linsolve(c, M, rhs, budget);
+    const SymMatrix sol = detail::mat_or_empty(linsolve(c, M, rhs, budget));
     if (sol.empty()) {
         OdeResult fail;
         fail.reason.assign("singular Wronskian at initial point x0");
@@ -1253,13 +1255,13 @@ namespace {
 bool verifyOde2EulerCauchy(Ctx &c, Expr ySol, Expr a, Expr b, Expr d, Expr f,
                            Expr x)
 {
-    if (ySol.isNull())
+    if (ySol.is_null())
         return false;
     const Expr dy = c.diff(ySol, x);
-    if (dy.isNull())
+    if (dy.is_null())
         return false;
     const Expr d2y = c.diff(dy, x);
-    if (d2y.isNull())
+    if (d2y.is_null())
         return false;
     const Expr x2 = c.pow(x, c.number(keel::i64{2}));
     const Expr lhs =
@@ -1269,11 +1271,11 @@ bool verifyOde2EulerCauchy(Ctx &c, Expr ySol, Expr a, Expr b, Expr d, Expr f,
 
 } // namespace
 
-OdeResult dsolve2EulerCauchy(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
+OdeResult dsolve2_euler_cauchy(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
                              Budget *budget)
 {
     OdeResult out;
-    if (a.isNull() || b.isNull() || d.isNull() || f.isNull() || x.isNull()) {
+    if (a.is_null() || b.is_null() || d.is_null() || f.is_null() || x.is_null()) {
         out.reason.assign("null input expression");
         return out;
     }
@@ -1306,12 +1308,12 @@ OdeResult dsolve2EulerCauchy(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
         y1 = c.simplify(c.pow(x, r));
         y2 = c.simplify(c.mul({y1, c.func("log", x)}));
     } else if (c.kind(disc) == NodeKind::Number &&
-               c.numberValue(disc).signum() < 0) {
+               c.number_value(disc).signum() < 0) {
         // Complex-conjugate indicial roots alpha +- i*omega:
         // y1 = x^alpha * cos(omega * log(x)), y2 = x^alpha * sin(omega * log(x))
         const Expr alpha = c.simplify(c.div(c.neg(bInd), twoA));
         const Expr negDisc = c.neg(disc);
-        const keel::Array<Expr> wRoots = solveSymbolic(
+        const keel::Array<Expr> wRoots = solve_symbolic(
             c, c.add({c.mul({four, c.pow(a, two), c.pow(x, two)}), c.neg(negDisc)}),
             x, budget);
         Expr omega = wRoots.empty()
@@ -1328,7 +1330,7 @@ OdeResult dsolve2EulerCauchy(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
         const Expr rSym = c.symbol("_ode_ec_r");
         const Expr indEq =
             c.add({c.mul({a, c.pow(rSym, two)}), c.mul({bInd, rSym}), d});
-        const keel::Array<Expr> roots = solveSymbolic(c, indEq, rSym, budget);
+        const keel::Array<Expr> roots = solve_symbolic(c, indEq, rSym, budget);
         if (roots.size() < 2) {
             out.reason.assign("unable to solve Euler-Cauchy indicial equation");
             return out;
@@ -1365,9 +1367,9 @@ OdeResult dsolve2EulerCauchy(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
             const Expr int2 = c.simplify(c.div(c.mul({y1, f}), ax2W));
             const RationalIntegral u1 = integrate(c, int1, x, budget);
             const RationalIntegral u2 = integrate(c, int2, x, budget);
-            if (u1.proved() && u2.proved()) {
+            if (u1.is_proved() && u2.is_proved()) {
                 yp = c.simplify(
-                    c.add({c.mul({u1.F, y1}), c.mul({u2.F, y2})}));
+                    c.add({c.mul({u1.antideriv, y1}), c.mul({u2.antideriv, y2})}));
                 foundYp = verifyOde2EulerCauchy(c, yp, a, b, d, f, x);
             }
         }
@@ -1401,17 +1403,17 @@ OdeResult dsolve2EulerCauchy(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
     return out;
 }
 
-OdeResult dsolve2EulerCauchyIVP(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
+OdeResult dsolve2_euler_cauchy_ivp(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
                                 Expr x0, Expr y0, Expr dy0, Budget *budget)
 {
-    if (x0.isNull() || isZeroSimp(c, x0)) {
+    if (x0.is_null() || isZeroSimp(c, x0)) {
         OdeResult fail;
         fail.reason.assign("Euler-Cauchy initial point x0 must be non-zero");
         return fail;
     }
 
-    OdeResult gen = dsolve2EulerCauchy(c, a, b, d, f, x, budget);
-    if (!gen.proved())
+    OdeResult gen = dsolve2_euler_cauchy(c, a, b, d, f, x, budget);
+    if (!gen.is_proved())
         return gen;
 
     const Expr C1 = c.symbol("C1");
@@ -1435,7 +1437,7 @@ OdeResult dsolve2EulerCauchyIVP(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
     const SymMatrix rhs(2, 1,
                         {c.simplify(c.add({y0, c.neg(const0)})),
                          c.simplify(c.add({dy0, c.neg(const1)}))});
-    const SymMatrix sol = linsolve(c, M, rhs, budget);
+    const SymMatrix sol = detail::mat_or_empty(linsolve(c, M, rhs, budget));
     if (sol.empty()) {
         OdeResult fail;
         fail.reason.assign("singular Wronskian at initial point x0");
@@ -1468,7 +1470,7 @@ namespace {
 bool verifyOdeN(Ctx &c, Expr ySol, keel::ArrayRef<Expr> coeffs, Expr f,
                 Expr x)
 {
-    if (ySol.isNull() || coeffs.size() < 2)
+    if (ySol.is_null() || coeffs.size() < 2)
         return false;
     const keel::usize n = coeffs.size() - 1;
     keel::Array<Expr> lhsTerms;
@@ -1476,10 +1478,10 @@ bool verifyOdeN(Ctx &c, Expr ySol, keel::ArrayRef<Expr> coeffs, Expr f,
     for (keel::usize k = 0; k <= n; ++k) {
         if (k > 0) {
             curDrv = c.diff(curDrv, x);
-            if (curDrv.isNull())
+            if (curDrv.is_null())
                 return false;
         }
-        if (!c.isZero(coeffs[k]))
+        if (!c.is_zero(coeffs[k]))
             lhsTerms.push_back(c.mul({coeffs[k], curDrv}));
     }
     const Expr lhs = lhsTerms.empty() ? c.zero() : c.add(lhsTerms);
@@ -1514,7 +1516,7 @@ bool tryUndeterminedCoeffsN(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr f,
         for (keel::usize k = 0; k <= n; ++k) {
             if (k > 0)
                 curDrv = c.diff(curDrv, x);
-            if (!c.isZero(coeffs[k]))
+            if (!c.is_zero(coeffs[k]))
                 terms.push_back(c.mul({coeffs[k], curDrv}));
         }
         return terms.empty() ? c.zero() : c.simplify(c.add(terms));
@@ -1531,7 +1533,7 @@ bool tryUndeterminedCoeffsN(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr f,
 
     for (const Expr &phi : rawAtoms) {
         const Expr psi = applyL(phi);
-        if (psi.isNull() || isZeroSimp(c, psi))
+        if (psi.is_null() || isZeroSimp(c, psi))
             continue;
         phiBasis.push_back(phi);
         psiImages.push_back(psi);
@@ -1581,11 +1583,11 @@ bool tryUndeterminedCoeffsN(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr f,
                     c.simplify(c.add({rhsVec.at(r, 0), kv.first}));
         }
 
-        const SymMatrix sol = linsolve(c, M, rhsVec, budget);
+        const SymMatrix sol = detail::mat_or_empty(linsolve(c, M, rhsVec, budget));
         if (!sol.empty()) {
             keel::Array<Expr> ypTerms;
             for (keel::usize j = 0; j < nCols; ++j) {
-                if (!c.isZero(sol.at(j, 0)))
+                if (!c.is_zero(sol.at(j, 0)))
                     ypTerms.push_back(c.mul({sol.at(j, 0), activePhi[j]}));
             }
             ypOut = ypTerms.empty() ? c.zero() : c.simplify(c.add(ypTerms));
@@ -1610,7 +1612,7 @@ bool buildHomogeneousBasisN(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr x,
     for (keel::usize k = 0; k <= n; ++k) {
         const Expr ck = c.simplify(coeffs[k]);
         if (c.kind(ck) == NodeKind::Number) {
-            ratCoeffs[k] = c.numberValue(ck);
+            ratCoeffs[k] = c.number_value(ck);
         } else {
             allRational = false;
             break;
@@ -1619,7 +1621,7 @@ bool buildHomogeneousBasisN(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr x,
 
     if (allRational) {
         const UPoly charPoly(keel::move(ratCoeffs));
-        const keel::Array<UPoly> rawFactors = factorOverQ(charPoly, budget);
+        const keel::Array<UPoly> rawFactors = factor_over_q(charPoly, budget);
         keel::Array<keel::Pair<UPoly, keel::usize>> grouped;
         for (const UPoly &fac : rawFactors) {
             bool found = false;
@@ -1674,7 +1676,7 @@ bool buildHomogeneousBasisN(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr x,
                         const Expr alpha =
                             c.number(-pRat / Rational(keel::i64{2}));
                         const Expr negDisc = c.number(-discRat);
-                        const keel::Array<Expr> wRoots = solveSymbolic(
+                        const keel::Array<Expr> wRoots = solve_symbolic(
                             c,
                             c.add({c.mul({four, c.pow(x, two)}),
                                    c.neg(negDisc)}),
@@ -1707,7 +1709,7 @@ bool buildHomogeneousBasisN(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr x,
                         const Expr quadEq = c.add(
                             {c.pow(rSym, two), c.mul({pExpr, rSym}), qExpr});
                         const keel::Array<Expr> roots =
-                            solveSymbolic(c, quadEq, rSym, budget);
+                            solve_symbolic(c, quadEq, rSym, budget);
                         if (roots.size() < 2) {
                             basisOut.clear();
                             break;
@@ -1744,7 +1746,7 @@ bool buildHomogeneousBasisN(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr x,
         charTerms.push_back(c.mul({coeffs[k], rk}));
     }
     const Expr charEq = c.add(charTerms);
-    const keel::Array<Expr> roots = solveSymbolic(c, charEq, rSym, budget);
+    const keel::Array<Expr> roots = solve_symbolic(c, charEq, rSym, budget);
     if (roots.empty())
         return false;
 
@@ -1788,17 +1790,17 @@ SymMatrix buildCompanionMatrix(Ctx &c, keel::ArrayRef<Expr> coeffs)
 
 } // namespace
 
-OdeResult dsolveNLinear(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr f,
+OdeResult dsolve_n_linear(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr f,
                         Expr x, Budget *budget)
 {
     OdeResult out;
-    if (coeffs.size() < 2 || f.isNull() || x.isNull()) {
+    if (coeffs.size() < 2 || f.is_null() || x.is_null()) {
         out.reason.assign("invalid N-th order ODE arguments");
         return out;
     }
     const keel::usize n = coeffs.size() - 1;
     for (const Expr &ck : coeffs) {
-        if (ck.isNull() || mentionsSym(c, ck, x)) {
+        if (ck.is_null() || mentionsSym(c, ck, x)) {
             out.reason.assign("coefficients must be non-null constants in x");
             return out;
         }
@@ -1814,8 +1816,8 @@ OdeResult dsolveNLinear(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr f,
 
     if (n == 2) {
         OdeResult r2 =
-            dsolve2Linear(c, coeffs[2], coeffs[1], coeffs[0], f, x, budget);
-        if (r2.proved())
+            dsolve2_linear(c, coeffs[2], coeffs[1], coeffs[0], f, x, budget);
+        if (r2.is_proved())
             return r2;
     }
 
@@ -1847,8 +1849,8 @@ OdeResult dsolveNLinear(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr f,
                 keel::Array<Expr> fVec(n, c.zero());
                 fVec[n - 1] = c.simplify(c.div(f, coeffs[n]));
                 const OdeSystemResult sysRes =
-                    dsolveSystem1Linear(c, A, fVec, x, budget);
-                if (sysRes.proved() && !sysRes.y.empty()) {
+                    dsolve_system1_linear(c, A, fVec, x, budget);
+                if (sysRes.is_proved() && !sysRes.y.empty()) {
                     Expr candYp = sysRes.y[0];
                     for (keel::usize i = 0; i < n; ++i) {
                         candYp = c.subs(
@@ -1880,8 +1882,8 @@ OdeResult dsolveNLinear(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr f,
         keel::Array<Expr> fVec(n, c.zero());
         fVec[n - 1] = c.simplify(c.div(f, coeffs[n]));
         const OdeSystemResult sysRes =
-            dsolveSystem1Linear(c, A, fVec, x, budget);
-        if (sysRes.proved() && !sysRes.y.empty() &&
+            dsolve_system1_linear(c, A, fVec, x, budget);
+        if (sysRes.is_proved() && !sysRes.y.empty() &&
             verifyOdeN(c, sysRes.y[0], coeffs, f, x)) {
             out.status = OdeResult::Status::Proved;
             out.y = sysRes.y[0];
@@ -1893,26 +1895,26 @@ OdeResult dsolveNLinear(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr f,
     return out;
 }
 
-OdeResult dsolveNLinearIVP(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr f,
+OdeResult dsolve_n_linear_ivp(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr f,
                            Expr x, Expr x0, keel::ArrayRef<Expr> initVals,
                            Budget *budget)
 {
     OdeResult out;
-    if (coeffs.size() < 2 || x0.isNull() ||
+    if (coeffs.size() < 2 || x0.is_null() ||
         initVals.size() != coeffs.size() - 1) {
         out.reason.assign("invalid N-th order IVP arguments");
         return out;
     }
     const keel::usize n = coeffs.size() - 1;
     for (const Expr &iv : initVals) {
-        if (iv.isNull()) {
+        if (iv.is_null()) {
             out.reason.assign("null initial condition value");
             return out;
         }
     }
 
-    OdeResult gen = dsolveNLinear(c, coeffs, f, x, budget);
-    if (!gen.proved())
+    OdeResult gen = dsolve_n_linear(c, coeffs, f, x, budget);
+    if (!gen.is_proved())
         return gen;
 
     keel::Array<Expr> cSyms(n);
@@ -1936,7 +1938,7 @@ OdeResult dsolveNLinearIVP(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr f,
         rhs.at(k, 0) = c.simplify(c.add({initVals[k], c.neg(constPart)}));
     }
 
-    const SymMatrix sol = linsolve(c, M, rhs, budget);
+    const SymMatrix sol = detail::mat_or_empty(linsolve(c, M, rhs, budget));
     if (sol.empty()) {
         out.reason.assign("singular Wronskian at initial point x0");
         return out;
@@ -1978,23 +1980,23 @@ bool verifyOdeSystem1Linear(Ctx &c, keel::ArrayRef<Expr> ySol,
     if (ySol.size() != n || (!f.empty() && f.size() != n))
         return false;
     for (keel::usize i = 0; i < n; ++i) {
-        if (!checkOdeBudget(c, budget) || ySol[i].isNull())
+        if (!checkOdeBudget(c, budget) || ySol[i].is_null())
             return false;
         const Expr dyi = c.diff(ySol[i], x);
-        if (dyi.isNull())
+        if (dyi.is_null())
             return false;
         keel::Array<Expr> rhsTerms;
         for (keel::usize j = 0; j < n; ++j) {
-            if (!c.isZero(A.at(i, j)) && !c.isZero(ySol[j]))
+            if (!c.is_zero(A.at(i, j)) && !c.is_zero(ySol[j]))
                 rhsTerms.push_back(c.mul({A.at(i, j), ySol[j]}));
         }
-        if (!f.empty() && !f[i].isNull() && !c.isZero(f[i]))
+        if (!f.empty() && !f[i].is_null() && !c.is_zero(f[i]))
             rhsTerms.push_back(f[i]);
         const Expr rhs = rhsTerms.empty() ? c.zero() : c.add(rhsTerms);
         const Expr residual = c.add({dyi, c.neg(rhs)});
         if (!isZeroSimp(c, residual)) {
-            const Expr ratRes = simplifyRationalExpr(c, c.simplify(residual));
-            if (ratRes.isNull() || !c.isZero(ratRes))
+            const Expr ratRes = simplify_rational_expr(c, c.simplify(residual));
+            if (ratRes.is_null() || !c.is_zero(ratRes))
                 return false;
         }
     }
@@ -2003,12 +2005,12 @@ bool verifyOdeSystem1Linear(Ctx &c, keel::ArrayRef<Expr> ySol,
 
 } // namespace
 
-OdeSystemResult dsolveSystem1Linear(Ctx &c, const SymMatrix &A,
+OdeSystemResult dsolve_system1_linear(Ctx &c, const SymMatrix &A,
                                     keel::ArrayRef<Expr> f, Expr x,
                                     Budget *budget)
 {
     OdeSystemResult out;
-    if (!A.isSquare() || A.empty() || x.isNull() ||
+    if (!A.is_square() || A.empty() || x.is_null() ||
         c.kind(x) != NodeKind::Symbol) {
         out.reason.assign("invalid matrix or independent variable");
         return out;
@@ -2020,14 +2022,14 @@ OdeSystemResult dsolveSystem1Linear(Ctx &c, const SymMatrix &A,
     }
     for (keel::usize r = 0; r < n; ++r) {
         for (keel::usize col = 0; col < n; ++col) {
-            if (A.at(r, col).isNull() || mentionsSym(c, A.at(r, col), x)) {
+            if (A.at(r, col).is_null() || mentionsSym(c, A.at(r, col), x)) {
                 out.reason.assign("matrix A must have x-independent constant entries");
                 return out;
             }
         }
     }
 
-    const SymMatrix Phi = matrixExp(c, A, x, budget);
+    const SymMatrix Phi = detail::mat_or_empty(matrix_exp(c, A, x, budget));
     if (Phi.empty()) {
         out.reason.assign("could not construct fundamental matrix exp(A*x)");
         return out;
@@ -2044,11 +2046,11 @@ OdeSystemResult dsolveSystem1Linear(Ctx &c, const SymMatrix &A,
 
     bool hasForcing = false;
     for (const Expr &fi : f) {
-        if (fi.isNull()) {
+        if (fi.is_null()) {
             out.reason.assign("null entry in forcing vector");
             return out;
         }
-        if (!c.isZero(fi))
+        if (!c.is_zero(fi))
             hasForcing = true;
     }
 
@@ -2060,14 +2062,14 @@ OdeSystemResult dsolveSystem1Linear(Ctx &c, const SymMatrix &A,
         SymMatrix intVec(n, 1, c.zero());
         for (keel::usize i = 0; i < n; ++i) {
             const Expr term = simplify(c, integrandMat.at(i, 0), budget);
-            if (c.isZero(term))
+            if (c.is_zero(term))
                 continue;
             const auto ant = integrate(c, term, x, budget);
-            if (!ant.proved()) {
+            if (!ant.is_proved()) {
                 out.reason.assign("could not integrate Variation of Parameters term");
                 return out;
             }
-            intVec.at(i, 0) = ant.F;
+            intVec.at(i, 0) = ant.antideriv;
         }
         const SymMatrix ypMat = Phi.mul(c, intVec);
         for (keel::usize i = 0; i < n; ++i) {
@@ -2086,33 +2088,33 @@ OdeSystemResult dsolveSystem1Linear(Ctx &c, const SymMatrix &A,
     return out;
 }
 
-OdeSystemResult dsolveSystem1Linear(Ctx &c, const SymMatrix &A, Expr x,
+OdeSystemResult dsolve_system1_linear(Ctx &c, const SymMatrix &A, Expr x,
                                     Budget *budget)
 {
-    return dsolveSystem1Linear(c, A, {}, x, budget);
+    return dsolve_system1_linear(c, A, {}, x, budget);
 }
 
-OdeSystemResult dsolveSystem1LinearIVP(Ctx &c, const SymMatrix &A,
+OdeSystemResult dsolve_system1_linear_ivp(Ctx &c, const SymMatrix &A,
                                        keel::ArrayRef<Expr> f, Expr x,
                                        Expr x0, keel::ArrayRef<Expr> y0,
                                        Budget *budget)
 {
     OdeSystemResult out;
-    if (!A.isSquare() || A.empty() || x.isNull() || x0.isNull() ||
+    if (!A.is_square() || A.empty() || x.is_null() || x0.is_null() ||
         y0.size() != A.rows()) {
         out.reason.assign("invalid IVP arguments");
         return out;
     }
     const keel::usize n = A.rows();
     for (const Expr &yi0 : y0) {
-        if (yi0.isNull()) {
+        if (yi0.is_null()) {
             out.reason.assign("null initial value");
             return out;
         }
     }
 
-    OdeSystemResult gen = dsolveSystem1Linear(c, A, f, x, budget);
-    if (!gen.proved())
+    OdeSystemResult gen = dsolve_system1_linear(c, A, f, x, budget);
+    if (!gen.is_proved())
         return gen;
 
     // Extract particular solution y_p(x) by setting C1 = ... = Cn = 0
@@ -2160,11 +2162,11 @@ OdeSystemResult dsolveSystem1LinearIVP(Ctx &c, const SymMatrix &A,
     return out;
 }
 
-OdeSystemResult dsolveSystem1LinearIVP(Ctx &c, const SymMatrix &A, Expr x,
+OdeSystemResult dsolve_system1_linear_ivp(Ctx &c, const SymMatrix &A, Expr x,
                                        Expr x0, keel::ArrayRef<Expr> y0,
                                        Budget *budget)
 {
-    return dsolveSystem1LinearIVP(c, A, {}, x, x0, y0, budget);
+    return dsolve_system1_linear_ivp(c, A, {}, x, x0, y0, budget);
 }
 
 // ============================================================================
@@ -2175,13 +2177,13 @@ namespace {
 
 bool verifyOde2Nonlinear(Ctx &c, Expr yCand, Expr rhs, Expr x, Expr y, Expr dy)
 {
-    if (yCand.isNull())
+    if (yCand.is_null())
         return false;
     const Expr d1 = c.diff(yCand, x);
-    if (d1.isNull())
+    if (d1.is_null())
         return false;
     const Expr d2 = c.diff(d1, x);
-    if (d2.isNull())
+    if (d2.is_null())
         return false;
     Expr rhsSub = c.subs(rhs, y, yCand);
     rhsSub = c.subs(rhsSub, dy, d1);
@@ -2191,11 +2193,11 @@ bool verifyOde2Nonlinear(Ctx &c, Expr yCand, Expr rhs, Expr x, Expr y, Expr dy)
 
 } // namespace
 
-OdeResult dsolve2Nonlinear(Ctx &c, Expr rhs, Expr x, Expr y, Expr dy,
+OdeResult dsolve2_nonlinear(Ctx &c, Expr rhs, Expr x, Expr y, Expr dy,
                            Budget *budget)
 {
     OdeResult out;
-    if (rhs.isNull() || x.isNull() || y.isNull() || dy.isNull() ||
+    if (rhs.is_null() || x.is_null() || y.is_null() || dy.is_null() ||
         c.kind(x) != NodeKind::Symbol || c.kind(y) != NodeKind::Symbol ||
         c.kind(dy) != NodeKind::Symbol) {
         out.reason.assign("invalid input arguments");
@@ -2212,10 +2214,10 @@ OdeResult dsolve2Nonlinear(Ctx &c, Expr rhs, Expr x, Expr y, Expr dy,
     // Substitute p(x) = y'(x) -> p'(x) = F(x, p), then y(x) = int p(x) dx + C2.
     if (!mentionsSym(c, rhs, y)) {
         const OdeResult pSol = dsolve1(c, rhs, x, dy, budget);
-        if (pSol.proved()) {
+        if (pSol.is_proved()) {
             const RationalIntegral intP = integrate(c, pSol.y, x, budget);
-            if (intP.proved()) {
-                const Expr yCand = c.simplify(c.add({intP.F, C2}));
+            if (intP.is_proved()) {
+                const Expr yCand = c.simplify(c.add({intP.antideriv, C2}));
                 if (verifyOde2Nonlinear(c, yCand, rhs, x, y, dy)) {
                     out.status = OdeResult::Status::Proved;
                     out.y = yCand;
@@ -2231,16 +2233,16 @@ OdeResult dsolve2Nonlinear(Ctx &c, Expr rhs, Expr x, Expr y, Expr dy,
     if (!mentionsSym(c, rhs, x)) {
         const Expr dpDyRhs = c.simplify(c.div(rhs, dy));
         const OdeResult pSol = dsolve1(c, dpDyRhs, y, dy, budget);
-        if (pSol.proved() && !isZeroSimp(c, pSol.y)) {
+        if (pSol.is_proved() && !isZeroSimp(c, pSol.y)) {
             // Try both pSol.y as-is and with C1 replaced by 0 if symbolic C1
             // blocks rational integration, though general solution keeps C1.
             const Expr invP = c.pow(pSol.y, c.number(keel::i64{-1}));
             const RationalIntegral intY = integrate(c, invP, y, budget);
-            if (intY.proved()) {
+            if (intY.is_proved()) {
                 const Expr impEq =
-                    c.add({intY.F, c.neg(c.add({x, C2}))});
+                    c.add({intY.antideriv, c.neg(c.add({x, C2}))});
                 const keel::Array<Expr> ySols =
-                    solveSymbolic(c, impEq, y, budget);
+                    solve_symbolic(c, impEq, y, budget);
                 for (const Expr &cand : ySols) {
                     const Expr simpCand = c.simplify(cand);
                     if (verifyOde2Nonlinear(c, simpCand, rhs, x, y, dy)) {
@@ -2257,12 +2259,12 @@ OdeResult dsolve2Nonlinear(Ctx &c, Expr rhs, Expr x, Expr y, Expr dy,
     return out;
 }
 
-OdeResult dsolve2NonlinearIVP(Ctx &c, Expr rhs, Expr x, Expr y, Expr dy,
+OdeResult dsolve2_nonlinear_ivp(Ctx &c, Expr rhs, Expr x, Expr y, Expr dy,
                               Expr x0, Expr y0, Expr dy0, Budget *budget)
 {
     OdeResult out;
-    if (rhs.isNull() || x.isNull() || y.isNull() || dy.isNull() ||
-        x0.isNull() || y0.isNull() || dy0.isNull()) {
+    if (rhs.is_null() || x.is_null() || y.is_null() || dy.is_null() ||
+        x0.is_null() || y0.is_null() || dy0.is_null()) {
         out.reason.assign("invalid IVP input arguments");
         return out;
     }
@@ -2276,10 +2278,10 @@ OdeResult dsolve2NonlinearIVP(Ctx &c, Expr rhs, Expr x, Expr y, Expr dy,
             return false;
         const Expr atX0 = c.subs(yCand, x, x0);
         const Expr dyExpr = c.diff(yCand, x);
-        if (atX0.isNull() || dyExpr.isNull())
+        if (atX0.is_null() || dyExpr.is_null())
             return false;
         const Expr dyAtX0 = c.subs(dyExpr, x, x0);
-        if (dyAtX0.isNull())
+        if (dyAtX0.is_null())
             return false;
         return isZeroSimp(c, c.add({atX0, c.neg(y0)})) &&
                isZeroSimp(c, c.add({dyAtX0, c.neg(dy0)}));
@@ -2288,14 +2290,14 @@ OdeResult dsolve2NonlinearIVP(Ctx &c, Expr rhs, Expr x, Expr y, Expr dy,
     // Stage-wise IVP reduction 1: Missing y (`y'' = F(x, y')`)
     // Solve p'(x) = F(x, p), p(x0) = dy0 first, then y(x) = y0 + int_{x0}^x p(t) dt.
     if (!mentionsSym(c, rhs, y)) {
-        const OdeResult pIVP = dsolve1IVP(c, rhs, x, dy, x0, dy0, budget);
-        if (pIVP.proved()) {
+        const OdeResult pIVP = dsolve1_ivp(c, rhs, x, dy, x0, dy0, budget);
+        if (pIVP.is_proved()) {
             const RationalIntegral intP = integrate(c, pIVP.y, x, budget);
-            if (intP.proved()) {
-                const Expr F0 = c.subs(intP.F, x, x0);
-                if (!F0.isNull()) {
+            if (intP.is_proved()) {
+                const Expr F0 = c.subs(intP.antideriv, x, x0);
+                if (!F0.is_null()) {
                     const Expr yCand =
-                        c.simplify(c.add({y0, intP.F, c.neg(F0)}));
+                        c.simplify(c.add({y0, intP.antideriv, c.neg(F0)}));
                     if (verifyIVP2(yCand)) {
                         out.status = OdeResult::Status::Proved;
                         out.y = yCand;
@@ -2319,11 +2321,11 @@ OdeResult dsolve2NonlinearIVP(Ctx &c, Expr rhs, Expr x, Expr y, Expr dy,
             }
         }
         const Expr dpDyRhs = c.simplify(c.div(rhs, dy));
-        const OdeResult pIVP = dsolve1IVP(c, dpDyRhs, y, dy, y0, dy0, budget);
-        if (pIVP.proved()) {
+        const OdeResult pIVP = dsolve1_ivp(c, dpDyRhs, y, dy, y0, dy0, budget);
+        if (pIVP.is_proved()) {
             const OdeResult yIVP =
-                dsolve1IVP(c, pIVP.y, x, y, x0, y0, budget);
-            if (yIVP.proved() && verifyIVP2(yIVP.y)) {
+                dsolve1_ivp(c, pIVP.y, x, y, x0, y0, budget);
+            if (yIVP.is_proved() && verifyIVP2(yIVP.y)) {
                 out.status = OdeResult::Status::Proved;
                 out.y = yIVP.y;
                 return out;
@@ -2332,15 +2334,15 @@ OdeResult dsolve2NonlinearIVP(Ctx &c, Expr rhs, Expr x, Expr y, Expr dy,
     }
 
     // Fallback: solve general 2-parameter family and substitute C1, C2
-    const OdeResult gen = dsolve2Nonlinear(c, rhs, x, y, dy, budget);
-    if (gen.proved()) {
+    const OdeResult gen = dsolve2_nonlinear(c, rhs, x, y, dy, budget);
+    if (gen.is_proved()) {
         const Expr C1 = c.symbol("C1");
         const Expr C2 = c.symbol("C2");
         const Expr dGen = c.diff(gen.y, x);
-        if (!dGen.isNull()) {
+        if (!dGen.is_null()) {
             const Expr eq1 = c.add({c.subs(gen.y, x, x0), c.neg(y0)});
             const Expr eq2 = c.add({c.subs(dGen, x, x0), c.neg(dy0)});
-            const auto pairs = solveSystem2(c, eq1, eq2, C1, C2, budget);
+            const auto pairs = solve_system_2(c, eq1, eq2, C1, C2, budget);
             for (const auto &pr : pairs) {
                 Expr yCand = c.subs(gen.y, C1, pr.first);
                 yCand = c.simplify(c.subs(yCand, C2, pr.second));
@@ -2365,14 +2367,14 @@ namespace {
 
 bool hasLeadingNegativeCoeff(const Ctx &c, Expr e)
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
     if (c.kind(e) == NodeKind::Number)
-        return c.numberValue(e).signum() < 0;
-    if (c.kind(e) == NodeKind::Mul && c.childCount(e) > 0 &&
+        return c.number_value(e).signum() < 0;
+    if (c.kind(e) == NodeKind::Mul && c.child_count(e) > 0 &&
         c.kind(c.child(e, 0)) == NodeKind::Number)
-        return c.numberValue(c.child(e, 0)).signum() < 0;
-    return c.isAssumedNegative(e);
+        return c.number_value(c.child(e, 0)).signum() < 0;
+    return c.is_assumed_negative(e);
 }
 
 Expr pickPreferredParamRoot(const Ctx &c, keel::ArrayRef<Expr> roots)
@@ -2382,13 +2384,13 @@ Expr pickPreferredParamRoot(const Ctx &c, keel::ArrayRef<Expr> roots)
     // 1. Prefer non-negative integer
     for (const Expr &r : roots) {
         if (c.kind(r) == NodeKind::Number &&
-            c.numberValue(r).den() == BigInt(1) &&
-            c.numberValue(r).signum() >= 0)
+            c.number_value(r).den() == BigInt(1) &&
+            c.number_value(r).signum() >= 0)
             return r;
     }
     // 2. Prefer non-negative rational
     for (const Expr &r : roots) {
-        if (c.kind(r) == NodeKind::Number && c.numberValue(r).signum() >= 0)
+        if (c.kind(r) == NodeKind::Number && c.number_value(r).signum() >= 0)
             return r;
     }
     // 3. Prefer shorter / positive symbolic expression without leading '-'
@@ -2396,10 +2398,10 @@ Expr pickPreferredParamRoot(const Ctx &c, keel::ArrayRef<Expr> roots)
     for (const Expr &r : roots) {
         if (hasLeadingNegativeCoeff(c, r))
             continue;
-        if (best.isNull() || c.exprCost(r) < c.exprCost(best))
+        if (best.is_null() || c.expr_cost(r) < c.expr_cost(best))
             best = r;
     }
-    return best.isNull() ? roots.front() : best;
+    return best.is_null() ? roots.front() : best;
 }
 
 Expr principalSqrtExpr(Ctx &c, Expr val, Budget *budget)
@@ -2410,9 +2412,9 @@ Expr principalSqrtExpr(Ctx &c, Expr val, Budget *budget)
     const Expr sSym = c.symbol("_ode_sp_s");
     const Expr eq =
         c.add({c.pow(sSym, c.number(keel::i64{2})), c.neg(sVal)});
-    const keel::Array<Expr> roots = solveSymbolic(c, eq, sSym, budget);
+    const keel::Array<Expr> roots = solve_symbolic(c, eq, sSym, budget);
     const Expr picked = pickPreferredParamRoot(c, roots);
-    if (!picked.isNull())
+    if (!picked.is_null())
         return c.simplify(picked);
     return c.simplify(
         c.pow(sVal, c.number(Rational(keel::i64{1}, BigInt(2)))));
@@ -2455,14 +2457,14 @@ Expr realCubeRootExpr(Ctx &c, Expr val)
         return c.zero();
     const Expr oneThird = c.number(Rational(keel::i64{1}, BigInt(3)));
     if (c.kind(sVal) == NodeKind::Number) {
-        const Rational r = c.numberValue(sVal);
+        const Rational r = c.number_value(sVal);
         const keel::i32 sgn = r.signum() < 0 ? -1 : 1;
         const Rational absR = r.abs();
         keel::i64 numInt = 0;
         keel::i64 denInt = 0;
         keel::i64 numRt = 0;
         keel::i64 denRt = 0;
-        if (absR.num().fitsInt64(numInt) && absR.den().fitsInt64(denInt) &&
+        if (detail::fits_i64_into(absR.num(), numInt) && detail::fits_i64_into(absR.den(), denInt) &&
             exactInt64CubeRoot(numInt, numRt) &&
             exactInt64CubeRoot(denInt, denRt) && denRt > 0) {
             return c.number(Rational(sgn * numRt, BigInt(denRt)));
@@ -2478,20 +2480,20 @@ Expr realCubeRootExpr(Ctx &c, Expr val)
 bool tryLiouvilleSecondSolution(Ctx &c, Expr a, Expr b, Expr d, Expr y1, Expr x,
                                 Budget *budget, Expr &y2Out)
 {
-    if (y1.isNull() || isZeroSimp(c, y1))
+    if (y1.is_null() || isZeroSimp(c, y1))
         return false;
     const Expr P = c.simplify(c.div(b, a));
     const RationalIntegral intP = integrate(c, P, x, budget);
-    if (!intP.proved())
+    if (!intP.is_proved())
         return false;
-    const Expr W = expOfIntegral(c, c.neg(intP.F));
+    const Expr W = expOfIntegral(c, c.neg(intP.antideriv));
     const Expr integrand =
         c.simplify(c.div(W, c.pow(y1, c.number(keel::i64{2}))));
     const RationalIntegral intW = integrate(c, integrand, x, budget);
-    if (!intW.proved())
+    if (!intW.is_proved())
         return false;
-    const Expr cand = c.simplify(c.mul({y1, intW.F}));
-    if (!cand.isNull() && !isZeroSimp(c, cand) &&
+    const Expr cand = c.simplify(c.mul({y1, intW.antideriv}));
+    if (!cand.is_null() && !isZeroSimp(c, cand) &&
         verifyOde2(c, cand, a, b, d, c.zero(), x)) {
         y2Out = cand;
         return true;
@@ -2505,7 +2507,7 @@ bool attachParticularAndCertify(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
 {
     const Expr C1 = c.symbol("C1");
     const Expr C2 = c.symbol("C2");
-    const Expr yh = y2.isNull()
+    const Expr yh = y2.is_null()
                         ? c.simplify(c.mul({C1, y1}))
                         : c.simplify(c.add({c.mul({C1, y1}), c.mul({C2, y2})}));
     if (isZeroSimp(c, f)) {
@@ -2520,7 +2522,7 @@ bool attachParticularAndCertify(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
     Expr yp;
     bool foundYp = tryUndeterminedCoeffs(c, a, b, d, f, x, budget, yp) &&
                    verifyOde2(c, yp, a, b, d, f, x);
-    if (!foundYp && !y2.isNull()) {
+    if (!foundYp && !y2.is_null()) {
         const Expr dy1 = c.diff(y1, x);
         const Expr dy2 = c.diff(y2, x);
         const Expr W =
@@ -2531,9 +2533,9 @@ bool attachParticularAndCertify(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
             const Expr int2 = c.simplify(c.div(c.mul({y1, f}), aW));
             const RationalIntegral u1 = integrate(c, int1, x, budget);
             const RationalIntegral u2 = integrate(c, int2, x, budget);
-            if (u1.proved() && u2.proved()) {
+            if (u1.is_proved() && u2.is_proved()) {
                 yp = c.simplify(
-                    c.add({c.mul({u1.F, y1}), c.mul({u2.F, y2})}));
+                    c.add({c.mul({u1.antideriv, y1}), c.mul({u2.antideriv, y2})}));
                 foundYp = verifyOde2(c, yp, a, b, d, f, x);
             }
         }
@@ -2552,11 +2554,11 @@ bool attachParticularAndCertify(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
 
 } // namespace
 
-OdeResult dsolve2Special(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
+OdeResult dsolve2_special(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
                          Budget *budget)
 {
     OdeResult out;
-    if (a.isNull() || b.isNull() || d.isNull() || f.isNull() || x.isNull()) {
+    if (a.is_null() || b.is_null() || d.is_null() || f.is_null() || x.is_null()) {
         out.reason.assign("null input expression");
         return out;
     }
@@ -2576,16 +2578,16 @@ OdeResult dsolve2Special(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
 
     // 0. Constant-coefficient reduction after dividing by a(x)
     if (!mentionsSym(c, P, x) && !mentionsSym(c, Q, x)) {
-        return dsolve2Linear(c, c.one(), P, Q, fNorm, x, budget);
+        return dsolve2_linear(c, c.one(), P, Q, fNorm, x, budget);
     }
 
     // 1. Airy and shifted/scaled Airy ODE:
     //    y'' + (q1*x + q0)*y = fNorm  (with P == 0 and q1 != 0 constant in x)
     if (isZeroSimp(c, P)) {
         const Expr q1 = c.simplify(c.diff(Q, x));
-        if (!q1.isNull() && !isZeroSimp(c, q1) && !mentionsSym(c, q1, x)) {
+        if (!q1.is_null() && !isZeroSimp(c, q1) && !mentionsSym(c, q1, x)) {
             const Expr q0 = c.simplify(c.add({Q, c.neg(c.mul({q1, x}))}));
-            if (!q0.isNull() && !mentionsSym(c, q0, x)) {
+            if (!q0.is_null() && !mentionsSym(c, q0, x)) {
                 const Expr k = c.simplify(c.neg(q1));
                 const Expr alpha = realCubeRootExpr(c, k);
                 const Expr shift = c.simplify(c.add({x, c.div(q0, q1)}));
@@ -2603,20 +2605,20 @@ OdeResult dsolve2Special(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
     //    x*P(x) = p0 (constant in x) and x^2*Q(x) = A*x^2 + C (A, C constants in x)
     {
         const Expr p0 = c.simplify(c.mul({x, P}));
-        if (!p0.isNull() && !mentionsSym(c, p0, x)) {
+        if (!p0.is_null() && !mentionsSym(c, p0, x)) {
             const Expr x2 = c.pow(x, two);
             const Expr Q2 = c.expand(c.simplify(c.mul({x2, Q})));
-            if (!Q2.isNull()) {
+            if (!Q2.is_null()) {
                 if (!mentionsSym(c, Q2, x)) {
                     const Expr fEC = c.simplify(c.mul({x2, fNorm}));
-                    return dsolve2EulerCauchy(c, c.one(), p0, Q2, fEC, x,
+                    return dsolve2_euler_cauchy(c, c.one(), p0, Q2, fEC, x,
                                               budget);
                 }
                 const Expr C = c.simplify(c.subs(Q2, x, c.zero()));
-                if (!C.isNull() && !mentionsSym(c, C, x)) {
+                if (!C.is_null() && !mentionsSym(c, C, x)) {
                     const Expr A =
                         c.simplify(c.div(c.add({Q2, c.neg(C)}), x2));
-                    if (!A.isNull() && !isZeroSimp(c, A) &&
+                    if (!A.is_null() && !isZeroSimp(c, A) &&
                         !mentionsSym(c, A, x)) {
                         const Expr beta = c.simplify(
                             c.div(c.add({c.one(), c.neg(p0)}), two));
@@ -2657,25 +2659,25 @@ OdeResult dsolve2Special(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
         const Expr B1 = c.simplify(c.mul({omx2, P}));
         const Expr D1 = c.simplify(c.mul({omx2, Q}));
         const Expr beta1 = c.simplify(c.div(B1, x));
-        if (!beta1.isNull() && !D1.isNull() && !mentionsSym(c, beta1, x) &&
+        if (!beta1.is_null() && !D1.is_null() && !mentionsSym(c, beta1, x) &&
             !mentionsSym(c, D1, x) && c.kind(beta1) == NodeKind::Number) {
-            const Rational bVal = c.numberValue(beta1);
+            const Rational bVal = c.number_value(beta1);
             if (bVal == Rational(keel::i64{-2})) {
                 // Legendre's ODE: (1 - x^2)*y'' - 2*x*y' + n*(n + 1)*y = 0
                 const Expr nSym = c.symbol("_ode_leg_n");
                 const Expr eq =
                     c.add({c.pow(nSym, two), nSym, c.neg(D1)});
                 const keel::Array<Expr> roots =
-                    solveSymbolic(c, eq, nSym, budget);
+                    solve_symbolic(c, eq, nSym, budget);
                 const Expr nRoot = pickPreferredParamRoot(c, roots);
-                if (!nRoot.isNull()) {
+                if (!nRoot.is_null()) {
                     const Expr y1 =
                         c.simplify(c.func("legendreP", nRoot, x));
                     Expr y2;
                     if (c.kind(nRoot) == NodeKind::Number &&
-                        c.numberValue(nRoot).den() == BigInt(1) &&
-                        c.numberValue(nRoot).signum() >= 0) {
-                        if (c.isZero(nRoot)) {
+                        c.number_value(nRoot).den() == BigInt(1) &&
+                        c.number_value(nRoot).signum() >= 0) {
+                        if (c.is_zero(nRoot)) {
                             y2 = c.func("atanh", x);
                         } else {
                             // Q_n(x) = P_n(x) * atanh(x) + q(x)
@@ -2723,9 +2725,9 @@ OdeResult dsolve2Special(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
                 const Expr eq = c.add(
                     {c.pow(nSym, two), c.mul({two, nSym}), c.neg(D1)});
                 const keel::Array<Expr> roots =
-                    solveSymbolic(c, eq, nSym, budget);
+                    solve_symbolic(c, eq, nSym, budget);
                 const Expr nRoot = pickPreferredParamRoot(c, roots);
-                if (!nRoot.isNull()) {
+                if (!nRoot.is_null()) {
                     const Expr y1 =
                         c.simplify(c.func("chebyshevU", nRoot, x));
                     const Expr invSqrtOmx2 = c.pow(
@@ -2744,16 +2746,16 @@ OdeResult dsolve2Special(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
     // 4. Hermite's ODE: y'' - 2*x*y' + 2*n*y = 0
     {
         const Expr pOverX = c.simplify(c.div(P, x));
-        if (!pOverX.isNull() && !mentionsSym(c, pOverX, x) &&
+        if (!pOverX.is_null() && !mentionsSym(c, pOverX, x) &&
             !mentionsSym(c, Q, x) && c.kind(pOverX) == NodeKind::Number &&
-            c.numberValue(pOverX) == Rational(keel::i64{-2})) {
+            c.number_value(pOverX) == Rational(keel::i64{-2})) {
             const Expr nOrder = c.simplify(c.div(Q, two));
             const Expr y1 = c.simplify(c.func("hermiteH", nOrder, x));
             Expr y2;
             if (c.kind(nOrder) == NodeKind::Number &&
-                c.numberValue(nOrder).den() == BigInt(1) &&
-                c.numberValue(nOrder).signum() >= 0) {
-                if (c.isZero(nOrder)) {
+                c.number_value(nOrder).den() == BigInt(1) &&
+                c.number_value(nOrder).signum() >= 0) {
+                if (c.is_zero(nOrder)) {
                     y2 = c.func("erfi", x);
                 } else {
                     // y2 = y1 * sqrt(pi)/2 * erfi(x) + exp(x^2) * q(x)
@@ -2788,16 +2790,16 @@ OdeResult dsolve2Special(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
         const Expr xP = c.simplify(c.mul({x, P}));
         const Expr xQ = c.simplify(c.mul({x, Q}));
         const Expr oneMinusX = c.add({c.one(), c.neg(x)});
-        if (!xP.isNull() && !xQ.isNull() &&
+        if (!xP.is_null() && !xQ.is_null() &&
             isZeroSimp(c, c.add({xP, c.neg(oneMinusX)})) &&
             !mentionsSym(c, xQ, x)) {
             const Expr nOrder = xQ;
             const Expr y1 = c.simplify(c.func("laguerreL", nOrder, x));
             Expr y2;
             if (c.kind(nOrder) == NodeKind::Number &&
-                c.numberValue(nOrder).den() == BigInt(1) &&
-                c.numberValue(nOrder).signum() >= 0) {
-                if (c.isZero(nOrder)) {
+                c.number_value(nOrder).den() == BigInt(1) &&
+                c.number_value(nOrder).signum() >= 0) {
+                if (c.is_zero(nOrder)) {
                     y2 = c.func("Ei", x);
                 } else {
                     // y2 = y1 * Ei(x) + exp(x) * q(x)
@@ -2827,22 +2829,22 @@ OdeResult dsolve2Special(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
     {
         const Expr xP = c.expand(c.simplify(c.mul({x, P})));
         const Expr xQ = c.simplify(c.mul({x, Q}));
-        if (!xP.isNull() && !xQ.isNull() && !mentionsSym(c, xQ, x)) {
+        if (!xP.is_null() && !xQ.is_null() && !mentionsSym(c, xQ, x)) {
             const Expr dpDx = c.simplify(c.diff(xP, x));
-            if (!dpDx.isNull() && !isZeroSimp(c, dpDx) &&
+            if (!dpDx.is_null() && !isZeroSimp(c, dpDx) &&
                 !mentionsSym(c, dpDx, x)) {
                 const Expr lambda = c.simplify(c.neg(dpDx));
                 const Expr bK =
                     c.simplify(c.add({xP, c.mul({lambda, x})}));
-                if (!bK.isNull() && !mentionsSym(c, bK, x)) {
+                if (!bK.is_null() && !mentionsSym(c, bK, x)) {
                     const Expr aK =
                         c.simplify(c.neg(c.div(xQ, lambda)));
                     const Expr z = c.simplify(c.mul({lambda, x}));
                     const bool bIsInt =
                         c.kind(bK) == NodeKind::Number &&
-                        c.numberValue(bK).den() == BigInt(1);
+                        c.number_value(bK).den() == BigInt(1);
                     const bool bIsNonPosInt =
-                        bIsInt && c.numberValue(bK).signum() <= 0;
+                        bIsInt && c.number_value(bK).signum() <= 0;
                     Expr y1, y2;
                     if (!bIsNonPosInt) {
                         y1 = c.simplify(c.func("hypergeom1F1", {aK, bK, z}));
@@ -2856,15 +2858,15 @@ OdeResult dsolve2Special(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
                             x, c.simplify(c.add({c.one(), c.neg(bK)})));
                         y2 = c.simplify(c.mul(
                             {xPow, c.func("hypergeom1F1", {a2, b2, z})}));
-                    } else if (!y1.isNull()) {
+                    } else if (!y1.is_null()) {
                         tryLiouvilleSecondSolution(c, a, b, d, y1, x, budget,
                                                    y2);
                     }
-                    if (y1.isNull() && !y2.isNull()) {
+                    if (y1.is_null() && !y2.is_null()) {
                         y1 = y2;
                         y2 = Expr();
                     }
-                    if (!y1.isNull() &&
+                    if (!y1.is_null() &&
                         attachParticularAndCertify(c, a, b, d, f, x, y1, y2,
                                                    budget, out))
                         return out;
@@ -2879,11 +2881,11 @@ OdeResult dsolve2Special(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
         const Expr x1mx = c.mul({x, c.add({c.one(), c.neg(x)})});
         const Expr BG = c.expand(c.simplify(c.mul({x1mx, P})));
         const Expr DG = c.simplify(c.mul({x1mx, Q}));
-        if (!BG.isNull() && !DG.isNull() && !mentionsSym(c, DG, x)) {
+        if (!BG.is_null() && !DG.is_null() && !mentionsSym(c, DG, x)) {
             const Expr dBdx = c.simplify(c.diff(BG, x));
-            if (!dBdx.isNull() && !mentionsSym(c, dBdx, x)) {
+            if (!dBdx.is_null() && !mentionsSym(c, dBdx, x)) {
                 const Expr cG = c.simplify(c.subs(BG, x, c.zero()));
-                if (!cG.isNull() && !mentionsSym(c, cG, x)) {
+                if (!cG.is_null() && !mentionsSym(c, cG, x)) {
                     const Expr apb = c.simplify(
                         c.add({c.neg(dBdx), c.number(keel::i64{-1})}));
                     const Expr abProd = c.simplify(c.neg(DG));
@@ -2893,20 +2895,20 @@ OdeResult dsolve2Special(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
                         c.neg(c.mul({apb, tSym})),
                         abProd});
                     const keel::Array<Expr> roots =
-                        solveSymbolic(c, eq, tSym, budget);
+                        solve_symbolic(c, eq, tSym, budget);
                     if (!roots.empty()) {
                         Expr aG = roots[0];
                         Expr bG = roots.size() >= 2 ? roots[1] : roots[0];
                         if (c.kind(aG) == NodeKind::Number &&
                             c.kind(bG) == NodeKind::Number &&
-                            c.numberValue(bG) < c.numberValue(aG)) {
+                            c.number_value(bG) < c.number_value(aG)) {
                             keel::swap(aG, bG);
                         }
                         const bool cIsInt =
                             c.kind(cG) == NodeKind::Number &&
-                            c.numberValue(cG).den() == BigInt(1);
+                            c.number_value(cG).den() == BigInt(1);
                         const bool cIsNonPosInt =
-                            cIsInt && c.numberValue(cG).signum() <= 0;
+                            cIsInt && c.number_value(cG).signum() <= 0;
                         Expr y1, y2;
                         if (!cIsNonPosInt) {
                             y1 = c.simplify(
@@ -2924,15 +2926,15 @@ OdeResult dsolve2Special(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
                             y2 = c.simplify(c.mul({
                                 xPow,
                                 c.func("hypergeom2F1", {a2, b2, c2, x})}));
-                        } else if (!y1.isNull()) {
+                        } else if (!y1.is_null()) {
                             tryLiouvilleSecondSolution(c, a, b, d, y1, x,
                                                        budget, y2);
                         }
-                        if (y1.isNull() && !y2.isNull()) {
+                        if (y1.is_null() && !y2.is_null()) {
                             y1 = y2;
                             y2 = Expr();
                         }
-                        if (!y1.isNull() &&
+                        if (!y1.is_null() &&
                             attachParticularAndCertify(c, a, b, d, f, x, y1, y2,
                                                        budget, out))
                             return out;
@@ -2991,7 +2993,7 @@ OdeResult dsolve2Special(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
                 auto buildVecPoly = [&](const SymMatrix &v) {
                     keel::Array<Expr> terms;
                     for (keel::usize j = 0; j < polyBasis.size(); ++j) {
-                        if (!c.isZero(v.at(j, 0)))
+                        if (!c.is_zero(v.at(j, 0)))
                             terms.push_back(
                                 c.mul({v.at(j, 0), polyBasis[j]}));
                     }
@@ -3015,11 +3017,11 @@ OdeResult dsolve2Special(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
     return out;
 }
 
-OdeResult dsolve2SpecialIVP(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
+OdeResult dsolve2_special_ivp(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
                             Expr x0, Expr y0, Expr dy0, Budget *budget)
 {
-    OdeResult gen = dsolve2Special(c, a, b, d, f, x, budget);
-    if (!gen.proved())
+    OdeResult gen = dsolve2_special(c, a, b, d, f, x, budget);
+    if (!gen.is_proved())
         return gen;
 
     const Expr C1 = c.symbol("C1");
@@ -3032,7 +3034,7 @@ OdeResult dsolve2SpecialIVP(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
     if (!mentionsSym(c, gen.y, C2)) {
         // 1-parameter polynomial family (e.g. orthogonal polynomial solution)
         const keel::Array<Expr> c1Sols =
-            solveSymbolic(c, c.add({yAt0, c.neg(y0)}), C1, budget);
+            solve_symbolic(c, c.add({yAt0, c.neg(y0)}), C1, budget);
         for (const Expr &c1Val : c1Sols) {
             const Expr yIVP = c.simplify(c.subs(gen.y, C1, c1Val));
             const Expr dyIVP = c.diff(yIVP, x);
@@ -3064,7 +3066,7 @@ OdeResult dsolve2SpecialIVP(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
     const SymMatrix rhs(2, 1,
                         {c.simplify(c.add({y0, c.neg(const0)})),
                          c.simplify(c.add({dy0, c.neg(const1)}))});
-    const SymMatrix sol = linsolve(c, M, rhs, budget);
+    const SymMatrix sol = detail::mat_or_empty(linsolve(c, M, rhs, budget));
     if (sol.empty()) {
         OdeResult fail;
         fail.reason.assign("singular Wronskian at initial point x0");
@@ -3096,13 +3098,13 @@ bool extractTaylorJetCoeffs(Ctx &c, Expr exprInX, Expr x, Expr x0, keel::i32 max
     coeffsOut.assign(maxDeg + 1, c.zero());
     const Expr tSym = c.symbol("_ode_jet_t");
     const Expr shifted = c.subs(exprInX, x, c.add({x0, tSym}));
-    const Expr polyT = taylor(c, shifted, tSym, c.zero(), maxDeg, budget);
-    if (polyT.isNull())
+    const Expr polyT = detail::expr_or_null(taylor(c, shifted, tSym, c.zero(), maxDeg, budget));
+    if (polyT.is_null())
         return false;
     const Expr expd = c.expand(polyT);
 
     auto processTerm = [&](Expr term) -> bool {
-        if (c.isZero(term))
+        if (c.is_zero(term))
             return true;
         if (!mentionsSym(c, term, tSym)) {
             coeffsOut[0] = c.simplify(c.add({coeffsOut[0], term}));
@@ -3116,7 +3118,7 @@ bool extractTaylorJetCoeffs(Ctx &c, Expr exprInX, Expr x, Expr x0, keel::i32 max
         keel::i64 kPow = 0;
         if (c.kind(term) == NodeKind::Pow && c.child(term, 0) == tSym &&
             c.kind(c.child(term, 1)) == NodeKind::Number &&
-            c.numberValue(c.child(term, 1)).fitsInt64(kPow)) {
+            detail::fits_i64_into(c.number_value(c.child(term, 1)), kPow)) {
             const keel::i64 k = kPow;
             if (k < 0)
                 return false;
@@ -3129,7 +3131,7 @@ bool extractTaylorJetCoeffs(Ctx &c, Expr exprInX, Expr x, Expr x0, keel::i32 max
         if (c.kind(term) == NodeKind::Mul) {
             keel::i64 degT = 0;
             keel::Array<Expr> coefParts;
-            for (keel::usize i = 0; i < c.childCount(term); ++i) {
+            for (keel::usize i = 0; i < c.child_count(term); ++i) {
                 const Expr f = c.child(term, i);
                 keel::i64 kf = 0;
                 if (!mentionsSym(c, f, tSym)) {
@@ -3139,7 +3141,7 @@ bool extractTaylorJetCoeffs(Ctx &c, Expr exprInX, Expr x, Expr x0, keel::i32 max
                 } else if (c.kind(f) == NodeKind::Pow &&
                            c.child(f, 0) == tSym &&
                            c.kind(c.child(f, 1)) == NodeKind::Number &&
-                           c.numberValue(c.child(f, 1)).fitsInt64(kf)) {
+                           detail::fits_i64_into(c.number_value(c.child(f, 1)), kf)) {
                     const keel::i64 k = kf;
                     if (k < 0)
                         return false;
@@ -3160,7 +3162,7 @@ bool extractTaylorJetCoeffs(Ctx &c, Expr exprInX, Expr x, Expr x0, keel::i32 max
     };
 
     if (c.kind(expd) == NodeKind::Add) {
-        for (keel::usize i = 0; i < c.childCount(expd); ++i)
+        for (keel::usize i = 0; i < c.child_count(expd); ++i)
             if (!processTerm(c.child(expd, i)))
                 return false;
     } else {
@@ -3172,13 +3174,13 @@ bool extractTaylorJetCoeffs(Ctx &c, Expr exprInX, Expr x, Expr x0, keel::i32 max
 
 } // namespace
 
-OdeResult dsolveSeriesIVP(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
+OdeResult dsolve_series_ivp(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
                           Expr x0, Expr y0, Expr dy0, keel::i32 order,
                           Budget *budget)
 {
     OdeResult out;
-    if (a.isNull() || b.isNull() || d.isNull() || f.isNull() || x.isNull() ||
-        x0.isNull() || y0.isNull() || dy0.isNull() || order < 2) {
+    if (a.is_null() || b.is_null() || d.is_null() || f.is_null() || x.is_null() ||
+        x0.is_null() || y0.is_null() || dy0.is_null() || order < 2) {
         out.reason.assign("invalid series IVP input arguments or order < 2");
         return out;
     }
@@ -3188,7 +3190,7 @@ OdeResult dsolveSeriesIVP(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
     }
 
     const Expr aAt0 = c.simplify(c.subs(a, x, x0));
-    if (aAt0.isNull() || isZeroSimp(c, aAt0)) {
+    if (aAt0.is_null() || isZeroSimp(c, aAt0)) {
         out.reason.assign("x0 is a singular point (a(x0) == 0); use dsolveSeries for Frobenius branches");
         return out;
     }
@@ -3221,12 +3223,12 @@ OdeResult dsolveSeriesIVP(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
             const auto nkIdx = keel::as<keel::usize>(n - k);
             const auto kIdx = keel::as<keel::usize>(k);
             const auto kp1Idx = keel::as<keel::usize>(k + 1);
-            if (!c.isZero(pCoeffs[nkIdx]) && !c.isZero(cCoeffs[kp1Idx])) {
+            if (!c.is_zero(pCoeffs[nkIdx]) && !c.is_zero(cCoeffs[kp1Idx])) {
                 sumTerms.push_back(c.mul(
                     {pCoeffs[nkIdx], c.number(keel::as<keel::i64>(k + 1)),
                      cCoeffs[kp1Idx]}));
             }
-            if (!c.isZero(qCoeffs[nkIdx]) && !c.isZero(cCoeffs[kIdx])) {
+            if (!c.is_zero(qCoeffs[nkIdx]) && !c.is_zero(cCoeffs[kIdx])) {
                 sumTerms.push_back(c.mul({qCoeffs[nkIdx], cCoeffs[kIdx]}));
             }
         }
@@ -3245,7 +3247,7 @@ OdeResult dsolveSeriesIVP(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
     keel::Array<Expr> yTerms;
     for (keel::i32 k = 0; k <= order; ++k) {
         const Expr ck = cCoeffs[keel::as<keel::usize>(k)];
-        if (c.isZero(ck))
+        if (c.is_zero(ck))
             continue;
         const Expr dxPow =
             (k == 0) ? c.one()
@@ -3260,8 +3262,8 @@ OdeResult dsolveSeriesIVP(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
     const Expr d2yPoly = c.diff(dyPoly, x);
     const Expr res = c.add({c.mul({a, d2yPoly}), c.mul({b, dyPoly}),
                             c.mul({d, yPoly}), c.neg(f)});
-    const Expr resJet = taylor(c, res, x, x0, jetOrder, budget);
-    if (!resJet.isNull() && isZeroSimp(c, resJet) &&
+    const Expr resJet = detail::expr_or_null(taylor(c, res, x, x0, jetOrder, budget));
+    if (!resJet.is_null() && isZeroSimp(c, resJet) &&
         isZeroSimp(c, c.add({c.subs(yPoly, x, x0), c.neg(y0)})) &&
         isZeroSimp(c, c.add({c.subs(dyPoly, x, x0), c.neg(dy0)}))) {
         out.status = OdeResult::Status::Proved;
@@ -3273,12 +3275,12 @@ OdeResult dsolveSeriesIVP(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
     return out;
 }
 
-OdeResult dsolveSeries(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x, Expr x0,
+OdeResult dsolve_series(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x, Expr x0,
                        keel::i32 order, Budget *budget)
 {
     OdeResult out;
-    if (a.isNull() || b.isNull() || d.isNull() || f.isNull() || x.isNull() ||
-        x0.isNull() || order < 2) {
+    if (a.is_null() || b.is_null() || d.is_null() || f.is_null() || x.is_null() ||
+        x0.is_null() || order < 2) {
         out.reason.assign("invalid series ODE input arguments or order < 2");
         return out;
     }
@@ -3286,9 +3288,9 @@ OdeResult dsolveSeries(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x, Expr x0,
     const Expr C1 = c.symbol("C1");
     const Expr C2 = c.symbol("C2");
     const Expr aAt0 = c.simplify(c.subs(a, x, x0));
-    if (!aAt0.isNull() && !isZeroSimp(c, aAt0)) {
+    if (!aAt0.is_null() && !isZeroSimp(c, aAt0)) {
         // Ordinary point x0: general Taylor series with y(x0) = C1, y'(x0) = C2
-        return dsolveSeriesIVP(c, a, b, d, f, x, x0, C1, C2, order, budget);
+        return dsolve_series_ivp(c, a, b, d, f, x, x0, C1, C2, order, budget);
     }
 
     // Regular singular point x0 (Frobenius method for homogeneous ODE f == 0):
@@ -3318,7 +3320,7 @@ OdeResult dsolveSeries(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x, Expr x0,
     };
 
     const Expr indEq = evalIndicial(rSym);
-    keel::Array<Expr> roots = solveSymbolic(c, indEq, rSym, budget);
+    keel::Array<Expr> roots = solve_symbolic(c, indEq, rSym, budget);
     if (roots.empty()) {
         out.reason.assign("unable to solve Frobenius indicial equation");
         return out;
@@ -3327,7 +3329,7 @@ OdeResult dsolveSeries(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x, Expr x0,
     // Sort rational roots in descending order so the larger root r1 comes first
     keel::sort(roots.begin(), roots.end(), [&](Expr lhs, Expr rhs) {
         if (c.kind(lhs) == NodeKind::Number && c.kind(rhs) == NodeKind::Number)
-            return c.numberValue(rhs) < c.numberValue(lhs);
+            return c.number_value(rhs) < c.number_value(lhs);
         return c.compare(lhs, rhs) < 0;
     });
 
@@ -3353,7 +3355,7 @@ OdeResult dsolveSeries(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x, Expr x0,
             const Expr rn =
                 c.add({rRoot, c.number(keel::as<keel::i64>(n))});
             const Expr indVal = evalIndicial(rn);
-            if (indVal.isNull() || isZeroSimp(c, indVal)) {
+            if (indVal.is_null() || isZeroSimp(c, indVal)) {
                 validBranch = false;
                 break;
             }
@@ -3361,13 +3363,13 @@ OdeResult dsolveSeries(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x, Expr x0,
             for (keel::i32 k = 0; k < n; ++k) {
                 const auto nkIdx = keel::as<keel::usize>(n - k);
                 const auto kIdx = keel::as<keel::usize>(k);
-                if (c.isZero(cCoeffs[kIdx]))
+                if (c.is_zero(cCoeffs[kIdx]))
                     continue;
                 const Expr rk =
                     c.add({rRoot, c.number(keel::as<keel::i64>(k))});
                 const Expr factor = c.simplify(
                     c.add({c.mul({rk, pCoeffs[nkIdx]}), qCoeffs[nkIdx]}));
-                if (!c.isZero(factor))
+                if (!c.is_zero(factor))
                     sumTerms.push_back(c.mul({factor, cCoeffs[kIdx]}));
             }
             const Expr sumVal =
@@ -3381,7 +3383,7 @@ OdeResult dsolveSeries(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x, Expr x0,
         keel::Array<Expr> sTerms;
         for (keel::i32 k = 0; k <= order; ++k) {
             const Expr ck = cCoeffs[keel::as<keel::usize>(k)];
-            if (c.isZero(ck))
+            if (c.is_zero(ck))
                 continue;
             const Expr dxPow =
                 (k == 0) ? c.one()
@@ -3400,8 +3402,8 @@ OdeResult dsolveSeries(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x, Expr x0,
              c.mul({c.add({c.mul({rRoot, c.add({rRoot, c.number(keel::i64{-1})})}),
                            c.mul({rRoot, P1}), Q2}),
                     sPoly})});
-        const Expr frobJet = taylor(c, frobRes, x, x0, order, budget);
-        if (!frobJet.isNull() && isZeroSimp(c, frobJet)) {
+        const Expr frobJet = detail::expr_or_null(taylor(c, frobRes, x, x0, order, budget));
+        if (!frobJet.is_null() && isZeroSimp(c, frobJet)) {
             branches.push_back(c.mul({c.pow(dx, rRoot), sPoly}));
         }
     }
@@ -3429,15 +3431,15 @@ namespace {
 bool verifyPde1(Ctx &c, Expr uSol, Expr a, Expr b, Expr rhs,
                 Expr x, Expr y, Expr u)
 {
-    if (uSol.isNull())
+    if (uSol.is_null())
         return false;
     const Expr ux = c.diff(uSol, x);
     const Expr uy = c.diff(uSol, y);
-    if (ux.isNull() || uy.isNull())
+    if (ux.is_null() || uy.is_null())
         return false;
-    const Expr aSub = u.isNull() ? a : c.subs(a, u, uSol);
-    const Expr bSub = u.isNull() ? b : c.subs(b, u, uSol);
-    const Expr rhsSub = u.isNull() ? rhs : c.subs(rhs, u, uSol);
+    const Expr aSub = u.is_null() ? a : c.subs(a, u, uSol);
+    const Expr bSub = u.is_null() ? b : c.subs(b, u, uSol);
+    const Expr rhsSub = u.is_null() ? rhs : c.subs(rhs, u, uSol);
     const Expr res = c.add({c.mul({aSub, ux}), c.mul({bSub, uy}), c.neg(rhsSub)});
     return isZeroSimp(c, res);
 }
@@ -3461,21 +3463,21 @@ Expr applyTrigProductToSum(Ctx &c, Expr e)
             return term;
         keel::Array<Expr> other;
         keel::Array<keel::Pair<keel::StringRef, Expr>> trigFactors;
-        for (keel::usize i = 0; i < c.childCount(term); ++i) {
+        for (keel::usize i = 0; i < c.child_count(term); ++i) {
             const Expr f = c.child(term, i);
-            if (c.kind(f) == NodeKind::Func && c.childCount(f) == 1 &&
-                (c.funcName(f) == "sin" || c.funcName(f) == "cos")) {
-                trigFactors.emplace_back(keel::StringRef(c.funcName(f)), c.child(f, 0));
+            if (c.kind(f) == NodeKind::Func && c.child_count(f) == 1 &&
+                (c.func_name(f) == "sin" || c.func_name(f) == "cos")) {
+                trigFactors.emplace_back(keel::StringRef(c.func_name(f)), c.child(f, 0));
             } else if (c.kind(f) == NodeKind::Pow &&
                        c.kind(c.child(f, 0)) == NodeKind::Func &&
-                       c.childCount(c.child(f, 0)) == 1 &&
-                       (c.funcName(c.child(f, 0)) == "sin" ||
-                        c.funcName(c.child(f, 0)) == "cos") &&
+                       c.child_count(c.child(f, 0)) == 1 &&
+                       (c.func_name(c.child(f, 0)) == "sin" ||
+                        c.func_name(c.child(f, 0)) == "cos") &&
                        c.kind(c.child(f, 1)) == NodeKind::Number &&
-                       c.numberValue(c.child(f, 1)) == Rational(2)) {
+                       c.number_value(c.child(f, 1)) == Rational(2)) {
                 const Expr fn = c.child(f, 0);
-                trigFactors.emplace_back(keel::StringRef(c.funcName(fn)), c.child(fn, 0));
-                trigFactors.emplace_back(keel::StringRef(c.funcName(fn)), c.child(fn, 0));
+                trigFactors.emplace_back(keel::StringRef(c.func_name(fn)), c.child(fn, 0));
+                trigFactors.emplace_back(keel::StringRef(c.func_name(fn)), c.child(fn, 0));
             } else {
                 other.push_back(f);
             }
@@ -3508,7 +3510,7 @@ Expr applyTrigProductToSum(Ctx &c, Expr e)
 
     if (c.kind(expd) == NodeKind::Add) {
         keel::Array<Expr> terms;
-        for (keel::usize i = 0; i < c.childCount(expd); ++i)
+        for (keel::usize i = 0; i < c.child_count(expd); ++i)
             terms.push_back(rewriteMul(c.child(expd, i)));
         return c.add(terms);
     }
@@ -3519,26 +3521,26 @@ Expr definiteIntegralOn0L(Ctx &c, Expr integrand, Expr x, Expr L, Budget *budget
 {
     const Expr rewritten = applyTrigProductToSum(c, integrand);
     const RationalIntegral ir = integrate(c, rewritten, x, budget);
-    if (ir.proved() && !ir.F.isNull()) {
-        const Expr atL = c.simplify(c.subs(ir.F, x, L));
-        const Expr at0 = c.simplify(c.subs(ir.F, x, c.zero()));
-        if (!atL.isNull() && !at0.isNull())
+    if (ir.is_proved() && !ir.antideriv.is_null()) {
+        const Expr atL = c.simplify(c.subs(ir.antideriv, x, L));
+        const Expr at0 = c.simplify(c.subs(ir.antideriv, x, c.zero()));
+        if (!atL.is_null() && !at0.is_null())
             return c.simplify(c.add({atL, c.neg(at0)}));
     }
     const DefiniteIntegral defIr =
-        definiteIntegrate(c, rewritten, x, c.zero(), L, budget);
-    if (defIr.proved() && !defIr.value.isNull())
+        definite_integrate(c, rewritten, x, c.zero(), L, budget);
+    if (defIr.is_proved() && !defIr.value.is_null())
         return c.simplify(defIr.value);
     return {};
 }
 
 } // namespace
 
-PdeResult pdsolve1Quasilinear(Ctx &c, Expr a, Expr b, Expr rhs,
+PdeResult pdsolve1_quasilinear(Ctx &c, Expr a, Expr b, Expr rhs,
                               Expr x, Expr y, Expr u, Budget *budget)
 {
     PdeResult out;
-    if (a.isNull() || b.isNull() || rhs.isNull() || x.isNull() || y.isNull()) {
+    if (a.is_null() || b.is_null() || rhs.is_null() || x.is_null() || y.is_null()) {
         out.reason.assign("invalid 1st-order PDE arguments");
         return out;
     }
@@ -3547,7 +3549,7 @@ PdeResult pdsolve1Quasilinear(Ctx &c, Expr a, Expr b, Expr rhs,
         return out;
     }
 
-    const Expr uVar = u.isNull() ? c.symbol("_pde_u") : u;
+    const Expr uVar = u.is_null() ? c.symbol("_pde_u") : u;
     const Expr C1 = c.symbol("C1");
     const Expr xiSym = c.symbol("_pde_xi");
 
@@ -3556,13 +3558,13 @@ PdeResult pdsolve1Quasilinear(Ctx &c, Expr a, Expr b, Expr rhs,
             const Expr charInv = x;
             const OdeResult odeY =
                 dsolve1(c, c.simplify(c.div(rhs, b)), y, uVar, budget);
-            if (odeY.proved()) {
+            if (odeY.is_proved()) {
                 const Expr uCand =
                     c.simplify(c.subs(odeY.y, C1, c.func("F", charInv)));
                 if (verifyPde1(c, uCand, a, b, rhs, x, y, uVar)) {
                     out.status = PdeResult::Status::Proved;
                     out.u = uCand;
-                    out.charInvariant = charInv;
+                    out.char_invariant = charInv;
                     return out;
                 }
             }
@@ -3571,13 +3573,13 @@ PdeResult pdsolve1Quasilinear(Ctx &c, Expr a, Expr b, Expr rhs,
             const Expr charInv = y;
             const OdeResult odeX =
                 dsolve1(c, c.simplify(c.div(rhs, a)), x, uVar, budget);
-            if (odeX.proved()) {
+            if (odeX.is_proved()) {
                 const Expr uCand =
                     c.simplify(c.subs(odeX.y, C1, c.func("F", charInv)));
                 if (verifyPde1(c, uCand, a, b, rhs, x, y, uVar)) {
                     out.status = PdeResult::Status::Proved;
                     out.u = uCand;
-                    out.charInvariant = charInv;
+                    out.char_invariant = charInv;
                     return out;
                 }
             }
@@ -3599,14 +3601,14 @@ PdeResult pdsolve1Quasilinear(Ctx &c, Expr a, Expr b, Expr rhs,
             // 2. General characteristic ODE dy/dx = b(x, y) / a(x, y)
             const OdeResult charOdeY =
                 dsolve1(c, c.simplify(c.div(b, a)), x, y, budget);
-            if (charOdeY.proved()) {
-                const keel::Array<Expr> invSols = solveSymbolic(
+            if (charOdeY.is_proved()) {
+                const keel::Array<Expr> invSols = solve_symbolic(
                     c, c.add({y, c.neg(charOdeY.y)}), C1, budget);
                 for (const Expr &inv : invSols) {
                     CharCurveCandidate cc;
                     cc.inv = c.simplify(inv);
                     cc.yOfX = c.simplify(c.subs(charOdeY.y, C1, xiSym));
-                    const keel::Array<Expr> xSols = solveSymbolic(
+                    const keel::Array<Expr> xSols = solve_symbolic(
                         c, c.add({y, c.neg(cc.yOfX)}), x, budget);
                     if (!xSols.empty())
                         cc.xOfY = c.simplify(xSols[0]);
@@ -3617,14 +3619,14 @@ PdeResult pdsolve1Quasilinear(Ctx &c, Expr a, Expr b, Expr rhs,
             // 3. Characteristic ODE dx/dy = a(x, y) / b(x, y)
             const OdeResult charOdeX =
                 dsolve1(c, c.simplify(c.div(a, b)), y, x, budget);
-            if (charOdeX.proved()) {
-                const keel::Array<Expr> invSols = solveSymbolic(
+            if (charOdeX.is_proved()) {
+                const keel::Array<Expr> invSols = solve_symbolic(
                     c, c.add({x, c.neg(charOdeX.y)}), C1, budget);
                 for (const Expr &inv : invSols) {
                     CharCurveCandidate cc;
                     cc.inv = c.simplify(inv);
                     cc.xOfY = c.simplify(c.subs(charOdeX.y, C1, xiSym));
-                    const keel::Array<Expr> ySols = solveSymbolic(
+                    const keel::Array<Expr> ySols = solve_symbolic(
                         c, c.add({x, c.neg(cc.xOfY)}), y, budget);
                     if (!ySols.empty())
                         cc.yOfX = c.simplify(ySols[0]);
@@ -3635,20 +3637,20 @@ PdeResult pdsolve1Quasilinear(Ctx &c, Expr a, Expr b, Expr rhs,
             // 4. Exact 1-form b(x,y) dx - a(x,y) dy = 0 when ∂b/∂y + ∂a/∂x == 0
             if (isZeroSimp(c, c.add({c.diff(b, y), c.diff(a, x)}))) {
                 const RationalIntegral intB = integrate(c, b, x, budget);
-                if (intB.proved()) {
+                if (intB.is_proved()) {
                     const Expr remY = c.simplify(
-                        c.add({c.neg(a), c.neg(c.diff(intB.F, y))}));
+                        c.add({c.neg(a), c.neg(c.diff(intB.antideriv, y))}));
                     if (!mentionsSym(c, remY, x)) {
                         const RationalIntegral intRem = integrate(c, remY, y, budget);
-                        if (intRem.proved()) {
+                        if (intRem.is_proved()) {
                             CharCurveCandidate cc;
                             cc.inv = c.simplify(c.add(
-                                {intB.F, intRem.F}));
-                            const keel::Array<Expr> ySols = solveSymbolic(
+                                {intB.antideriv, intRem.antideriv}));
+                            const keel::Array<Expr> ySols = solve_symbolic(
                                 c, c.add({cc.inv, c.neg(xiSym)}), y, budget);
                             if (!ySols.empty())
                                 cc.yOfX = c.simplify(ySols[0]);
-                            const keel::Array<Expr> xSols = solveSymbolic(
+                            const keel::Array<Expr> xSols = solve_symbolic(
                                 c, c.add({cc.inv, c.neg(xiSym)}), x, budget);
                             if (!xSols.empty())
                                 cc.xOfY = c.simplify(xSols[0]);
@@ -3659,7 +3661,7 @@ PdeResult pdsolve1Quasilinear(Ctx &c, Expr a, Expr b, Expr rhs,
             }
 
             for (const auto &cc : candidates) {
-                if (cc.inv.isNull())
+                if (cc.inv.is_null())
                     continue;
                 // Check characteristic invariant identity a*d(inv)/dx + b*d(inv)/dy == 0
                 if (!isZeroSimp(c, c.add({c.mul({a, c.diff(cc.inv, x)}),
@@ -3671,15 +3673,15 @@ PdeResult pdsolve1Quasilinear(Ctx &c, Expr a, Expr b, Expr rhs,
                     if (verifyPde1(c, uCand, a, b, rhs, x, y, uVar)) {
                         out.status = PdeResult::Status::Proved;
                         out.u = uCand;
-                        out.charInvariant = cc.inv;
+                        out.char_invariant = cc.inv;
                         return out;
                     }
                 }
-                if (!cc.yOfX.isNull()) {
+                if (!cc.yOfX.is_null()) {
                     const Expr odeRhsX =
                         c.simplify(c.subs(c.div(rhs, a), y, cc.yOfX));
                     const OdeResult odeU = dsolve1(c, odeRhsX, x, uVar, budget);
-                    if (odeU.proved()) {
+                    if (odeU.is_proved()) {
                         const Expr withF =
                             c.subs(odeU.y, C1, c.func("F", xiSym));
                         const Expr uCand =
@@ -3687,16 +3689,16 @@ PdeResult pdsolve1Quasilinear(Ctx &c, Expr a, Expr b, Expr rhs,
                         if (verifyPde1(c, uCand, a, b, rhs, x, y, uVar)) {
                             out.status = PdeResult::Status::Proved;
                             out.u = uCand;
-                            out.charInvariant = cc.inv;
+                            out.char_invariant = cc.inv;
                             return out;
                         }
                     }
                 }
-                if (!cc.xOfY.isNull()) {
+                if (!cc.xOfY.is_null()) {
                     const Expr odeRhsY =
                         c.simplify(c.subs(c.div(rhs, b), x, cc.xOfY));
                     const OdeResult odeU = dsolve1(c, odeRhsY, y, uVar, budget);
-                    if (odeU.proved()) {
+                    if (odeU.is_proved()) {
                         const Expr withF =
                             c.subs(odeU.y, C1, c.func("F", xiSym));
                         const Expr uCand =
@@ -3704,7 +3706,7 @@ PdeResult pdsolve1Quasilinear(Ctx &c, Expr a, Expr b, Expr rhs,
                         if (verifyPde1(c, uCand, a, b, rhs, x, y, uVar)) {
                             out.status = PdeResult::Status::Proved;
                             out.u = uCand;
-                            out.charInvariant = cc.inv;
+                            out.char_invariant = cc.inv;
                             return out;
                         }
                     }
@@ -3717,14 +3719,14 @@ PdeResult pdsolve1Quasilinear(Ctx &c, Expr a, Expr b, Expr rhs,
     return out;
 }
 
-PdeResult pdsolve1Cauchy(Ctx &c, Expr a, Expr b, Expr rhs,
+PdeResult pdsolve1_cauchy(Ctx &c, Expr a, Expr b, Expr rhs,
                          Expr x, Expr y, Expr u,
                          Expr s, Expr x0S, Expr y0S, Expr u0S,
                          Budget *budget)
 {
     PdeResult out;
-    if (a.isNull() || b.isNull() || rhs.isNull() || x.isNull() || y.isNull() ||
-        s.isNull() || x0S.isNull() || y0S.isNull() || u0S.isNull()) {
+    if (a.is_null() || b.is_null() || rhs.is_null() || x.is_null() || y.is_null() ||
+        s.is_null() || x0S.is_null() || y0S.is_null() || u0S.is_null()) {
         out.reason.assign("invalid 1st-order PDE Cauchy arguments");
         return out;
     }
@@ -3733,7 +3735,7 @@ PdeResult pdsolve1Cauchy(Ctx &c, Expr a, Expr b, Expr rhs,
         return out;
     }
 
-    const Expr uVar = u.isNull() ? c.symbol("_pde_u") : u;
+    const Expr uVar = u.is_null() ? c.symbol("_pde_u") : u;
     const Expr xiSym = c.symbol("_pde_xi");
 
     auto verifyCauchy = [&](Expr uCand, Expr invCand) -> bool {
@@ -3745,33 +3747,33 @@ PdeResult pdsolve1Cauchy(Ctx &c, Expr a, Expr b, Expr rhs,
             return false;
         out.status = PdeResult::Status::Proved;
         out.u = uCand;
-        out.charInvariant = invCand;
+        out.char_invariant = invCand;
         return true;
     };
 
     // Path 1: Specialize general solution from pdsolve1Quasilinear
-    const PdeResult gen = pdsolve1Quasilinear(c, a, b, rhs, x, y, uVar, budget);
-    if (gen.proved() && !gen.charInvariant.isNull()) {
-        const Expr fNode = c.func("F", gen.charInvariant);
+    const PdeResult gen = pdsolve1_quasilinear(c, a, b, rhs, x, y, uVar, budget);
+    if (gen.is_proved() && !gen.char_invariant.is_null()) {
+        const Expr fNode = c.func("F", gen.char_invariant);
         const Expr fValSym = c.symbol("_pde_F_val");
         const Expr uWithFVal = c.subs(gen.u, fNode, fValSym);
         const Expr uOnCurve =
             c.simplify(c.subs(c.subs(uWithFVal, x, x0S), y, y0S));
         const Expr invOnCurve =
-            c.simplify(c.subs(c.subs(gen.charInvariant, x, x0S), y, y0S));
+            c.simplify(c.subs(c.subs(gen.char_invariant, x, x0S), y, y0S));
 
-        const keel::Array<Expr> fValSols = solveSymbolic(
+        const keel::Array<Expr> fValSols = solve_symbolic(
             c, c.add({uOnCurve, c.neg(u0S)}), fValSym, budget);
-        const keel::Array<Expr> sOfXiSols = solveSymbolic(
+        const keel::Array<Expr> sOfXiSols = solve_symbolic(
             c, c.add({invOnCurve, c.neg(xiSym)}), s, budget);
 
         for (const Expr &fValS : fValSols) {
             for (const Expr &sXi : sOfXiSols) {
                 const Expr fAtXi = c.subs(fValS, s, sXi);
-                const Expr fAtInv = c.subs(fAtXi, xiSym, gen.charInvariant);
+                const Expr fAtInv = c.subs(fAtXi, xiSym, gen.char_invariant);
                 const Expr uCand =
                     c.simplify(c.subs(uWithFVal, fValSym, fAtInv));
-                if (verifyCauchy(uCand, gen.charInvariant))
+                if (verifyCauchy(uCand, gen.char_invariant))
                     return out;
             }
         }
@@ -3789,28 +3791,28 @@ PdeResult pdsolve1Cauchy(Ctx &c, Expr a, Expr b, Expr rhs,
     Expr curRhs = rhs;
 
     for (keel::i32 pass = 0; pass < 3; ++pass) {
-        if (xTau.isNull() && !mentionsSym(c, curA, y) && !mentionsSym(c, curA, uVar)) {
+        if (xTau.is_null() && !mentionsSym(c, curA, y) && !mentionsSym(c, curA, uVar)) {
             const OdeResult rX =
-                dsolve1IVP(c, curA, tau, x, c.zero(), x0S, budget);
-            if (rX.proved()) {
+                dsolve1_ivp(c, curA, tau, x, c.zero(), x0S, budget);
+            if (rX.is_proved()) {
                 xTau = rX.y;
                 curB = c.simplify(c.subs(curB, x, xTau));
                 curRhs = c.simplify(c.subs(curRhs, x, xTau));
             }
         }
-        if (yTau.isNull() && !mentionsSym(c, curB, x) && !mentionsSym(c, curB, uVar)) {
+        if (yTau.is_null() && !mentionsSym(c, curB, x) && !mentionsSym(c, curB, uVar)) {
             const OdeResult rY =
-                dsolve1IVP(c, curB, tau, y, c.zero(), y0S, budget);
-            if (rY.proved()) {
+                dsolve1_ivp(c, curB, tau, y, c.zero(), y0S, budget);
+            if (rY.is_proved()) {
                 yTau = rY.y;
                 curA = c.simplify(c.subs(curA, y, yTau));
                 curRhs = c.simplify(c.subs(curRhs, y, yTau));
             }
         }
-        if (uTau.isNull() && !mentionsSym(c, curRhs, x) && !mentionsSym(c, curRhs, y)) {
+        if (uTau.is_null() && !mentionsSym(c, curRhs, x) && !mentionsSym(c, curRhs, y)) {
             const OdeResult rU =
-                dsolve1IVP(c, curRhs, tau, uVar, c.zero(), u0S, budget);
-            if (rU.proved()) {
+                dsolve1_ivp(c, curRhs, tau, uVar, c.zero(), u0S, budget);
+            if (rU.is_proved()) {
                 uTau = rU.y;
                 curA = c.simplify(c.subs(curA, uVar, uTau));
                 curB = c.simplify(c.subs(curB, uVar, uTau));
@@ -3818,15 +3820,15 @@ PdeResult pdsolve1Cauchy(Ctx &c, Expr a, Expr b, Expr rhs,
         }
     }
 
-    if (!xTau.isNull() && !yTau.isNull() && !uTau.isNull()) {
+    if (!xTau.is_null() && !yTau.is_null() && !uTau.is_null()) {
         const Expr eqX = c.simplify(c.add({xTau, c.neg(x)}));
         const Expr eqY = c.simplify(c.add({yTau, c.neg(y)}));
 
         // Try eliminating tau from eqY first, then solving eqX for s
-        const keel::Array<Expr> tauFromY = solveSymbolic(c, eqY, tau, budget);
+        const keel::Array<Expr> tauFromY = solve_symbolic(c, eqY, tau, budget);
         for (const Expr &tVal : tauFromY) {
             const Expr eqXSub = c.simplify(c.subs(eqX, tau, tVal));
-            const keel::Array<Expr> sSols = solveSymbolic(c, eqXSub, s, budget);
+            const keel::Array<Expr> sSols = solve_symbolic(c, eqXSub, s, budget);
             for (const Expr &sVal : sSols) {
                 const Expr tauFinal = c.simplify(c.subs(tVal, s, sVal));
                 const Expr uCand =
@@ -3837,10 +3839,10 @@ PdeResult pdsolve1Cauchy(Ctx &c, Expr a, Expr b, Expr rhs,
         }
 
         // Try eliminating tau from eqX first, then solving eqY for s
-        const keel::Array<Expr> tauFromX = solveSymbolic(c, eqX, tau, budget);
+        const keel::Array<Expr> tauFromX = solve_symbolic(c, eqX, tau, budget);
         for (const Expr &tVal : tauFromX) {
             const Expr eqYSub = c.simplify(c.subs(eqY, tau, tVal));
-            const keel::Array<Expr> sSols = solveSymbolic(c, eqYSub, s, budget);
+            const keel::Array<Expr> sSols = solve_symbolic(c, eqYSub, s, budget);
             for (const Expr &sVal : sSols) {
                 const Expr tauFinal = c.simplify(c.subs(tVal, s, sVal));
                 const Expr uCand =
@@ -3851,10 +3853,10 @@ PdeResult pdsolve1Cauchy(Ctx &c, Expr a, Expr b, Expr rhs,
         }
 
         // Try eliminating s from eqX first, then solving eqY for tau
-        const keel::Array<Expr> sFromX = solveSymbolic(c, eqX, s, budget);
+        const keel::Array<Expr> sFromX = solve_symbolic(c, eqX, s, budget);
         for (const Expr &sVal : sFromX) {
             const Expr eqYSub = c.simplify(c.subs(eqY, s, sVal));
-            const keel::Array<Expr> tauSols = solveSymbolic(c, eqYSub, tau, budget);
+            const keel::Array<Expr> tauSols = solve_symbolic(c, eqYSub, tau, budget);
             for (const Expr &tVal : tauSols) {
                 const Expr sFinal = c.simplify(c.subs(sVal, tau, tVal));
                 const Expr uCand =
@@ -3869,12 +3871,12 @@ PdeResult pdsolve1Cauchy(Ctx &c, Expr a, Expr b, Expr rhs,
     return out;
 }
 
-PdeResult pdsolveWaveDalembert(Ctx &c, Expr cWave, Expr x, Expr t,
+PdeResult pdsolve_wave_dalembert(Ctx &c, Expr cWave, Expr x, Expr t,
                                Expr phi, Expr psi, Expr forcing,
                                Budget *budget)
 {
     PdeResult out;
-    if (cWave.isNull() || isZeroSimp(c, cWave) || x.isNull() || t.isNull()) {
+    if (cWave.is_null() || isZeroSimp(c, cWave) || x.is_null() || t.is_null()) {
         out.reason.assign("invalid wave speed or variables in pdsolveWaveDalembert");
         return out;
     }
@@ -3888,10 +3890,10 @@ PdeResult pdsolveWaveDalembert(Ctx &c, Expr cWave, Expr x, Expr t,
     const Expr c2 = c.pow(cWave, two);
     const Expr xMinusCt = c.add({x, c.neg(c.mul({cWave, t}))});
     const Expr xPlusCt = c.add({x, c.mul({cWave, t})});
-    const Expr fExpr = forcing.isNull() ? c.zero() : forcing;
+    const Expr fExpr = forcing.is_null() ? c.zero() : forcing;
 
     // General homogeneous wave solution when phi, psi, and forcing are omitted
-    if (phi.isNull() && psi.isNull() && isZeroSimp(c, fExpr)) {
+    if (phi.is_null() && psi.is_null() && isZeroSimp(c, fExpr)) {
         const Expr uGen =
             c.add({c.func("F1", xMinusCt), c.func("F2", xPlusCt)});
         const Expr utt = c.diff(c.diff(uGen, t), t);
@@ -3899,13 +3901,13 @@ PdeResult pdsolveWaveDalembert(Ctx &c, Expr cWave, Expr x, Expr t,
         if (isZeroSimp(c, c.add({utt, c.neg(c.mul({c2, uxx}))}))) {
             out.status = PdeResult::Status::Proved;
             out.u = uGen;
-            out.charInvariant = xMinusCt;
+            out.char_invariant = xMinusCt;
             return out;
         }
     }
 
-    const Expr phiExpr = phi.isNull() ? c.zero() : phi;
-    const Expr psiExpr = psi.isNull() ? c.zero() : psi;
+    const Expr phiExpr = phi.is_null() ? c.zero() : phi;
+    const Expr psiExpr = psi.is_null() ? c.zero() : psi;
 
     // 1. Travelling wave average: 1/2 * (phi(x - c*t) + phi(x + c*t))
     const Expr uPhi = c.mul(
@@ -3918,13 +3920,13 @@ PdeResult pdsolveWaveDalembert(Ctx &c, Expr cWave, Expr x, Expr t,
         const Expr sSym = c.symbol("_pde_wave_s");
         const Expr psiS = c.subs(psiExpr, x, sSym);
         const RationalIntegral intPsi = integrate(c, psiS, sSym, budget);
-        if (!intPsi.proved() || intPsi.F.isNull()) {
+        if (!intPsi.is_proved() || intPsi.antideriv.is_null()) {
             out.reason.assign("unable to integrate initial velocity psi(x)");
             return out;
         }
         const Expr diffAntideriv =
-            c.add({c.subs(intPsi.F, sSym, xPlusCt),
-                   c.neg(c.subs(intPsi.F, sSym, xMinusCt))});
+            c.add({c.subs(intPsi.antideriv, sSym, xPlusCt),
+                   c.neg(c.subs(intPsi.antideriv, sSym, xMinusCt))});
         uPsi = c.div(diffAntideriv, c.mul({two, cWave}));
     }
 
@@ -3936,7 +3938,7 @@ PdeResult pdsolveWaveDalembert(Ctx &c, Expr cWave, Expr x, Expr t,
         const Expr tauSym = c.symbol("_pde_wave_tau");
         const Expr fSTau = c.subs(c.subs(fExpr, x, sSym), t, tauSym);
         const RationalIntegral intS = integrate(c, fSTau, sSym, budget);
-        if (!intS.proved() || intS.F.isNull()) {
+        if (!intS.is_proved() || intS.antideriv.is_null()) {
             out.reason.assign("unable to integrate wave forcing f(x, t) over space");
             return out;
         }
@@ -3944,16 +3946,16 @@ PdeResult pdsolveWaveDalembert(Ctx &c, Expr cWave, Expr x, Expr t,
         const Expr upperS = c.add({x, c.mul({cWave, dt})});
         const Expr lowerS = c.add({x, c.neg(c.mul({cWave, dt}))});
         const Expr innerIntegral = c.simplify(
-            c.add({c.subs(intS.F, sSym, upperS),
-                   c.neg(c.subs(intS.F, sSym, lowerS))}));
+            c.add({c.subs(intS.antideriv, sSym, upperS),
+                   c.neg(c.subs(intS.antideriv, sSym, lowerS))}));
         const RationalIntegral intTau = integrate(c, innerIntegral, tauSym, budget);
-        if (!intTau.proved() || intTau.F.isNull()) {
+        if (!intTau.is_proved() || intTau.antideriv.is_null()) {
             out.reason.assign("unable to integrate Duhamel wave term over time");
             return out;
         }
         const Expr outerDiff =
-            c.add({c.subs(intTau.F, tauSym, t),
-                   c.neg(c.subs(intTau.F, tauSym, c.zero()))});
+            c.add({c.subs(intTau.antideriv, tauSym, t),
+                   c.neg(c.subs(intTau.antideriv, tauSym, c.zero()))});
         uForce = c.div(outerDiff, c.mul({two, cWave}));
     }
 
@@ -3969,7 +3971,7 @@ PdeResult pdsolveWaveDalembert(Ctx &c, Expr cWave, Expr x, Expr t,
     if (isZeroSimp(c, pdeRes) && isZeroSimp(c, ic0Res) && isZeroSimp(c, ic1Res)) {
         out.status = PdeResult::Status::Proved;
         out.u = uCand;
-        out.charInvariant = xMinusCt;
+        out.char_invariant = xMinusCt;
         return out;
     }
 
@@ -3977,13 +3979,13 @@ PdeResult pdsolveWaveDalembert(Ctx &c, Expr cWave, Expr x, Expr t,
     return out;
 }
 
-PdeResult pdsolveHeat1D(Ctx &c, Expr alpha, Expr L, Expr initU,
+PdeResult pdsolve_heat_1d(Ctx &c, Expr alpha, Expr L, Expr initU,
                         Expr x, Expr t, PdeBoundaryKind bc, keel::i32 maxModes,
                         Budget *budget)
 {
     PdeResult out;
-    if (alpha.isNull() || L.isNull() || isZeroSimp(c, L) || initU.isNull() ||
-        x.isNull() || t.isNull() || maxModes < 1) {
+    if (alpha.is_null() || L.is_null() || isZeroSimp(c, L) || initU.is_null() ||
+        x.is_null() || t.is_null() || maxModes < 1) {
         out.reason.assign("invalid arguments in pdsolveHeat1D");
         return out;
     }
@@ -3999,12 +4001,12 @@ PdeResult pdsolveHeat1D(Ctx &c, Expr alpha, Expr L, Expr initU,
 
     if (bc == PdeBoundaryKind::Neumann) {
         const Expr int0 = definiteIntegralOn0L(c, initU, x, L, budget);
-        if (int0.isNull()) {
+        if (int0.is_null()) {
             out.reason.assign("unable to compute 0th Fourier cosine coefficient on [0, L]");
             return out;
         }
         const Expr a0Half = c.simplify(c.div(int0, L));
-        if (!c.isZero(a0Half))
+        if (!c.is_zero(a0Half))
             modeTerms.push_back(a0Half);
     }
 
@@ -4021,7 +4023,7 @@ PdeResult pdsolveHeat1D(Ctx &c, Expr alpha, Expr L, Expr initU,
                                 : c.func("cos", argX);
         const Expr intN =
             definiteIntegralOn0L(c, c.mul({initU, basisN}), x, L, budget);
-        if (intN.isNull()) {
+        if (intN.is_null()) {
             out.reason.assign("unable to compute Fourier mode coefficient on [0, L]");
             return out;
         }
@@ -4057,13 +4059,13 @@ PdeResult pdsolveHeat1D(Ctx &c, Expr alpha, Expr L, Expr initU,
     return out;
 }
 
-PdeResult pdsolveWave1D(Ctx &c, Expr cWave, Expr L, Expr initU, Expr initUt,
+PdeResult pdsolve_wave_1d(Ctx &c, Expr cWave, Expr L, Expr initU, Expr initUt,
                         Expr x, Expr t, PdeBoundaryKind bc, keel::i32 maxModes,
                         Budget *budget)
 {
     PdeResult out;
-    if (cWave.isNull() || isZeroSimp(c, cWave) || L.isNull() ||
-        isZeroSimp(c, L) || x.isNull() || t.isNull() || maxModes < 1) {
+    if (cWave.is_null() || isZeroSimp(c, cWave) || L.is_null() ||
+        isZeroSimp(c, L) || x.is_null() || t.is_null() || maxModes < 1) {
         out.reason.assign("invalid arguments in pdsolveWave1D");
         return out;
     }
@@ -4072,8 +4074,8 @@ PdeResult pdsolveWave1D(Ctx &c, Expr cWave, Expr L, Expr initU, Expr initUt,
         return out;
     }
 
-    const Expr fExpr = initU.isNull() ? c.zero() : initU;
-    const Expr gExpr = initUt.isNull() ? c.zero() : initUt;
+    const Expr fExpr = initU.is_null() ? c.zero() : initU;
+    const Expr gExpr = initUt.is_null() ? c.zero() : initUt;
     const Expr piSym = c.symbol("pi");
     const Expr two = c.number(keel::i64{2});
     const Expr twoOverL = c.div(two, L);
@@ -4082,22 +4084,22 @@ PdeResult pdsolveWave1D(Ctx &c, Expr cWave, Expr L, Expr initU, Expr initUt,
     if (bc == PdeBoundaryKind::Neumann) {
         if (!isZeroSimp(c, fExpr)) {
             const Expr intF0 = definiteIntegralOn0L(c, fExpr, x, L, budget);
-            if (intF0.isNull()) {
+            if (intF0.is_null()) {
                 out.reason.assign("unable to compute 0th cosine displacement mode");
                 return out;
             }
             const Expr a0Half = c.simplify(c.div(intF0, L));
-            if (!c.isZero(a0Half))
+            if (!c.is_zero(a0Half))
                 modeTerms.push_back(a0Half);
         }
         if (!isZeroSimp(c, gExpr)) {
             const Expr intG0 = definiteIntegralOn0L(c, gExpr, x, L, budget);
-            if (intG0.isNull()) {
+            if (intG0.is_null()) {
                 out.reason.assign("unable to compute 0th cosine velocity mode");
                 return out;
             }
             const Expr b0Half = c.simplify(c.div(intG0, L));
-            if (!c.isZero(b0Half))
+            if (!c.is_zero(b0Half))
                 modeTerms.push_back(c.mul({b0Half, t}));
         }
     }
@@ -4120,7 +4122,7 @@ PdeResult pdsolveWave1D(Ctx &c, Expr cWave, Expr L, Expr initU, Expr initUt,
         if (!isZeroSimp(c, fExpr)) {
             const Expr intF =
                 definiteIntegralOn0L(c, c.mul({fExpr, basisN}), x, L, budget);
-            if (intF.isNull()) {
+            if (intF.is_null()) {
                 out.reason.assign("unable to compute Fourier displacement mode on [0, L]");
                 return out;
             }
@@ -4131,7 +4133,7 @@ PdeResult pdsolveWave1D(Ctx &c, Expr cWave, Expr L, Expr initU, Expr initUt,
         if (!isZeroSimp(c, gExpr)) {
             const Expr intG =
                 definiteIntegralOn0L(c, c.mul({gExpr, basisN}), x, L, budget);
-            if (intG.isNull()) {
+            if (intG.is_null()) {
                 out.reason.assign("unable to compute Fourier velocity mode on [0, L]");
                 return out;
             }
@@ -4175,12 +4177,12 @@ PdeResult pdsolveWave1D(Ctx &c, Expr cWave, Expr L, Expr initU, Expr initUt,
     return out;
 }
 
-PdeResult pdsolveLaplace2DRect(Ctx &c, Expr a, Expr b, Expr topProfile,
+PdeResult pdsolve_laplace_2d_rect(Ctx &c, Expr a, Expr b, Expr topProfile,
                                Expr x, Expr y, keel::i32 maxModes, Budget *budget)
 {
     PdeResult out;
-    if (a.isNull() || isZeroSimp(c, a) || b.isNull() || isZeroSimp(c, b) ||
-        topProfile.isNull() || x.isNull() || y.isNull() || maxModes < 1) {
+    if (a.is_null() || isZeroSimp(c, a) || b.is_null() || isZeroSimp(c, b) ||
+        topProfile.is_null() || x.is_null() || y.is_null() || maxModes < 1) {
         out.reason.assign("invalid arguments in pdsolveLaplace2DRect");
         return out;
     }
@@ -4204,7 +4206,7 @@ PdeResult pdsolveLaplace2DRect(Ctx &c, Expr a, Expr b, Expr topProfile,
         const Expr basisX = c.func("sin", c.mul({kN, x}));
         const Expr intN =
             definiteIntegralOn0L(c, c.mul({topProfile, basisX}), x, a, budget);
-        if (intN.isNull()) {
+        if (intN.is_null()) {
             out.reason.assign("unable to compute Laplace Fourier mode on [0, a]");
             return out;
         }

@@ -1,6 +1,6 @@
 #include <keel/core.h>
 #include "test_parse_helper.hpp"
-#include <keel/cas/core/series.hpp>
+#include "keel/cas/core/series.h"
 
 #include <gtest/gtest.h>
 
@@ -9,16 +9,17 @@
 #include <random>
 #include <string>
 #include <vector>
+#include "cas_internal.h"
 
-namespace numkit::cas {
+namespace keel::cas {
 
 using namespace keel::cas;
 namespace {
 
 bool exprEq(Ctx &c, Expr a, Expr b)
 {
-    if (a.isNull() || b.isNull())
-        return a.isNull() && b.isNull();
+    if (a.is_null() || b.is_null())
+        return a.is_null() && b.is_null();
     return c.expand(c.add({a, c.neg(b)})) == c.zero();
 }
 
@@ -58,11 +59,11 @@ TEST(SeriesTest, TaylorElementaryMaclaurin)
     for (const auto &tc : cases) {
         const Expr f = parseExpr(c, tc.f);
         const Expr want = parseExpr(c, tc.expected);
-        const Expr got = taylor(c, f, x, x0, tc.order);
-        ASSERT_FALSE(got.isNull()) << "failed on " << tc.f;
+        const Expr got = keel::cas::detail::expr_or_null(taylor(c, f, x, x0, tc.order));
+        ASSERT_FALSE(got.is_null()) << "failed on " << tc.f;
         EXPECT_TRUE(exprEq(c, got, want))
-            << "f = " << tc.f << "\n  got:  " << c.toString(got).c_str()
-            << "\n  want: " << c.toString(want).c_str();
+            << "f = " << tc.f << "\n  got:  " << c.to_string(got).c_str()
+            << "\n  want: " << c.to_string(want).c_str();
     }
 }
 
@@ -89,11 +90,11 @@ TEST(SeriesTest, TaylorCompositeAndRemovableSingularities)
     for (const auto &tc : cases) {
         const Expr f = parseExpr(c, tc.f);
         const Expr want = parseExpr(c, tc.expected);
-        const Expr got = taylor(c, f, x, x0, tc.order);
-        ASSERT_FALSE(got.isNull()) << "failed on " << tc.f;
+        const Expr got = keel::cas::detail::expr_or_null(taylor(c, f, x, x0, tc.order));
+        ASSERT_FALSE(got.is_null()) << "failed on " << tc.f;
         EXPECT_TRUE(exprEq(c, got, want))
-            << "f = " << tc.f << "\n  got:  " << c.toString(got).c_str()
-            << "\n  want: " << c.toString(want).c_str();
+            << "f = " << tc.f << "\n  got:  " << c.to_string(got).c_str()
+            << "\n  want: " << c.to_string(want).c_str();
     }
 }
 
@@ -106,31 +107,31 @@ TEST(SeriesTest, TaylorNonZeroAndSymbolicPoints)
     // log(x) around x0 = 1
     {
         const Expr f = parseExpr(c, "log(x)");
-        const Expr got = taylor(c, f, x, c.one(), 3);
+        const Expr got = keel::cas::detail::expr_or_null(taylor(c, f, x, c.one(), 3));
         const Expr want =
             parseExpr(c, "(x - 1) - 1/2*(x - 1)^2 + 1/3*(x - 1)^3");
-        ASSERT_FALSE(got.isNull());
-        EXPECT_TRUE(exprEq(c, got, want)) << "got: " << c.toString(got).c_str();
+        ASSERT_FALSE(got.is_null());
+        EXPECT_TRUE(exprEq(c, got, want)) << "got: " << c.to_string(got).c_str();
     }
 
     // 1/x around x0 = 2
     {
         const Expr f = parseExpr(c, "1/x");
-        const Expr got = taylor(c, f, x, c.number(keel::i64{2}), 3);
+        const Expr got = keel::cas::detail::expr_or_null(taylor(c, f, x, c.number(keel::i64{2}), 3));
         const Expr want =
             parseExpr(c, "1/2 - 1/4*(x - 2) + 1/8*(x - 2)^2 - 1/16*(x - 2)^3");
-        ASSERT_FALSE(got.isNull());
-        EXPECT_TRUE(exprEq(c, got, want)) << "got: " << c.toString(got).c_str();
+        ASSERT_FALSE(got.is_null());
+        EXPECT_TRUE(exprEq(c, got, want)) << "got: " << c.to_string(got).c_str();
     }
 
     // x^3 around symbolic x0 = a
     {
         const Expr f = parseExpr(c, "x^3");
-        const Expr got = taylor(c, f, x, a, 3);
+        const Expr got = keel::cas::detail::expr_or_null(taylor(c, f, x, a, 3));
         const Expr want =
             parseExpr(c, "a^3 + 3*a^2*(x - a) + 3*a*(x - a)^2 + (x - a)^3");
-        ASSERT_FALSE(got.isNull());
-        EXPECT_TRUE(exprEq(c, got, want)) << "got: " << c.toString(got).c_str();
+        ASSERT_FALSE(got.is_null());
+        EXPECT_TRUE(exprEq(c, got, want)) << "got: " << c.to_string(got).c_str();
     }
 }
 
@@ -143,22 +144,22 @@ TEST(SeriesTest, LaurentPolesAndMeromorphicCancellation)
     // cot(x) = cos(x)/sin(x) = 1/x - 1/3*x - 1/45*x^3 + O(x^4)
     {
         const Expr f = parseExpr(c, "cos(x)/sin(x)");
-        const Expr got = laurent(c, f, x, x0, 3);
+        const Expr got = keel::cas::detail::expr_or_null(laurent(c, f, x, x0, 3));
         const Expr want = parseExpr(c, "1/x - 1/3*x - 1/45*x^3");
-        ASSERT_FALSE(got.isNull());
+        ASSERT_FALSE(got.is_null());
         EXPECT_TRUE(exprEq(c, c.mul({got, x}), c.mul({want, x})))
-            << "got: " << c.toString(got).c_str();
+            << "got: " << c.to_string(got).c_str();
     }
 
     // (exp(x) - 1)/x^3 = 1/x^2 + 1/(2*x) + 1/6 + 1/24*x + O(x^2)
     {
         const Expr f = parseExpr(c, "(exp(x) - 1)/x^3");
-        const Expr got = laurent(c, f, x, x0, 1);
+        const Expr got = keel::cas::detail::expr_or_null(laurent(c, f, x, x0, 1));
         const Expr want = parseExpr(c, "1/x^2 + 1/2*1/x + 1/6 + 1/24*x");
-        ASSERT_FALSE(got.isNull());
+        ASSERT_FALSE(got.is_null());
         const Expr x2 = c.pow(x, c.number(keel::i64{2}));
         EXPECT_TRUE(exprEq(c, c.mul({got, x2}), c.mul({want, x2})))
-            << "got: " << c.toString(got).c_str();
+            << "got: " << c.to_string(got).c_str();
     }
 }
 
@@ -198,8 +199,8 @@ TEST(SeriesTest, LimitFixedVectors)
             << "failed on " << tc.f << " (" << r.reason.c_str() << ")";
         EXPECT_TRUE(exprEq(c, r.value, want))
             << "f = " << tc.f << " at x0 = " << tc.x0
-            << "\n  got:  " << c.toString(r.value).c_str()
-            << "\n  want: " << c.toString(want).c_str();
+            << "\n  got:  " << c.to_string(r.value).c_str()
+            << "\n  want: " << c.to_string(want).c_str();
     }
 }
 
@@ -211,12 +212,12 @@ TEST(SeriesTest, LimitDetectsPoles)
     {
         const LimitResult r = limit(c, parseExpr(c, "1/x^3"), x, c.zero());
         EXPECT_EQ(r.status, LimitResult::Status::Divergent);
-        EXPECT_EQ(r.poleOrder, 3);
+        EXPECT_EQ(r.pole_order, 3);
     }
     {
         const LimitResult r = limit(c, parseExpr(c, "1/sin(x)^2"), x, c.zero());
         EXPECT_EQ(r.status, LimitResult::Status::Divergent);
-        EXPECT_EQ(r.poleOrder, 2);
+        EXPECT_EQ(r.pole_order, 2);
     }
 }
 
@@ -258,31 +259,31 @@ TEST(SeriesTest, LimitAtInfinityAndOneSidedVectors)
             << "failed on " << tc.f << " at " << tc.x0 << " (" << r.reason.c_str() << ")";
         EXPECT_TRUE(exprEq(c, c.simplify(r.value), c.simplify(want)))
             << "f = " << tc.f << " at x0 = " << tc.x0
-            << "\n  got:  " << c.toString(r.value).c_str()
-            << "\n  want: " << c.toString(want).c_str();
+            << "\n  got:  " << c.to_string(r.value).c_str()
+            << "\n  want: " << c.to_string(want).c_str();
     }
 
     // One-sided limits at branch points and finite points
     {
-        const LimitResult r = limitOneSided(c, parseExpr(c, "sqrt(x)"), x, c.zero(), +1);
+        const LimitResult r = limit_one_sided(c, parseExpr(c, "sqrt(x)"), x, c.zero(), +1);
         ASSERT_EQ(r.status, LimitResult::Status::Proved) << r.reason.c_str();
         EXPECT_EQ(r.value, c.zero());
     }
     {
         const LimitResult r =
-            limitOneSided(c, parseExpr(c, "sqrt(1 - x)"), x, c.one(), -1);
+            limit_one_sided(c, parseExpr(c, "sqrt(1 - x)"), x, c.one(), -1);
         ASSERT_EQ(r.status, LimitResult::Status::Proved) << r.reason.c_str();
         EXPECT_EQ(r.value, c.zero());
     }
     {
         const LimitResult r =
-            limitOneSided(c, parseExpr(c, "x*log(x)"), x, c.zero(), +1);
+            limit_one_sided(c, parseExpr(c, "x*log(x)"), x, c.zero(), +1);
         ASSERT_EQ(r.status, LimitResult::Status::Proved) << r.reason.c_str();
         EXPECT_EQ(r.value, c.zero());
     }
     // Divergent polynomial at +inf
     {
-        const LimitResult r = limitAtInfinity(c, parseExpr(c, "x^2 + 1"), x, +1);
+        const LimitResult r = limit_at_infinity(c, parseExpr(c, "x^2 + 1"), x, +1);
         EXPECT_EQ(r.status, LimitResult::Status::Divergent);
     }
 }
@@ -310,11 +311,11 @@ TEST(SeriesTest, PropertyPolynomialExactRecovery)
         }
         const Expr poly = terms.empty() ? c.zero() : c.add(terms);
         const Expr x0 = c.number(static_cast<keel::i64>(ptDist(rng)));
-        const Expr t = taylor(c, poly, x, x0, 5);
-        ASSERT_FALSE(t.isNull());
+        const Expr t = keel::cas::detail::expr_or_null(taylor(c, poly, x, x0, 5));
+        ASSERT_FALSE(t.is_null());
         EXPECT_TRUE(exprEq(c, t, poly))
-            << "iter " << iter << ": poly=" << c.toString(poly).c_str()
-            << ", x0=" << c.toString(x0).c_str() << ", taylor=" << c.toString(t).c_str();
+            << "iter " << iter << ": poly=" << c.to_string(poly).c_str()
+            << ", x0=" << c.to_string(x0).c_str() << ", taylor=" << c.to_string(t).c_str();
     }
 }
 
@@ -336,14 +337,14 @@ TEST(SeriesTest, PropertyDerivativeCommutesWithTaylor)
         const Expr f = parseExpr(c, src);
         const Expr df = c.diff(f, x);
         // d/dx(T_5(f)) == T_4(f')
-        const Expr t5 = taylor(c, f, x, x0, 5);
-        const Expr t4_df = taylor(c, df, x, x0, 4);
-        ASSERT_FALSE(t5.isNull());
-        ASSERT_FALSE(t4_df.isNull());
+        const Expr t5 = keel::cas::detail::expr_or_null(taylor(c, f, x, x0, 5));
+        const Expr t4_df = keel::cas::detail::expr_or_null(taylor(c, df, x, x0, 4));
+        ASSERT_FALSE(t5.is_null());
+        ASSERT_FALSE(t4_df.is_null());
         const Expr dt5 = c.diff(t5, x);
         EXPECT_TRUE(exprEq(c, dt5, t4_df))
-            << "f = " << src << "\n  d(T5)/dx: " << c.toString(dt5).c_str()
-            << "\n  T4(df):   " << c.toString(t4_df).c_str();
+            << "f = " << src << "\n  d(T5)/dx: " << c.to_string(dt5).c_str()
+            << "\n  T4(df):   " << c.to_string(t4_df).c_str();
     }
 }
 
@@ -363,11 +364,11 @@ TEST(SeriesTest, PropertyNumericalApproximation)
     const double h = 0.05; // |h|^6 ~ 1.5e-8
     for (const char *src : funcs) {
         const Expr f = parseExpr(c, src);
-        const Expr t5 = taylor(c, f, x, x0, 5);
-        ASSERT_FALSE(t5.isNull());
+        const Expr t5 = keel::cas::detail::expr_or_null(taylor(c, f, x, x0, 5));
+        ASSERT_FALSE(t5.is_null());
         double exactVal = 0.0, approxVal = 0.0;
-        ASSERT_TRUE(c.evalDouble(f, {{"x", h}}, exactVal));
-        ASSERT_TRUE(c.evalDouble(t5, {{"x", h}}, approxVal));
+        ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, f, {{"x", h}}, exactVal));
+        ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, t5, {{"x", h}}, approxVal));
         EXPECT_NEAR(exactVal, approxVal, 1e-6) << "f = " << src;
     }
 }
@@ -382,21 +383,21 @@ TEST(SeriesTest, BoundaryCases)
     const Expr x = c.symbol("x");
 
     // order = 0 returns f(x0); negative order returns null Expr
-    EXPECT_EQ(taylor(c, parseExpr(c, "exp(x)"), x, c.zero(), 0), c.one());
-    EXPECT_TRUE(taylor(c, parseExpr(c, "exp(x)"), x, c.zero(), -1).isNull());
+    EXPECT_EQ(keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "exp(x)"), x, c.zero(), 0)), c.one());
+    EXPECT_TRUE(keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "exp(x)"), x, c.zero(), -1)).is_null());
 
     // Pole at x0: taylor returns null, laurent succeeds
     const Expr invX = parseExpr(c, "1/x");
-    EXPECT_TRUE(taylor(c, invX, x, c.zero(), 4).isNull());
-    EXPECT_FALSE(laurent(c, invX, x, c.zero(), 4).isNull());
+    EXPECT_TRUE(keel::cas::detail::expr_or_null(taylor(c, invX, x, c.zero(), 4)).is_null());
+    EXPECT_FALSE(keel::cas::detail::expr_or_null(laurent(c, invX, x, c.zero(), 4)).is_null());
 
     // Branch point at x0 = 0: log(x) and sqrt(x) return null cleanly
-    EXPECT_TRUE(taylor(c, parseExpr(c, "log(x)"), x, c.zero(), 4).isNull());
-    EXPECT_TRUE(laurent(c, parseExpr(c, "sqrt(x)"), x, c.zero(), 4).isNull());
+    EXPECT_TRUE(keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "log(x)"), x, c.zero(), 4)).is_null());
+    EXPECT_TRUE(keel::cas::detail::expr_or_null(laurent(c, parseExpr(c, "sqrt(x)"), x, c.zero(), 4)).is_null());
 
     // Expression independent of x
     const Expr constExpr = parseExpr(c, "a^2 + 3");
-    EXPECT_TRUE(exprEq(c, taylor(c, constExpr, x, c.zero(), 5), constExpr));
+    EXPECT_TRUE(exprEq(c, keel::cas::detail::expr_or_null(taylor(c, constExpr, x, c.zero(), 5)), constExpr));
     const LimitResult lr = limit(c, constExpr, x, c.zero());
     EXPECT_EQ(lr.status, LimitResult::Status::Proved);
     EXPECT_TRUE(exprEq(c, lr.value, constExpr));
@@ -409,72 +410,72 @@ TEST(SeriesTest, SpecialFunctionsTaylorAndLimits)
 
     // 1. Taylor series of erf, erfi, Si, FresnelS, FresnelC around x0 = 0
     EXPECT_TRUE(exprEq(
-        c, taylor(c, parseExpr(c, "erf(x)"), x, c.zero(), 5),
+        c, keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "erf(x)"), x, c.zero(), 5)),
         parseExpr(c, "(2*x - 2/3*x^3 + 1/5*x^5)*pi^(-1/2)")));
     EXPECT_TRUE(exprEq(
-        c, taylor(c, parseExpr(c, "erfc(x)"), x, c.zero(), 5),
+        c, keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "erfc(x)"), x, c.zero(), 5)),
         parseExpr(c, "1 - (2*x - 2/3*x^3 + 1/5*x^5)*pi^(-1/2)")));
     EXPECT_TRUE(exprEq(
-        c, taylor(c, parseExpr(c, "erfi(x)"), x, c.zero(), 5),
+        c, keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "erfi(x)"), x, c.zero(), 5)),
         parseExpr(c, "(2*x + 2/3*x^3 + 1/5*x^5)*pi^(-1/2)")));
     EXPECT_TRUE(exprEq(
-        c, taylor(c, parseExpr(c, "Si(x)"), x, c.zero(), 5),
+        c, keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "Si(x)"), x, c.zero(), 5)),
         parseExpr(c, "x - 1/18*x^3 + 1/600*x^5")));
     EXPECT_TRUE(exprEq(
-        c, taylor(c, parseExpr(c, "FresnelC(x)"), x, c.zero(), 5),
+        c, keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "FresnelC(x)"), x, c.zero(), 5)),
         parseExpr(c, "x - 1/40*pi^2*x^5")));
     EXPECT_TRUE(exprEq(
-        c, taylor(c, parseExpr(c, "FresnelS(x)"), x, c.zero(), 7),
+        c, keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "FresnelS(x)"), x, c.zero(), 7)),
         parseExpr(c, "1/6*pi*x^3 - 1/336*pi^3*x^7")));
 
     // 2. Taylor series of Ei, Ci around x0 = 1 and li around x0 = 2
-    const Expr tEi = taylor(c, parseExpr(c, "Ei(x)"), x, c.one(), 2);
-    ASSERT_FALSE(tEi.isNull());
+    const Expr tEi = keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "Ei(x)"), x, c.one(), 2));
+    ASSERT_FALSE(tEi.is_null());
     EXPECT_TRUE(exprEq(c, tEi, parseExpr(c, "Ei(1) + exp(1)*(x - 1)")));
 
-    const Expr tCi = taylor(c, parseExpr(c, "Ci(x)"), x, c.one(), 2);
-    ASSERT_FALSE(tCi.isNull());
+    const Expr tCi = keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "Ci(x)"), x, c.one(), 2));
+    ASSERT_FALSE(tCi.is_null());
     EXPECT_TRUE(exprEq(
         c, tCi,
         parseExpr(c, "Ci(1) + cos(1)*(x - 1) - 1/2*(cos(1) + sin(1))*(x - 1)^2")));
 
-    const Expr tLi = taylor(c, parseExpr(c, "li(x)"), x, c.number(keel::i64{2}), 1);
-    ASSERT_FALSE(tLi.isNull());
+    const Expr tLi = keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "li(x)"), x, c.number(keel::i64{2}), 1));
+    ASSERT_FALSE(tLi.is_null());
     EXPECT_TRUE(exprEq(c, tLi, parseExpr(c, "li(2) + (x - 2)/log(2)")));
 
     // 3. Asymptotic limits at +/- infinity
-    EXPECT_EQ(limitAtInfinity(c, parseExpr(c, "erf(x)"), x, +1).value, c.one());
-    EXPECT_EQ(limitAtInfinity(c, parseExpr(c, "erf(x)"), x, -1).value,
+    EXPECT_EQ(limit_at_infinity(c, parseExpr(c, "erf(x)"), x, +1).value, c.one());
+    EXPECT_EQ(limit_at_infinity(c, parseExpr(c, "erf(x)"), x, -1).value,
               c.number(keel::i64{-1}));
-    EXPECT_EQ(limitAtInfinity(c, parseExpr(c, "erfc(x)"), x, +1).value, c.zero());
-    EXPECT_EQ(limitAtInfinity(c, parseExpr(c, "erfc(x)"), x, -1).value,
+    EXPECT_EQ(limit_at_infinity(c, parseExpr(c, "erfc(x)"), x, +1).value, c.zero());
+    EXPECT_EQ(limit_at_infinity(c, parseExpr(c, "erfc(x)"), x, -1).value,
               c.number(keel::i64{2}));
-    EXPECT_TRUE(exprEq(c, limitAtInfinity(c, parseExpr(c, "Si(x)"), x, +1).value,
+    EXPECT_TRUE(exprEq(c, limit_at_infinity(c, parseExpr(c, "Si(x)"), x, +1).value,
                        parseExpr(c, "1/2*pi")));
-    EXPECT_TRUE(exprEq(c, limitAtInfinity(c, parseExpr(c, "Si(x)"), x, -1).value,
+    EXPECT_TRUE(exprEq(c, limit_at_infinity(c, parseExpr(c, "Si(x)"), x, -1).value,
                        parseExpr(c, "-1/2*pi")));
-    EXPECT_EQ(limitAtInfinity(c, parseExpr(c, "Ci(x)"), x, +1).value, c.zero());
-    EXPECT_EQ(limitAtInfinity(c, parseExpr(c, "Ei(x)"), x, -1).value, c.zero());
-    EXPECT_EQ(limitAtInfinity(c, parseExpr(c, "Ei(x)"), x, +1).status,
+    EXPECT_EQ(limit_at_infinity(c, parseExpr(c, "Ci(x)"), x, +1).value, c.zero());
+    EXPECT_EQ(limit_at_infinity(c, parseExpr(c, "Ei(x)"), x, -1).value, c.zero());
+    EXPECT_EQ(limit_at_infinity(c, parseExpr(c, "Ei(x)"), x, +1).status,
               LimitResult::Status::Divergent);
-    EXPECT_EQ(limitAtInfinity(c, parseExpr(c, "erfi(x)"), x, +1).status,
+    EXPECT_EQ(limit_at_infinity(c, parseExpr(c, "erfi(x)"), x, +1).status,
               LimitResult::Status::Divergent);
     EXPECT_TRUE(exprEq(
-        c, limitAtInfinity(c, parseExpr(c, "FresnelS(x)"), x, +1).value,
+        c, limit_at_infinity(c, parseExpr(c, "FresnelS(x)"), x, +1).value,
         parseExpr(c, "1/2")));
     EXPECT_TRUE(exprEq(
-        c, limitAtInfinity(c, parseExpr(c, "FresnelC(x)"), x, -1).value,
+        c, limit_at_infinity(c, parseExpr(c, "FresnelC(x)"), x, -1).value,
         parseExpr(c, "-1/2")));
 
     // 3. Dilogarithm Taylor series and asymptotic limits
-    const Expr tDilog = taylor(c, parseExpr(c, "dilog(x)"), x, c.zero(), 4);
+    const Expr tDilog = keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "dilog(x)"), x, c.zero(), 4));
     EXPECT_TRUE(
         exprEq(c, tDilog, parseExpr(c, "x + 1/4*x^2 + 1/9*x^3 + 1/16*x^4")));
-    EXPECT_EQ(limitAtInfinity(c, parseExpr(c, "dilog(-x)"), x, +1).status,
+    EXPECT_EQ(limit_at_infinity(c, parseExpr(c, "dilog(-x)"), x, +1).status,
               LimitResult::Status::Divergent);
     EXPECT_TRUE(exprEq(
         c,
-        limitAtInfinity(c, parseExpr(c, "dilog(-x) + 1/2*log(x)^2"), x, +1)
+        limit_at_infinity(c, parseExpr(c, "dilog(-x) + 1/2*log(x)^2"), x, +1)
             .value,
         parseExpr(c, "-1/6*pi^2")));
 }
@@ -485,41 +486,41 @@ TEST(SeriesTest, SymbolicResiduesAndResidueSumTheorem)
     const Expr x = c.symbol("x");
 
     // 1. Simple and higher-order rational and transcendental poles
-    EXPECT_EQ(residue(c, parseExpr(c, "1/x"), x, c.zero()), c.one());
-    EXPECT_EQ(residue(c, parseExpr(c, "1/x^2"), x, c.zero()), c.zero());
-    EXPECT_EQ(residue(c, parseExpr(c, "exp(x)/x^3"), x, c.zero()),
+    EXPECT_EQ(keel::cas::detail::expr_or_null(residue(c, parseExpr(c, "1/x"), x, c.zero())), c.one());
+    EXPECT_EQ(keel::cas::detail::expr_or_null(residue(c, parseExpr(c, "1/x^2"), x, c.zero())), c.zero());
+    EXPECT_EQ(keel::cas::detail::expr_or_null(residue(c, parseExpr(c, "exp(x)/x^3"), x, c.zero())),
               parseExpr(c, "1/2"));
-    EXPECT_EQ(residue(c, parseExpr(c, "sin(x)/x^4"), x, c.zero()),
+    EXPECT_EQ(keel::cas::detail::expr_or_null(residue(c, parseExpr(c, "sin(x)/x^4"), x, c.zero())),
               parseExpr(c, "-1/6"));
-    EXPECT_EQ(residue(c, parseExpr(c, "1/sin(x)"), x, c.zero()), c.one());
-    EXPECT_EQ(residue(c, parseExpr(c, "cot(x)"), x, c.zero()), c.one());
-    EXPECT_EQ(residue(c, parseExpr(c, "cot(x)/x^2"), x, c.zero()),
+    EXPECT_EQ(keel::cas::detail::expr_or_null(residue(c, parseExpr(c, "1/sin(x)"), x, c.zero())), c.one());
+    EXPECT_EQ(keel::cas::detail::expr_or_null(residue(c, parseExpr(c, "cot(x)"), x, c.zero())), c.one());
+    EXPECT_EQ(keel::cas::detail::expr_or_null(residue(c, parseExpr(c, "cot(x)/x^2"), x, c.zero())),
               parseExpr(c, "-1/3"));
-    EXPECT_EQ(residue(c, parseExpr(c, "1/(x*(x - 1)^2)"), x, c.one()),
+    EXPECT_EQ(keel::cas::detail::expr_or_null(residue(c, parseExpr(c, "1/(x*(x - 1)^2)"), x, c.one())),
               c.number(keel::i64{-1}));
-    EXPECT_EQ(residue(c, parseExpr(c, "(2*x + 3)/((x - 1)*(x + 2))"), x,
-                      c.one()),
+    EXPECT_EQ(keel::cas::detail::expr_or_null(residue(c, parseExpr(c, "(2*x + 3)/((x - 1)*(x + 2))"), x,
+                      c.one())),
               parseExpr(c, "5/3"));
     // Analytic point -> residue 0
-    EXPECT_EQ(residue(c, parseExpr(c, "sin(x)/x"), x, c.zero()), c.zero());
+    EXPECT_EQ(keel::cas::detail::expr_or_null(residue(c, parseExpr(c, "sin(x)/x"), x, c.zero())), c.zero());
 
     // Symbolic pole parameter z0 = a
     EXPECT_TRUE(exprEq(
-        c, residue(c, parseExpr(c, "exp(x)/(x - a)^2"), x, c.symbol("a")),
+        c, keel::cas::detail::expr_or_null(residue(c, parseExpr(c, "exp(x)/(x - a)^2"), x, c.symbol("a"))),
         parseExpr(c, "exp(a)")));
 
     // 2. Residue at infinity and Cauchy global residue theorem:
     //    For f(x) = (3*x^2 + 2*x + 1)/((x - 1)*(x + 2)*(x - 3)),
     //    Res(f, 1) + Res(f, -2) + Res(f, 3) + Res(f, inf) == 0.
     const Expr fRat = parseExpr(c, "(3*x^2 + 2*x + 1)/((x - 1)*(x + 2)*(x - 3))");
-    const Expr r1 = residue(c, fRat, x, c.one());
-    const Expr r2 = residue(c, fRat, x, c.number(keel::i64{-2}));
-    const Expr r3 = residue(c, fRat, x, c.number(keel::i64{3}));
-    const Expr rInf = residue(c, fRat, x, c.symbol("inf"));
-    ASSERT_FALSE(r1.isNull());
-    ASSERT_FALSE(r2.isNull());
-    ASSERT_FALSE(r3.isNull());
-    ASSERT_FALSE(rInf.isNull());
+    const Expr r1 = keel::cas::detail::expr_or_null(residue(c, fRat, x, c.one()));
+    const Expr r2 = keel::cas::detail::expr_or_null(residue(c, fRat, x, c.number(keel::i64{-2})));
+    const Expr r3 = keel::cas::detail::expr_or_null(residue(c, fRat, x, c.number(keel::i64{3})));
+    const Expr rInf = keel::cas::detail::expr_or_null(residue(c, fRat, x, c.symbol("inf")));
+    ASSERT_FALSE(r1.is_null());
+    ASSERT_FALSE(r2.is_null());
+    ASSERT_FALSE(r3.is_null());
+    ASSERT_FALSE(rInf.is_null());
     EXPECT_EQ(rInf, c.number(keel::i64{-3}));
     EXPECT_EQ(c.simplify(c.add({r1, r2, r3, rInf})), c.zero());
 }
@@ -591,13 +592,13 @@ TEST(SeriesTest, SymbolicSummationFiniteAndInfinite)
         const Expr b = parseExpr(c, tc.b);
         const Expr expVal = parseExpr(c, tc.expected);
         const SymSumResult r = symsum(c, f, k, a, b);
-        ASSERT_TRUE(r.proved())
+        ASSERT_TRUE(r.is_proved())
             << "symsum failed for " << tc.f << " on [" << tc.a << ", " << tc.b
             << "]: " << r.reason.c_str();
         EXPECT_EQ(c.simplify(c.add({r.value, c.neg(expVal)})), c.zero())
             << "for " << tc.f << " on [" << tc.a << ", " << tc.b
-            << "]: got " << c.toString(r.value).c_str() << ", expected "
-            << c.toString(expVal).c_str();
+            << "]: got " << c.to_string(r.value).c_str() << ", expected "
+            << c.to_string(expVal).c_str();
 
         // When upper bound is symbolic `n`, verify S(5) - S(4) == f(5).
         if (b == n) {
@@ -670,27 +671,27 @@ TEST(SeriesTest, PadeApproximantsAndCertificates)
         const Expr x0 = parseExpr(c, tc.x0);
         const Expr expVal = parseExpr(c, tc.expected);
         const PadeResult r = pade(c, f, x, x0, tc.m, tc.n);
-        ASSERT_TRUE(r.proved())
+        ASSERT_TRUE(r.is_proved())
             << "pade[" << tc.m << "/" << tc.n << "] failed for " << tc.f
             << " at " << tc.x0 << ": " << r.reason.c_str();
         EXPECT_EQ(c.simplify(c.add({r.value, c.neg(expVal)})), c.zero())
             << "for " << tc.f << " [" << tc.m << "/" << tc.n << "]: got "
-            << c.toString(r.value).c_str() << ", expected " << c.toString(expVal).c_str();
+            << c.to_string(r.value).c_str() << ", expected " << c.to_string(expVal).c_str();
         EXPECT_EQ(
-            c.simplify(taylor(c, c.add({r.value, c.neg(f)}), x, x0,
-                              tc.m + tc.n)),
+            c.simplify(keel::cas::detail::expr_or_null(taylor(c, c.add({r.value, c.neg(f)}), x, x0,
+                              tc.m + tc.n))),
             c.zero());
     }
 
     // 4. [m/0] reduces to Taylor polynomial, and degenerate/pole cases return Unevaluated
     const PadeResult padeTaylor =
         pade(c, parseExpr(c, "sin(x)"), x, c.zero(), 5, 0);
-    ASSERT_TRUE(padeTaylor.proved());
+    ASSERT_TRUE(padeTaylor.is_proved());
     EXPECT_TRUE(exprEq(c, padeTaylor.value,
-                       taylor(c, parseExpr(c, "sin(x)"), x, c.zero(), 5)));
+                       keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "sin(x)"), x, c.zero(), 5))));
 
-    EXPECT_FALSE(pade(c, parseExpr(c, "cos(x)"), x, c.zero(), 1, 1).proved());
-    EXPECT_FALSE(pade(c, parseExpr(c, "1/x"), x, c.zero(), 1, 1).proved());
+    EXPECT_FALSE(pade(c, parseExpr(c, "cos(x)"), x, c.zero(), 1, 1).is_proved());
+    EXPECT_FALSE(pade(c, parseExpr(c, "1/x"), x, c.zero(), 1, 1).is_proved());
 }
 
 TEST(SeriesTest, MultivariateTaylorExpansion)
@@ -702,37 +703,37 @@ TEST(SeriesTest, MultivariateTaylorExpansion)
 
     // 1. 2D and 3D analytic expansions around the origin
     EXPECT_TRUE(exprEq(
-        c, mtaylor(c, parseExpr(c, "exp(x + y)"), {x, y}, {c.zero(), c.zero()}, 2),
+        c, keel::cas::detail::expr_or_null(mtaylor(c, parseExpr(c, "exp(x + y)"), {x, y}, {c.zero(), c.zero()}, 2)),
         parseExpr(c, "1 + x + y + 1/2*x^2 + x*y + 1/2*y^2")));
 
     EXPECT_TRUE(exprEq(
-        c, mtaylor(c, parseExpr(c, "sin(x)*cos(y)"), {x, y}, {c.zero(), c.zero()}, 3),
+        c, keel::cas::detail::expr_or_null(mtaylor(c, parseExpr(c, "sin(x)*cos(y)"), {x, y}, {c.zero(), c.zero()}, 3)),
         parseExpr(c, "x - 1/6*x^3 - 1/2*x*y^2")));
 
     EXPECT_TRUE(exprEq(
-        c, mtaylor(c, parseExpr(c, "1/(1 - x - y)"), {x, y}, {c.zero(), c.zero()}, 2),
+        c, keel::cas::detail::expr_or_null(mtaylor(c, parseExpr(c, "1/(1 - x - y)"), {x, y}, {c.zero(), c.zero()}, 2)),
         parseExpr(c, "1 + x + y + x^2 + 2*x*y + y^2")));
 
     EXPECT_TRUE(exprEq(
-        c, mtaylor(c, parseExpr(c, "log(1 + x + y)"), {x, y}, {c.zero(), c.zero()}, 2),
+        c, keel::cas::detail::expr_or_null(mtaylor(c, parseExpr(c, "log(1 + x + y)"), {x, y}, {c.zero(), c.zero()}, 2)),
         parseExpr(c, "x + y - 1/2*x^2 - x*y - 1/2*y^2")));
 
     EXPECT_TRUE(exprEq(
         c,
-        mtaylor(c, parseExpr(c, "(1 + x + y^2)^(1/2)"), {x, y},
-                {c.zero(), c.zero()}, 2),
+        keel::cas::detail::expr_or_null(mtaylor(c, parseExpr(c, "(1 + x + y^2)^(1/2)"), {x, y},
+                {c.zero(), c.zero()}, 2)),
         parseExpr(c, "1 + 1/2*x - 1/8*x^2 + 1/2*y^2")));
 
     EXPECT_TRUE(exprEq(
         c,
-        mtaylor(c, parseExpr(c, "exp(x)*sin(y + z)"), {x, y, z},
-                {c.zero(), c.zero(), c.zero()}, 2),
+        keel::cas::detail::expr_or_null(mtaylor(c, parseExpr(c, "exp(x)*sin(y + z)"), {x, y, z},
+                {c.zero(), c.zero(), c.zero()}, 2)),
         parseExpr(c, "y + z + x*y + x*z")));
 
     // 2. Non-zero expansion point (x0, y0) = (1, 2)
-    const Expr mtShift = mtaylor(c, parseExpr(c, "x^2*y + y^2"), {x, y},
-                                 {c.one(), c.number(keel::i64{2})}, 2);
-    ASSERT_FALSE(mtShift.isNull());
+    const Expr mtShift = keel::cas::detail::expr_or_null(mtaylor(c, parseExpr(c, "x^2*y + y^2"), {x, y},
+                                 {c.one(), c.number(keel::i64{2})}, 2));
+    ASSERT_FALSE(mtShift.is_null());
     EXPECT_TRUE(exprEq(
         c, mtShift,
         parseExpr(
@@ -740,24 +741,24 @@ TEST(SeriesTest, MultivariateTaylorExpansion)
             "6 + 4*(x - 1) + 5*(y - 2) + 2*(x - 1)^2 + 2*(x - 1)*(y - 2) + (y - 2)^2")));
 
     // 3. Removable homogeneous singularity cancellation
-    const Expr mtRem = mtaylor(
+    const Expr mtRem = keel::cas::detail::expr_or_null(mtaylor(
         c, parseExpr(c, "(sin(x + y) - (x + y))/(x + y)^3"), {x, y},
-        {c.zero(), c.zero()}, 2);
-    ASSERT_FALSE(mtRem.isNull());
+        {c.zero(), c.zero()}, 2));
+    ASSERT_FALSE(mtRem.is_null());
     EXPECT_TRUE(exprEq(
         c, mtRem, parseExpr(c, "-1/6 + 1/120*x^2 + 1/60*x*y + 1/120*y^2")));
 
     // 4. Non-analytic / pole rejection at (0, 0)
     EXPECT_TRUE(
-        mtaylor(c, parseExpr(c, "1/(x + y)"), {x, y}, {c.zero(), c.zero()}, 2)
-            .isNull());
+        keel::cas::detail::expr_or_null(mtaylor(c, parseExpr(c, "1/(x + y)"), {x, y}, {c.zero(), c.zero()}, 2))
+            .is_null());
     EXPECT_TRUE(
-        mtaylor(c, parseExpr(c, "x*y/(x^2 + y^2)"), {x, y},
-                {c.zero(), c.zero()}, 2)
-            .isNull());
+        keel::cas::detail::expr_or_null(mtaylor(c, parseExpr(c, "x*y/(x^2 + y^2)"), {x, y},
+                {c.zero(), c.zero()}, 2))
+            .is_null());
     EXPECT_TRUE(
-        mtaylor(c, parseExpr(c, "x^2/(x + y)"), {x, y}, {c.zero(), c.zero()}, 0)
-            .isNull());
+        keel::cas::detail::expr_or_null(mtaylor(c, parseExpr(c, "x^2/(x + y)"), {x, y}, {c.zero(), c.zero()}, 0))
+            .is_null());
 }
 
 TEST(SeriesTest, PropertyPadeAndMultivariateTaylor)
@@ -782,26 +783,26 @@ TEST(SeriesTest, PropertyPadeAndMultivariateTaylor)
              c.mul({q2, c.pow(x, c.number(keel::i64{2}))})});
         const Expr rat = c.div(P, Q);
         const PadeResult r = pade(c, rat, x, c.zero(), 2, 2);
-        ASSERT_TRUE(r.proved()) << "iter " << iter << ": " << r.reason.c_str();
+        ASSERT_TRUE(r.is_proved()) << "iter " << iter << ": " << r.reason.c_str();
         EXPECT_EQ(c.simplify(c.add({r.value, c.neg(rat)})), c.zero());
     }
 
     // 2. Multivariate Taylor commutes with partial differentiation:
-    //    d/dx mtaylor(f, 3) == mtaylor(df/dx, 2) and
-    //    d/dy mtaylor(f, 3) == mtaylor(df/dy, 2).
+    //    d/dx keel::cas::detail::expr_or_null(mtaylor(f, 3)) == keel::cas::detail::expr_or_null(mtaylor(df/dx, 2)) and
+    //    d/dy keel::cas::detail::expr_or_null(mtaylor(f, 3)) == keel::cas::detail::expr_or_null(mtaylor(df/dy, 2)).
     {
         Ctx c;
         const Expr x = c.symbol("x");
         const Expr y = c.symbol("y");
         const Expr f = parseExpr(c, "exp(x + 2*y)*cos(x - y)");
-        const Expr mt3 = mtaylor(c, f, {x, y}, {c.zero(), c.zero()}, 3);
-        ASSERT_FALSE(mt3.isNull());
+        const Expr mt3 = keel::cas::detail::expr_or_null(mtaylor(c, f, {x, y}, {c.zero(), c.zero()}, 3));
+        ASSERT_FALSE(mt3.is_null());
         const Expr dMtDx = c.expand(c.diff(mt3, x));
         const Expr dMtDy = c.expand(c.diff(mt3, y));
         const Expr mtDfDx =
-            c.expand(mtaylor(c, c.diff(f, x), {x, y}, {c.zero(), c.zero()}, 2));
+            c.expand(keel::cas::detail::expr_or_null(mtaylor(c, c.diff(f, x), {x, y}, {c.zero(), c.zero()}, 2)));
         const Expr mtDfDy =
-            c.expand(mtaylor(c, c.diff(f, y), {x, y}, {c.zero(), c.zero()}, 2));
+            c.expand(keel::cas::detail::expr_or_null(mtaylor(c, c.diff(f, y), {x, y}, {c.zero(), c.zero()}, 2)));
         EXPECT_EQ(dMtDx, mtDfDx);
         EXPECT_EQ(dMtDy, mtDfDy);
     }
@@ -815,74 +816,74 @@ TEST(SeriesTest, GammaDigammaLaurentResidueAndPolygammaSymsum)
     const Expr n = c.symbol("n");
 
     // 1. Taylor/Laurent expansions and residues of gamma, lgamma, digamma
-    const Expr tLg = taylor(c, parseExpr(c, "lgamma(1 + x)"), x, c.zero(), 2);
-    ASSERT_FALSE(tLg.isNull());
+    const Expr tLg = keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "lgamma(1 + x)"), x, c.zero(), 2));
+    ASSERT_FALSE(tLg.is_null());
     EXPECT_TRUE(exprEq(c, tLg, parseExpr(c, "-euler_gamma*x + pi^2/12*x^2")));
 
-    const Expr tGam = taylor(c, parseExpr(c, "gamma(1 + x)"), x, c.zero(), 2);
-    ASSERT_FALSE(tGam.isNull());
+    const Expr tGam = keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "gamma(1 + x)"), x, c.zero(), 2));
+    ASSERT_FALSE(tGam.is_null());
     EXPECT_TRUE(exprEq(
         c, tGam,
         parseExpr(c, "1 - euler_gamma*x + (1/2*euler_gamma^2 + pi^2/12)*x^2")));
 
-    const Expr lGam0 = laurent(c, parseExpr(c, "gamma(x)"), x, c.zero(), 1);
-    ASSERT_FALSE(lGam0.isNull());
+    const Expr lGam0 = keel::cas::detail::expr_or_null(laurent(c, parseExpr(c, "gamma(x)"), x, c.zero(), 1));
+    ASSERT_FALSE(lGam0.is_null());
     EXPECT_TRUE(exprEq(
         c, lGam0,
         parseExpr(c, "1/x - euler_gamma + (1/2*euler_gamma^2 + pi^2/12)*x")));
 
-    const Expr lPsi0 = laurent(c, parseExpr(c, "digamma(x)"), x, c.zero(), 1);
-    ASSERT_FALSE(lPsi0.isNull());
+    const Expr lPsi0 = keel::cas::detail::expr_or_null(laurent(c, parseExpr(c, "digamma(x)"), x, c.zero(), 1));
+    ASSERT_FALSE(lPsi0.is_null());
     EXPECT_TRUE(
         exprEq(c, lPsi0, parseExpr(c, "-1/x - euler_gamma + pi^2/6*x")));
 
-    EXPECT_EQ(residue(c, parseExpr(c, "gamma(x)"), x, c.zero()), c.one());
-    EXPECT_EQ(residue(c, parseExpr(c, "gamma(x)"), x, c.number(-1)),
+    EXPECT_EQ(keel::cas::detail::expr_or_null(residue(c, parseExpr(c, "gamma(x)"), x, c.zero())), c.one());
+    EXPECT_EQ(keel::cas::detail::expr_or_null(residue(c, parseExpr(c, "gamma(x)"), x, c.number(-1))),
               c.number(-1));
-    EXPECT_EQ(residue(c, parseExpr(c, "gamma(x)"), x, c.number(-2)),
+    EXPECT_EQ(keel::cas::detail::expr_or_null(residue(c, parseExpr(c, "gamma(x)"), x, c.number(-2))),
               c.number(Rational(1, BigInt(2))));
-    EXPECT_EQ(residue(c, parseExpr(c, "gamma(x)"), x, c.number(-3)),
+    EXPECT_EQ(keel::cas::detail::expr_or_null(residue(c, parseExpr(c, "gamma(x)"), x, c.number(-3))),
               c.number(Rational(-1, BigInt(6))));
-    EXPECT_EQ(residue(c, parseExpr(c, "digamma(x)"), x, c.number(-2)),
+    EXPECT_EQ(keel::cas::detail::expr_or_null(residue(c, parseExpr(c, "digamma(x)"), x, c.number(-2))),
               c.number(-1));
 
     const LimitResult limGam =
         limit(c, parseExpr(c, "(gamma(1 + x) - 1)/x"), x, c.zero());
-    ASSERT_TRUE(limGam.proved());
+    ASSERT_TRUE(limGam.is_proved());
     EXPECT_EQ(limGam.value, parseExpr(c, "-euler_gamma"));
 
     // 2. Closed-form finite rational sums via digamma and trigamma
     const SymSumResult sHarm =
         symsum(c, parseExpr(c, "1/k"), k, c.one(), n);
-    ASSERT_TRUE(sHarm.proved()) << sHarm.reason.c_str();
+    ASSERT_TRUE(sHarm.is_proved()) << sHarm.reason.c_str();
     EXPECT_TRUE(
         exprEq(c, sHarm.value, parseExpr(c, "digamma(n + 1) + euler_gamma")));
 
     const SymSumResult sSq =
         symsum(c, parseExpr(c, "1/k^2"), k, c.one(), n);
-    ASSERT_TRUE(sSq.proved()) << sSq.reason.c_str();
+    ASSERT_TRUE(sSq.is_proved()) << sSq.reason.c_str();
     EXPECT_TRUE(
         exprEq(c, sSq.value, parseExpr(c, "pi^2/6 - trigamma(n + 1)")));
 
     const SymSumResult sOdd =
         symsum(c, parseExpr(c, "1/(2*k - 1)"), k, c.one(), n);
-    ASSERT_TRUE(sOdd.proved()) << sOdd.reason.c_str();
+    ASSERT_TRUE(sOdd.is_proved()) << sOdd.reason.c_str();
     EXPECT_TRUE(exprEq(
         c, sOdd.value,
         parseExpr(c, "1/2*digamma(n + 1/2) + 1/2*euler_gamma + log(2)")));
 
     // 3. Maclaurin series of Bessel J_0, J_1, I_0 and Airy Ai
-    const Expr tJ0 = taylor(c, parseExpr(c, "besselj(0, x)"), x, c.zero(), 4);
-    ASSERT_FALSE(tJ0.isNull());
+    const Expr tJ0 = keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "besselj(0, x)"), x, c.zero(), 4));
+    ASSERT_FALSE(tJ0.is_null());
     EXPECT_TRUE(exprEq(c, tJ0, parseExpr(c, "1 - 1/4*x^2 + 1/64*x^4")));
 
-    const Expr tJ1 = taylor(c, parseExpr(c, "besselj(1, x)"), x, c.zero(), 5);
-    ASSERT_FALSE(tJ1.isNull());
+    const Expr tJ1 = keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "besselj(1, x)"), x, c.zero(), 5));
+    ASSERT_FALSE(tJ1.is_null());
     EXPECT_TRUE(
         exprEq(c, tJ1, parseExpr(c, "1/2*x - 1/16*x^3 + 1/384*x^5")));
 
-    const Expr tI0 = taylor(c, parseExpr(c, "besseli(0, x)"), x, c.zero(), 4);
-    ASSERT_FALSE(tI0.isNull());
+    const Expr tI0 = keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "besseli(0, x)"), x, c.zero(), 4));
+    ASSERT_FALSE(tI0.is_null());
     EXPECT_TRUE(exprEq(c, tI0, parseExpr(c, "1 + 1/4*x^2 + 1/64*x^4")));
 }
 
@@ -891,35 +892,35 @@ TEST(SeriesTest, EllipticIntegralMaclaurinSeries)
     Ctx c;
     const Expr x = c.symbol("x");
 
-    const Expr tK = taylor(c, parseExpr(c, "ellipticK(x)"), x, c.zero(), 3);
-    ASSERT_FALSE(tK.isNull());
+    const Expr tK = keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "ellipticK(x)"), x, c.zero(), 3));
+    ASSERT_FALSE(tK.is_null());
     EXPECT_TRUE(exprEq(
         c, tK,
         parseExpr(c, "1/2*pi + 1/8*pi*x + 9/128*pi*x^2 + 25/512*pi*x^3")));
 
-    const Expr tE = taylor(c, parseExpr(c, "ellipticE(x)"), x, c.zero(), 3);
-    ASSERT_FALSE(tE.isNull());
+    const Expr tE = keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "ellipticE(x)"), x, c.zero(), 3));
+    ASSERT_FALSE(tE.is_null());
     EXPECT_TRUE(exprEq(
         c, tE,
         parseExpr(c, "1/2*pi - 1/8*pi*x - 3/128*pi*x^2 - 5/512*pi*x^3")));
 
     const Expr tF =
-        taylor(c, parseExpr(c, "ellipticF(x, m)"), x, c.zero(), 5);
-    ASSERT_FALSE(tF.isNull());
+        keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "ellipticF(x, m)"), x, c.zero(), 5));
+    ASSERT_FALSE(tF.is_null());
     EXPECT_TRUE(exprEq(
         c, tF,
         parseExpr(c, "x + 1/6*m*x^3 + (3/40*m^2 - 1/30*m)*x^5")));
 
     const Expr tEInc =
-        taylor(c, parseExpr(c, "ellipticEInc(x, m)"), x, c.zero(), 5);
-    ASSERT_FALSE(tEInc.isNull());
+        keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "ellipticEInc(x, m)"), x, c.zero(), 5));
+    ASSERT_FALSE(tEInc.is_null());
     EXPECT_TRUE(exprEq(
         c, tEInc,
         parseExpr(c, "x - 1/6*m*x^3 - (1/40*m^2 - 1/30*m)*x^5")));
 
     const Expr tPi =
-        taylor(c, parseExpr(c, "ellipticPi(a*x, b*x)"), x, c.zero(), 2);
-    ASSERT_FALSE(tPi.isNull());
+        keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "ellipticPi(a*x, b*x)"), x, c.zero(), 2));
+    ASSERT_FALSE(tPi.is_null());
     EXPECT_TRUE(exprEq(
         c, tPi,
         parseExpr(
@@ -935,14 +936,14 @@ TEST(SeriesTest, ZetaPolylogSeriesAndInfiniteSums)
 
     // 1. Laurent expansion of zeta(s) at s = 1:
     //    zeta(1 + x) = 1/x + euler_gamma + O(x)
-    const Expr lZeta = laurent(c, parseExpr(c, "zeta(1 + x)"), x, c.zero(), 0);
-    ASSERT_FALSE(lZeta.isNull());
+    const Expr lZeta = keel::cas::detail::expr_or_null(laurent(c, parseExpr(c, "zeta(1 + x)"), x, c.zero(), 0));
+    ASSERT_FALSE(lZeta.is_null());
     EXPECT_TRUE(exprEq(c, lZeta, parseExpr(c, "x^(-1) + euler_gamma")));
-    EXPECT_EQ(residue(c, parseExpr(c, "zeta(x)"), x, c.one()), c.one());
+    EXPECT_EQ(keel::cas::detail::expr_or_null(residue(c, parseExpr(c, "zeta(x)"), x, c.one())), c.one());
 
     // 2. Maclaurin expansion of polylog(3, x)
-    const Expr tLi3 = taylor(c, parseExpr(c, "polylog(3, x)"), x, c.zero(), 4);
-    ASSERT_FALSE(tLi3.isNull());
+    const Expr tLi3 = keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "polylog(3, x)"), x, c.zero(), 4));
+    ASSERT_FALSE(tLi3.is_null());
     EXPECT_TRUE(exprEq(
         c, tLi3, parseExpr(c, "x + 1/8*x^2 + 1/27*x^3 + 1/64*x^4")));
 
@@ -965,18 +966,18 @@ TEST(SeriesTest, ZetaPolylogSeriesAndInfiniteSums)
 
     // 4. Maclaurin series of hypergeom0F1, hypergeom1F1, hypergeom2F1
     const Expr t0F1 =
-        taylor(c, parseExpr(c, "hypergeom0F1(2, x)"), x, c.zero(), 3);
-    ASSERT_FALSE(t0F1.isNull());
+        keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "hypergeom0F1(2, x)"), x, c.zero(), 3));
+    ASSERT_FALSE(t0F1.is_null());
     EXPECT_TRUE(exprEq(c, t0F1, parseExpr(c, "1 + 1/2*x + 1/12*x^2 + 1/144*x^3")));
 
     const Expr t1F1 =
-        taylor(c, parseExpr(c, "hypergeom1F1(2, 3, x)"), x, c.zero(), 3);
-    ASSERT_FALSE(t1F1.isNull());
+        keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "hypergeom1F1(2, 3, x)"), x, c.zero(), 3));
+    ASSERT_FALSE(t1F1.is_null());
     EXPECT_TRUE(exprEq(c, t1F1, parseExpr(c, "1 + 2/3*x + 1/4*x^2 + 1/15*x^3")));
 
     const Expr t2F1 =
-        taylor(c, parseExpr(c, "hypergeom2F1(1, 2, 3, x)"), x, c.zero(), 3);
-    ASSERT_FALSE(t2F1.isNull());
+        keel::cas::detail::expr_or_null(taylor(c, parseExpr(c, "hypergeom2F1(1, 2, 3, x)"), x, c.zero(), 3));
+    ASSERT_FALSE(t2F1.is_null());
     EXPECT_TRUE(exprEq(c, t2F1, parseExpr(c, "1 + 2/3*x + 1/2*x^2 + 2/5*x^3")));
 }
 
@@ -990,20 +991,20 @@ TEST(SeriesTest, FiniteDiffStirlingAndEulerMaclaurin)
 
     // 1. Forward finite differences Delta^m_h f(x) and Newton-Stirling identity:
     //    Delta^m x^n |_{x=0} = m! * S(n, m)
-    EXPECT_EQ(c.expand(finiteDiff(c, parseExpr(c, "x^3"), x, 1)),
+    EXPECT_EQ(c.expand(keel::cas::detail::expr_or_null(finite_diff(c, parseExpr(c, "x^3"), x, 1))),
               c.expand(parseExpr(c, "3*x^2 + 3*x + 1")));
-    EXPECT_EQ(c.expand(finiteDiff(c, parseExpr(c, "x^3"), x, 2)),
+    EXPECT_EQ(c.expand(keel::cas::detail::expr_or_null(finite_diff(c, parseExpr(c, "x^3"), x, 2))),
               c.expand(parseExpr(c, "6*x + 6")));
-    EXPECT_EQ(c.expand(finiteDiff(c, parseExpr(c, "x^3"), x, 3)),
+    EXPECT_EQ(c.expand(keel::cas::detail::expr_or_null(finite_diff(c, parseExpr(c, "x^3"), x, 3))),
               c.number(6));
-    EXPECT_EQ(c.expand(finiteDiff(c, parseExpr(c, "x^3"), x, 4)),
+    EXPECT_EQ(c.expand(keel::cas::detail::expr_or_null(finite_diff(c, parseExpr(c, "x^3"), x, 4))),
               c.zero());
-    EXPECT_EQ(c.expand(finiteDiff(c, parseExpr(c, "x^2"), x, 1, h)),
+    EXPECT_EQ(c.expand(keel::cas::detail::expr_or_null(finite_diff(c, parseExpr(c, "x^2"), x, 1, h))),
               c.expand(parseExpr(c, "2*h*x + h^2")));
 
     for (int m = 0; m <= 5; ++m) {
         const Expr dmAt0 = c.subs(
-            finiteDiff(c, parseExpr(c, "x^5"), x, static_cast<keel::usize>(m)),
+            keel::cas::detail::expr_or_null(finite_diff(c, parseExpr(c, "x^5"), x, static_cast<keel::usize>(m))),
             x, c.zero());
         keel::i64 factM = 1;
         for (int j = 2; j <= m; ++j)
@@ -1016,41 +1017,41 @@ TEST(SeriesTest, FiniteDiffStirlingAndEulerMaclaurin)
     // 2. Euler-Maclaurin summation:
     //    (a) Exact recovery of Faulhaber polynomial sums when order > deg(f)
     const EulerMaclaurinResult emK2 =
-        eulerMaclaurin(c, parseExpr(c, "k^2"), k, c.one(), n, 4);
-    EXPECT_TRUE(emK2.exactForPoly);
+        keel::cas::detail::euler_maclaurin_or_default(euler_maclaurin(c, parseExpr(c, "k^2"), k, c.one(), n, 4));
+    EXPECT_TRUE(emK2.exact_for_poly);
     EXPECT_EQ(c.simplify(c.add({emK2.approximation,
                                 c.neg(parseExpr(c, "1/6*n*(n + 1)*(2*n + 1)"))})),
               c.zero());
 
     const EulerMaclaurinResult emK3 =
-        eulerMaclaurin(c, parseExpr(c, "k^3"), k, c.one(), n, 4);
-    EXPECT_TRUE(emK3.exactForPoly);
+        keel::cas::detail::euler_maclaurin_or_default(euler_maclaurin(c, parseExpr(c, "k^3"), k, c.one(), n, 4));
+    EXPECT_TRUE(emK3.exact_for_poly);
     EXPECT_EQ(c.simplify(c.add({emK3.approximation,
                                 c.neg(parseExpr(c, "1/4*n^2*(n + 1)^2"))})),
               c.zero());
 
     //    (b) Harmonic numbers H_n = sum_{k=1}^n 1/k asymptotic correction terms
     const EulerMaclaurinResult emHarm =
-        eulerMaclaurin(c, parseExpr(c, "k^(-1)"), k, c.one(), n, 4);
-    EXPECT_FALSE(emHarm.exactForPoly);
-    EXPECT_EQ(c.simplify(emHarm.integralTerm), parseExpr(c, "log(n)"));
-    EXPECT_EQ(c.simplify(emHarm.endpointTerm),
+        keel::cas::detail::euler_maclaurin_or_default(euler_maclaurin(c, parseExpr(c, "k^(-1)"), k, c.one(), n, 4));
+    EXPECT_FALSE(emHarm.exact_for_poly);
+    EXPECT_EQ(c.simplify(emHarm.integral_term), parseExpr(c, "log(n)"));
+    EXPECT_EQ(c.simplify(emHarm.endpoint_term),
               c.simplify(parseExpr(c, "1/2 + 1/(2*n)")));
-    EXPECT_EQ(c.simplify(emHarm.bernoulliTerms),
+    EXPECT_EQ(c.simplify(emHarm.bernoulli_terms),
               c.simplify(parseExpr(c, "1/12*(1 - n^(-2)) - 1/120*(1 - n^(-4))")));
 
     //    (c) Stirling's log-factorial expansion sum_{k=1}^n log(k)
     const EulerMaclaurinResult emStirling =
-        eulerMaclaurin(c, parseExpr(c, "log(k)"), k, c.one(), n, 2);
-    EXPECT_FALSE(emStirling.exactForPoly);
-    EXPECT_EQ(c.simplify(c.add({emStirling.integralTerm,
+        keel::cas::detail::euler_maclaurin_or_default(euler_maclaurin(c, parseExpr(c, "log(k)"), k, c.one(), n, 2));
+    EXPECT_FALSE(emStirling.exact_for_poly);
+    EXPECT_EQ(c.simplify(c.add({emStirling.integral_term,
                                 c.neg(parseExpr(c, "n*log(n) - n + 1"))})),
               c.zero());
-    EXPECT_EQ(c.simplify(emStirling.endpointTerm),
+    EXPECT_EQ(c.simplify(emStirling.endpoint_term),
               c.simplify(parseExpr(c, "1/2*log(n)")));
-    EXPECT_EQ(c.simplify(emStirling.bernoulliTerms),
+    EXPECT_EQ(c.simplify(emStirling.bernoulli_terms),
               c.simplify(parseExpr(c, "1/12*(n^(-1) - 1)")));
 }
 
 } // namespace
-} // namespace numkit::cas
+} // namespace keel::cas

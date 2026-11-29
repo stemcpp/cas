@@ -1,9 +1,10 @@
 #include <keel/core.h>
-#include <keel/cas/poly/algebraic.hpp>
+#include "keel/cas/poly/algebraic.h"
 
 #include <string>
 
 #include <gtest/gtest.h>
+#include "cas_internal.h"
 
 namespace {
 
@@ -35,7 +36,7 @@ UPoly rndPoly(keel::u64 &state, int maxDeg)
     for (int i = 0; i < deg; ++i)
         cs.push_back(rr(state, 6));
     Rational lc = rr(state, 5);
-    if (lc.isZero())
+    if (lc.is_zero())
         lc = Rational(keel::i64{1});
     cs.push_back(lc);
     return UPoly(std::move(cs));
@@ -45,24 +46,24 @@ UPoly rndPoly(keel::u64 &state, int maxDeg)
 
 TEST(AlgebraicConstruction, CanonicalForms)
 {
-    EXPECT_TRUE(Algebraic().isRational());
-    EXPECT_EQ(Algebraic().rationalValue(), Rational(keel::i64{0}));
+    EXPECT_TRUE(Algebraic().is_rational());
+    EXPECT_EQ(Algebraic().rational_value(), Rational(keel::i64{0}));
     const Algebraic half(Rational(keel::i64{1}, BigInt(2)));
-    EXPECT_TRUE(half.isRational());
-    EXPECT_EQ(half.rationalValue(), Rational(keel::i64{1}, BigInt(2)));
+    EXPECT_TRUE(half.is_rational());
+    EXPECT_EQ(half.rational_value(), Rational(keel::i64{1}, BigInt(2)));
 
     // Linear polynomials normalize to exact rationals.
     const keel::Array<Algebraic> lin =
-        Algebraic::realRoots(UPoly(keel::Array<Rational>{
+        Algebraic::real_roots(UPoly(keel::Array<Rational>{
             Rational(keel::i64{3}), Rational(keel::i64{-2})}));
     ASSERT_EQ(lin.size(), 1u);
-    EXPECT_TRUE(lin[0].isRational());
-    EXPECT_EQ(lin[0].rationalValue(), Rational(keel::i64{3}, BigInt(2)));
+    EXPECT_TRUE(lin[0].is_rational());
+    EXPECT_EQ(lin[0].rational_value(), Rational(keel::i64{3}, BigInt(2)));
 }
 
 TEST(AlgebraicSqrt2, RootsSignsAndOrder)
 {
-    const keel::Array<Algebraic> roots = Algebraic::realRoots(
+    const keel::Array<Algebraic> roots = Algebraic::real_roots(
         UPoly(keel::Array<Rational>{Rational(keel::i64{-2}), Rational(keel::i64{0}),
                                     Rational(keel::i64{1})}));
     ASSERT_EQ(roots.size(), 2u);
@@ -82,10 +83,10 @@ TEST(AlgebraicSqrt2, RootsSignsAndOrder)
 TEST(AlgebraicEquality, AcrossRepresentations)
 {
     // sqrt(2) defined by x^2 - 2 and by x^4 - 4 (positive roots).
-    const keel::Array<Algebraic> a = Algebraic::realRoots(
+    const keel::Array<Algebraic> a = Algebraic::real_roots(
         UPoly(keel::Array<Rational>{Rational(keel::i64{-2}), Rational(keel::i64{0}),
                                     Rational(keel::i64{1})}));
-    const keel::Array<Algebraic> b = Algebraic::realRoots(
+    const keel::Array<Algebraic> b = Algebraic::real_roots(
         UPoly(keel::Array<Rational>{Rational(keel::i64{-4}), Rational(keel::i64{0}),
                                     Rational(keel::i64{0}), Rational(keel::i64{0}),
                                     Rational(keel::i64{1})}));
@@ -97,7 +98,7 @@ TEST(AlgebraicEquality, AcrossRepresentations)
 
     // sqrt(2) inside a larger squarefree polynomial (x^2 - 2)(x - 5)
     // = x^3 - 5x^2 - 2x + 10.
-    const keel::Array<Algebraic> c = Algebraic::realRoots(
+    const keel::Array<Algebraic> c = Algebraic::real_roots(
         UPoly(keel::Array<Rational>{Rational(keel::i64{10}), Rational(keel::i64{-2}),
                                     Rational(keel::i64{-5}), Rational(keel::i64{1})}));
     ASSERT_EQ(c.size(), 3u); // -sqrt2, sqrt2, 5
@@ -110,10 +111,10 @@ TEST(AlgebraicEquality, AcrossRepresentations)
 
 TEST(AlgebraicDistinct, Sqrt2VsSqrt3)
 {
-    const keel::Array<Algebraic> s2 = Algebraic::realRoots(
+    const keel::Array<Algebraic> s2 = Algebraic::real_roots(
         UPoly(keel::Array<Rational>{Rational(keel::i64{-2}), Rational(keel::i64{0}),
                                     Rational(keel::i64{1})}));
-    const keel::Array<Algebraic> s3 = Algebraic::realRoots(
+    const keel::Array<Algebraic> s3 = Algebraic::real_roots(
         UPoly(keel::Array<Rational>{Rational(keel::i64{-3}), Rational(keel::i64{0}),
                                     Rational(keel::i64{1})}));
     EXPECT_LT(Algebraic::compare(s2[1], s3[1]), 0); // sqrt2 < sqrt3
@@ -128,11 +129,11 @@ TEST(AlgebraicProperty, OrderingAndCrossRepresentation)
     for (int iter = 0; iter < 1000; ++iter) {
         const UPoly p = rndPoly(state, 5);
         const UPoly q = rndPoly(state, 3);
-        if (q.isConst())
+        if (q.is_const())
             continue;
-        const keel::Array<Algebraic> rp = Algebraic::realRoots(p);
-        const keel::Array<Algebraic> rq = Algebraic::realRoots(q);
-        const keel::Array<Algebraic> rpq = Algebraic::realRoots(p * q);
+        const keel::Array<Algebraic> rp = Algebraic::real_roots(p);
+        const keel::Array<Algebraic> rq = Algebraic::real_roots(q);
+        const keel::Array<Algebraic> rpq = Algebraic::real_roots(p * q);
         if (rp.empty() && rq.empty())
             continue;
 
@@ -169,7 +170,7 @@ TEST(AlgebraicProperty, SignAndApproxConsistent)
     keel::u64 state = 0xB16B00B5E5ULL;
     for (int iter = 0; iter < 1000; ++iter) {
         const UPoly p = rndPoly(state, 4);
-        const keel::Array<Algebraic> roots = Algebraic::realRoots(p);
+        const keel::Array<Algebraic> roots = Algebraic::real_roots(p);
         for (const Algebraic &r : roots) {
             const int s = r.sign();
             const double v = r.approx();

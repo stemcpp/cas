@@ -1,18 +1,20 @@
 #include "keel/core.h"
 #include "keel/algo.h"
 #include "keel/math.h"
-#include "keel/cas/core/symsolve.hpp"
+#include "keel/cas/core/symsolve.h"
 
-#include "keel/cas/core/simplify.hpp"
-#include "keel/cas/integrate/ratint.hpp"
-#include "keel/cas/linalg/symmatrix.hpp"
-#include "keel/cas/poly/groebner.hpp"
-#include "keel/cas/poly/sturm.hpp"
-#include "keel/cas/poly/upoly.hpp"
-#include "keel/cas/poly/zassenhaus.hpp"
+#include "keel/cas/core/simplify.h"
+#include "keel/cas/integrate/ratint.h"
+#include "keel/cas/linalg/symmatrix.h"
+#include "keel/cas/poly/groebner.h"
+#include "keel/cas/poly/sturm.h"
+#include "keel/cas/poly/upoly.h"
+#include "keel/cas/poly/zassenhaus.h"
 
 #include "keel/array.h"
 #include "keel/string.h"
+
+#include "cas_internal.h"
 
 namespace keel::cas {
 
@@ -22,16 +24,16 @@ bool checkSolveBudget(const Ctx &c, Budget *budget)
 {
     if (!budget)
         return true;
-    return budget->step() && budget->recordArenaBytes(c.nodeCount() * 32);
+    return budget->step() && budget->record_arena_bytes(c.node_count() * 32);
 }
 
 bool mentionsVar(const Ctx &c, Expr e, Expr var)
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
     if (e == var)
         return true;
-    for (keel::usize i = 0; i < c.childCount(e); ++i)
+    for (keel::usize i = 0; i < c.child_count(e); ++i)
         if (mentionsVar(c, c.child(e, i), var))
             return true;
     return false;
@@ -39,24 +41,24 @@ bool mentionsVar(const Ctx &c, Expr e, Expr var)
 
 keel::usize countVarOccurrences(const Ctx &c, Expr e, Expr var)
 {
-    if (e.isNull())
+    if (e.is_null())
         return 0;
     if (e == var)
         return 1;
     keel::usize count = 0;
-    for (keel::usize i = 0; i < c.childCount(e); ++i)
+    for (keel::usize i = 0; i < c.child_count(e); ++i)
         count += countVarOccurrences(c, c.child(e, i), var);
     return count;
 }
 
 bool isZeroAfterSimplify(Ctx &c, Expr e)
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
-    if (c.isZero(e))
+    if (c.is_zero(e))
         return true;
     const Expr s = c.simplify(e);
-    return !s.isNull() && c.isZero(s);
+    return !s.is_null() && c.is_zero(s);
 }
 
 // Symbolic n-th root of `rhs` (for n >= 2):
@@ -66,9 +68,9 @@ bool isZeroAfterSimplify(Ctx &c, Expr e)
 Expr nthRootSymbolic(Ctx &c, Expr rhs, keel::i64 n)
 {
     rhs = c.simplify(rhs);
-    if (rhs.isNull() || n <= 1)
+    if (rhs.is_null() || n <= 1)
         return rhs;
-    if (c.isZero(rhs) || rhs == c.one())
+    if (c.is_zero(rhs) || rhs == c.one())
         return rhs;
     if (c.kind(rhs) != NodeKind::Pow && c.kind(rhs) != NodeKind::Number) {
         // Check if expanding & factoring in a single parameter symbol yields a
@@ -76,64 +78,64 @@ Expr nthRootSymbolic(Ctx &c, Expr rhs, keel::i64 n)
         Expr singleSym;
         bool oneSym = true;
         auto findSym = [&](auto &self, Expr cur) -> void {
-            if (cur.isNull() || !oneSym)
+            if (cur.is_null() || !oneSym)
                 return;
             if (c.kind(cur) == NodeKind::Symbol) {
-                if (singleSym.isNull())
+                if (singleSym.is_null())
                     singleSym = cur;
                 else if (!(singleSym == cur))
                     oneSym = false;
                 return;
             }
-            for (keel::usize i = 0; i < c.childCount(cur); ++i)
+            for (keel::usize i = 0; i < c.child_count(cur); ++i)
                 self(self, c.child(cur, i));
         };
         findSym(findSym, rhs);
-        if (oneSym && !singleSym.isNull()) {
+        if (oneSym && !singleSym.is_null()) {
             Expr fac;
-            if (factorExpr(c, c.expand(rhs), singleSym, fac) && !fac.isNull())
+            if (detail::factor_expr_into(c, c.expand(rhs), singleSym, fac) && !fac.is_null())
                 rhs = fac;
         }
     }
     if (c.kind(rhs) == NodeKind::Pow &&
         c.kind(c.child(rhs, 1)) == NodeKind::Number &&
-        c.numberValue(c.child(rhs, 1)) == Rational(n)) {
+        c.number_value(c.child(rhs, 1)) == Rational(n)) {
         return c.child(rhs, 0);
     }
     if (c.kind(rhs) == NodeKind::Mul) {
         bool hasExactPowerChild = false;
-        for (keel::usize i = 0; i < c.childCount(rhs); ++i) {
+        for (keel::usize i = 0; i < c.child_count(rhs); ++i) {
             const Expr ch = c.child(rhs, i);
             if (c.kind(ch) == NodeKind::Pow &&
                 c.kind(c.child(ch, 1)) == NodeKind::Number &&
-                c.numberValue(c.child(ch, 1)) == Rational(n)) {
+                c.number_value(c.child(ch, 1)) == Rational(n)) {
                 hasExactPowerChild = true;
                 break;
             }
         }
         if (hasExactPowerChild) {
             keel::Array<Expr> parts;
-            for (keel::usize i = 0; i < c.childCount(rhs); ++i)
+            for (keel::usize i = 0; i < c.child_count(rhs); ++i)
                 parts.push_back(nthRootSymbolic(c, c.child(rhs, i), n));
             return c.simplify(c.mul(parts));
         }
     }
     if (n == 2 && c.kind(rhs) == NodeKind::Number &&
-        c.numberValue(rhs).signum() > 0) {
-        const Rational &d = c.numberValue(rhs);
+        c.number_value(rhs).signum() > 0) {
+        const Rational &d = c.number_value(rhs);
         const BigInt nq = d.num() * d.den();
         BigInt exactRoot;
-        if (nq.sqrtExact(exactRoot))
+        if (detail::sqrt_exact_into(nq, exactRoot))
             return c.number(Rational(exactRoot, d.den()));
-        if (nq.bitLength() <= 64 && nq > BigInt(1)) {
+        if (nq.bit_length() <= 64 && nq > BigInt(1)) {
             BigInt sqOut(1), rem(1);
-            for (const auto &pe : BigInt::factorize(nq)) {
-                const keel::i32 half = pe.second / 2;
-                const keel::i32 odd = pe.second % 2;
+            for (const auto &pe : detail::factorize_or_empty(nq)) {
+                const keel::i32 half = pe.exponent / 2;
+                const keel::i32 odd = pe.exponent % 2;
                 if (half > 0)
-                    sqOut *= BigInt::powUInt(pe.first, keel::as<keel::u64>(half));
+                    sqOut *= BigInt::pow_u64(pe.prime, keel::as<keel::u64>(half));
                 if (odd > 0)
-                    rem *= pe.first;
+                    rem *= pe.prime;
             }
             return c.mul({c.number(Rational(sqOut, d.den())),
                           c.pow(c.number(Rational(rem, BigInt(1))),
@@ -145,10 +147,10 @@ Expr nthRootSymbolic(Ctx &c, Expr rhs, keel::i64 n)
 
 void addUniqueRoot(Ctx &c, keel::Array<Expr> &roots, Expr cand)
 {
-    if (cand.isNull())
+    if (cand.is_null())
         return;
     const Expr s = c.simplify(cand);
-    if (s.isNull())
+    if (s.is_null())
         return;
     for (const Expr &r : roots) {
         if (r == s || isZeroAfterSimplify(c, c.add({r, c.neg(s)})))
@@ -161,7 +163,7 @@ void addUniqueRoot(Ctx &c, keel::Array<Expr> &roots, Expr cand)
 // (`Pow(0, negative)` or `log(0)`).
 bool hasPoleAt(Ctx &c, Expr e, Expr var, Expr root)
 {
-    if (e.isNull())
+    if (e.is_null())
         return true;
     if (e == var)
         return false;
@@ -171,11 +173,11 @@ bool hasPoleAt(Ctx &c, Expr e, Expr var, Expr root)
     case NodeKind::RootOf:
         return false;
     case NodeKind::Func: {
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             if (hasPoleAt(c, c.child(e, i), var, root))
                 return true;
         }
-        if (c.funcName(e) == "log" && c.childCount(e) == 1) {
+        if (c.func_name(e) == "log" && c.child_count(e) == 1) {
             const Expr subArg = c.subs(c.child(e, 0), var, root);
             if (isZeroAfterSimplify(c, subArg))
                 return true;
@@ -188,7 +190,7 @@ bool hasPoleAt(Ctx &c, Expr e, Expr var, Expr root)
             return true;
         const Expr ex = c.child(e, 1);
         if (c.kind(ex) == NodeKind::Number &&
-            c.numberValue(ex).signum() <= 0) {
+            c.number_value(ex).signum() <= 0) {
             const Expr subBase = c.subs(c.child(e, 0), var, root);
             if (isZeroAfterSimplify(c, subBase))
                 return true;
@@ -197,7 +199,7 @@ bool hasPoleAt(Ctx &c, Expr e, Expr var, Expr root)
     }
     case NodeKind::Add:
     case NodeKind::Mul:
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             if (hasPoleAt(c, c.child(e, i), var, root))
                 return true;
         return false;
@@ -213,7 +215,7 @@ bool extractPolyCoeffsInVar(Ctx &c, Expr poly, Expr var, keel::i32 maxDeg,
                             keel::Array<Expr> &coeffs)
 {
     const Expr expd = c.expand(poly);
-    if (expd.isNull())
+    if (expd.is_null())
         return false;
     if (!mentionsVar(c, expd, var)) {
         coeffs = {c.simplify(expd)};
@@ -235,9 +237,9 @@ bool extractPolyCoeffsInVar(Ctx &c, Expr poly, Expr var, keel::i32 maxDeg,
         }
         if (c.kind(term) == NodeKind::Pow && c.child(term, 0) == var &&
             c.kind(c.child(term, 1)) == NodeKind::Number) {
-            const Rational &rv = c.numberValue(c.child(term, 1));
+            const Rational &rv = c.number_value(c.child(term, 1));
             keel::i64 k = 0;
-            if (rv.den() == BigInt(1) && rv.num().fitsInt64(k) && k >= 0 &&
+            if (rv.den() == BigInt(1) && detail::fits_i64_into(rv.num(), k) && k >= 0 &&
                 k <= maxDeg) {
                 buckets[keel::as<keel::usize>(k)].push_back(c.one());
                 return true;
@@ -247,7 +249,7 @@ bool extractPolyCoeffsInVar(Ctx &c, Expr poly, Expr var, keel::i32 maxDeg,
         if (c.kind(term) == NodeKind::Mul) {
             keel::i64 deg = 0;
             keel::Array<Expr> cofactors;
-            for (keel::usize i = 0; i < c.childCount(term); ++i) {
+            for (keel::usize i = 0; i < c.child_count(term); ++i) {
                 const Expr f = c.child(term, i);
                 if (!mentionsVar(c, f, var)) {
                     cofactors.push_back(f);
@@ -255,9 +257,9 @@ bool extractPolyCoeffsInVar(Ctx &c, Expr poly, Expr var, keel::i32 maxDeg,
                     deg += 1;
                 } else if (c.kind(f) == NodeKind::Pow && c.child(f, 0) == var &&
                            c.kind(c.child(f, 1)) == NodeKind::Number) {
-                    const Rational &rv = c.numberValue(c.child(f, 1));
+                    const Rational &rv = c.number_value(c.child(f, 1));
                     keel::i64 k = 0;
-                    if (rv.den() == BigInt(1) && rv.num().fitsInt64(k) &&
+                    if (rv.den() == BigInt(1) && detail::fits_i64_into(rv.num(), k) &&
                         k >= 0) {
                         deg += k;
                     } else {
@@ -277,7 +279,7 @@ bool extractPolyCoeffsInVar(Ctx &c, Expr poly, Expr var, keel::i32 maxDeg,
     };
 
     if (c.kind(expd) == NodeKind::Add) {
-        for (keel::usize i = 0; i < c.childCount(expd); ++i)
+        for (keel::usize i = 0; i < c.child_count(expd); ++i)
             if (!processTerm(c.child(expd, i)))
                 return false;
     } else {
@@ -307,38 +309,38 @@ bool solveSingleOccurrence(Ctx &c, Expr lhs, Expr rhs, Expr var,
     }
     switch (c.kind(lhs)) {
     case NodeKind::Add: {
-        keel::usize varIdx = c.childCount(lhs);
+        keel::usize varIdx = c.child_count(lhs);
         keel::Array<Expr> rest;
-        for (keel::usize i = 0; i < c.childCount(lhs); ++i) {
+        for (keel::usize i = 0; i < c.child_count(lhs); ++i) {
             const Expr ch = c.child(lhs, i);
             if (mentionsVar(c, ch, var)) {
-                if (varIdx != c.childCount(lhs))
+                if (varIdx != c.child_count(lhs))
                     return false;
                 varIdx = i;
             } else {
                 rest.push_back(ch);
             }
         }
-        if (varIdx == c.childCount(lhs))
+        if (varIdx == c.child_count(lhs))
             return false;
         const Expr newRhs =
             c.simplify(c.add({rhs, c.neg(c.add(rest))}));
         return solveSingleOccurrence(c, c.child(lhs, varIdx), newRhs, var, out);
     }
     case NodeKind::Mul: {
-        keel::usize varIdx = c.childCount(lhs);
+        keel::usize varIdx = c.child_count(lhs);
         keel::Array<Expr> rest;
-        for (keel::usize i = 0; i < c.childCount(lhs); ++i) {
+        for (keel::usize i = 0; i < c.child_count(lhs); ++i) {
             const Expr ch = c.child(lhs, i);
             if (mentionsVar(c, ch, var)) {
-                if (varIdx != c.childCount(lhs))
+                if (varIdx != c.child_count(lhs))
                     return false;
                 varIdx = i;
             } else {
                 rest.push_back(ch);
             }
         }
-        if (varIdx == c.childCount(lhs))
+        if (varIdx == c.child_count(lhs))
             return false;
         const Expr factor = c.simplify(c.mul(rest));
         if (isZeroAfterSimplify(c, factor))
@@ -351,9 +353,9 @@ bool solveSingleOccurrence(Ctx &c, Expr lhs, Expr rhs, Expr var,
         const Expr exp = c.child(lhs, 1);
         if (mentionsVar(c, base, var) && !mentionsVar(c, exp, var)) {
             if (c.kind(exp) == NodeKind::Number) {
-                const Rational &re = c.numberValue(exp);
+                const Rational &re = c.number_value(exp);
                 keel::i64 p = 0, q = 0;
-                if (!re.num().fitsInt64(p) || !re.den().fitsInt64(q) || p == 0)
+                if (!detail::fits_i64_into(re.num(), p) || !detail::fits_i64_into(re.den(), q) || p == 0)
                     return false;
                 if (isZeroAfterSimplify(c, rhs)) {
                     if (p < 0)
@@ -363,7 +365,7 @@ bool solveSingleOccurrence(Ctx &c, Expr lhs, Expr rhs, Expr var,
                 const Rational invExp = Rational(keel::i64{1}) / re;
                 if (keel::abs(p) % 2 == 0) {
                     if (c.kind(rhs) == NodeKind::Number &&
-                        c.numberValue(rhs).signum() < 0) {
+                        c.number_value(rhs).signum() < 0) {
                         return true; // no real root of u^(2m) = negative
                     }
                     const Expr rootPos =
@@ -376,7 +378,7 @@ bool solveSingleOccurrence(Ctx &c, Expr lhs, Expr rhs, Expr var,
                 }
                 Expr rootVal;
                 if (c.kind(rhs) == NodeKind::Number &&
-                    c.numberValue(rhs).signum() < 0) {
+                    c.number_value(rhs).signum() < 0) {
                     rootVal = c.neg(
                         (q == 1 && p > 0)
                             ? nthRootSymbolic(c, c.neg(rhs), p)
@@ -400,14 +402,14 @@ bool solveSingleOccurrence(Ctx &c, Expr lhs, Expr rhs, Expr var,
         return false;
     }
     case NodeKind::Func: {
-        if (c.childCount(lhs) != 1)
+        if (c.child_count(lhs) != 1)
             return false;
-        const keel::String &fn = c.funcName(lhs);
+        const keel::StringRef fn = c.func_name(lhs);
         const Expr arg = c.child(lhs, 0);
         if (fn == "exp") {
             if (isZeroAfterSimplify(c, rhs) ||
                 (c.kind(rhs) == NodeKind::Number &&
-                 c.numberValue(rhs).signum() < 0))
+                 c.number_value(rhs).signum() < 0))
                 return true; // exp(u) > 0 on R
             return solveSingleOccurrence(c, arg, c.simplify(c.func("log", rhs)),
                                          var, out);
@@ -418,7 +420,7 @@ bool solveSingleOccurrence(Ctx &c, Expr lhs, Expr rhs, Expr var,
         }
         if (fn == "sqrt") {
             if (c.kind(rhs) == NodeKind::Number &&
-                c.numberValue(rhs).signum() < 0)
+                c.number_value(rhs).signum() < 0)
                 return true;
             return solveSingleOccurrence(
                 c, arg, c.simplify(c.pow(rhs, c.number(keel::i64{2}))), var,
@@ -478,7 +480,7 @@ void solveQuadraticCoeffs(Ctx &c, Expr c0, Expr c1, Expr c2,
     const Expr two = c.number(keel::i64{2});
     const Expr disc = c.simplify(
         c.add({c.pow(c1, two), c.neg(c.mul({four, c2, c0}))}));
-    if (c.kind(disc) == NodeKind::Number && c.numberValue(disc).signum() < 0)
+    if (c.kind(disc) == NodeKind::Number && c.number_value(disc).signum() < 0)
         return; // complex conjugate pair (no real roots)
     const Expr twoA = c.mul({two, c2});
     if (isZeroAfterSimplify(c, disc)) {
@@ -531,19 +533,19 @@ void solvePolyCoeffs(Ctx &c, keel::ArrayRef<Expr> coeffsIn,
     }
     if (pureBinomial) {
         const Expr rhs = c.simplify(c.div(c.neg(coeffs[0]), coeffs[deg]));
-        if (rhs.isNull())
+        if (rhs.is_null())
             return;
         const Rational invD(keel::i64{1}, BigInt(keel::as<keel::i64>(deg)));
         if (deg % 2 == 0) {
             if (c.kind(rhs) == NodeKind::Number &&
-                c.numberValue(rhs).signum() < 0)
+                c.number_value(rhs).signum() < 0)
                 return;
             const Expr rPos = c.simplify(c.pow(rhs, c.number(invD)));
             addUniqueRoot(c, out, c.neg(rPos));
             addUniqueRoot(c, out, rPos);
         } else {
             if (c.kind(rhs) == NodeKind::Number &&
-                c.numberValue(rhs).signum() < 0) {
+                c.number_value(rhs).signum() < 0) {
                 addUniqueRoot(
                     c, out,
                     c.neg(c.simplify(c.pow(c.neg(rhs), c.number(invD)))));
@@ -561,7 +563,7 @@ void solvePolyCoeffs(Ctx &c, keel::ArrayRef<Expr> coeffsIn,
         solveQuadraticCoeffs(c, coeffs[0], coeffs[2], coeffs[4], uRoots);
         const Expr half = c.number(Rational(keel::i64{1}, BigInt(2)));
         for (const Expr &u : uRoots) {
-            if (c.kind(u) == NodeKind::Number && c.numberValue(u).signum() < 0)
+            if (c.kind(u) == NodeKind::Number && c.number_value(u).signum() < 0)
                 continue;
             if (isZeroAfterSimplify(c, u)) {
                 addUniqueRoot(c, out, c.zero());
@@ -576,21 +578,21 @@ void solvePolyCoeffs(Ctx &c, keel::ArrayRef<Expr> coeffsIn,
 
 void collectAllSymbols(const Ctx &c, Expr e, keel::Array<Expr> &syms)
 {
-    if (e.isNull())
+    if (e.is_null())
         return;
     if (c.kind(e) == NodeKind::Symbol) {
         if (keel::find(syms.begin(), syms.end(), e) == syms.end())
             syms.push_back(e);
         return;
     }
-    for (keel::usize i = 0; i < c.childCount(e); ++i)
+    for (keel::usize i = 0; i < c.child_count(e); ++i)
         collectAllSymbols(c, c.child(e, i), syms);
 }
 
 void solveRaw(Ctx &c, Expr e, Expr var, Budget *budget,
               keel::Array<Expr> &candidates)
 {
-    if (e.isNull() || !checkSolveBudget(c, budget))
+    if (e.is_null() || !checkSolveBudget(c, budget))
         return;
     if (!mentionsVar(c, e, var))
         return;
@@ -598,19 +600,19 @@ void solveRaw(Ctx &c, Expr e, Expr var, Budget *budget,
     // 1. Product of factors: solve each factor independently.
     if (c.kind(e) == NodeKind::Mul) {
         bool solvedAllFactors = true;
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             const Expr ch = c.child(e, i);
             if (!mentionsVar(c, ch, var))
                 continue;
             if (c.kind(ch) == NodeKind::Pow &&
                 c.kind(c.child(ch, 1)) == NodeKind::Number &&
-                c.numberValue(c.child(ch, 1)).signum() < 0) {
+                c.number_value(c.child(ch, 1)).signum() < 0) {
                 solvedAllFactors = false;
                 break;
             }
         }
-        if (solvedAllFactors && c.childCount(e) >= 2) {
-            for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        if (solvedAllFactors && c.child_count(e) >= 2) {
+            for (keel::usize i = 0; i < c.child_count(e); ++i) {
                 const Expr ch = c.child(e, i);
                 if (mentionsVar(c, ch, var))
                     solveRaw(c, ch, var, budget, candidates);
@@ -629,15 +631,15 @@ void solveRaw(Ctx &c, Expr e, Expr var, Budget *budget,
     }
 
     // 3. Normalize as rational expression and extract numerator if denominator-heavy.
-    const Expr rat = simplifyRationalExpr(c, e);
-    Expr numExpr = rat.isNull() ? e : rat;
+    const Expr rat = simplify_rational_expr(c, e);
+    Expr numExpr = rat.is_null() ? e : rat;
     if (c.kind(numExpr) == NodeKind::Mul) {
         keel::Array<Expr> numFactors;
-        for (keel::usize i = 0; i < c.childCount(numExpr); ++i) {
+        for (keel::usize i = 0; i < c.child_count(numExpr); ++i) {
             const Expr ch = c.child(numExpr, i);
             if (c.kind(ch) == NodeKind::Pow &&
                 c.kind(c.child(ch, 1)) == NodeKind::Number &&
-                c.numberValue(c.child(ch, 1)).signum() < 0) {
+                c.number_value(c.child(ch, 1)).signum() < 0) {
                 continue;
             }
             numFactors.push_back(ch);
@@ -650,11 +652,11 @@ void solveRaw(Ctx &c, Expr e, Expr var, Budget *budget,
     collectAllSymbols(c, numExpr, syms);
     if (syms.size() == 1 && syms[0] == var) {
         UPoly upN, upD;
-        if (toRational(c, numExpr, var, upN, upD) && upD.isConst() &&
-            !upN.isZero()) {
-            UPoly sq = upN.squarefreePart();
-            sq.makeMonic();
-            const keel::Array<UPoly> factors = factorOverQ(sq, budget);
+        if (detail::to_rational_into(c, numExpr, var, upN, upD) && upD.is_const() &&
+            !upN.is_zero()) {
+            UPoly sq = upN.squarefree_part();
+            sq.make_monic();
+            const keel::Array<UPoly> factors = factor_over_q(sq, budget);
             for (const UPoly &f : factors) {
                 if (f.deg() == 1) {
                     addUniqueRoot(c, candidates,
@@ -663,18 +665,18 @@ void solveRaw(Ctx &c, Expr e, Expr var, Budget *budget,
                     solveQuadraticCoeffs(c, c.number(f.coeff(0)),
                                          c.number(f.coeff(1)),
                                          c.number(f.coeff(2)), candidates);
-                } else if (f.deg() == 4 && f.coeff(1).isZero() &&
-                           f.coeff(3).isZero()) {
+                } else if (f.deg() == 4 && f.coeff(1).is_zero() &&
+                           f.coeff(3).is_zero()) {
                     solvePolyCoeffs(c,
                                     {c.number(f.coeff(0)), c.zero(),
                                      c.number(f.coeff(2)), c.zero(),
                                      c.number(f.coeff(4))},
                                     candidates);
                 } else if (f.deg() >= 3) {
-                    const keel::Array<RootInterval> ivs = isolateRealRoots(f);
+                    const keel::Array<RootInterval> ivs = isolate_real_roots(f);
                     for (keel::usize idx = 0; idx < ivs.size(); ++idx) {
                         addUniqueRoot(c, candidates,
-                                      c.rootOf(f.coeffs().clone(), keel::as<keel::i32>(idx)));
+                                      c.root_of(f.coeffs(), keel::as<keel::i32>(idx)));
                     }
                 }
             }
@@ -691,10 +693,10 @@ void solveRaw(Ctx &c, Expr e, Expr var, Budget *budget,
 
 } // namespace
 
-keel::Array<Expr> solveSymbolic(Ctx &c, Expr eqn, Expr var, Budget *budget)
+keel::Array<Expr> solve_symbolic(Ctx &c, Expr eqn, Expr var, Budget *budget)
 {
     keel::Array<Expr> raw;
-    if (eqn.isNull() || var.isNull())
+    if (eqn.is_null() || var.is_null())
         return raw;
     solveRaw(c, eqn, var, budget, raw);
 
@@ -709,25 +711,25 @@ keel::Array<Expr> solveSymbolic(Ctx &c, Expr eqn, Expr var, Budget *budget)
     return valid;
 }
 
-keel::Array<keel::Pair<Expr, Expr>> solveSystem2(Ctx &c, Expr eq1, Expr eq2,
+keel::Array<keel::Pair<Expr, Expr>> solve_system_2(Ctx &c, Expr eq1, Expr eq2,
                                                 Expr x, Expr y, Budget *budget)
 {
     keel::Array<keel::Pair<Expr, Expr>> solutions;
-    if (eq1.isNull() || eq2.isNull() || x.isNull() || y.isNull())
+    if (eq1.is_null() || eq2.is_null() || x.is_null() || y.is_null())
         return solutions;
 
     // Extract numerators of eq1 and eq2.
     auto numeratorPart = [&](Expr e) -> Expr {
-        const Expr rat = simplifyRationalExpr(c, e);
-        const Expr src = rat.isNull() ? e : rat;
+        const Expr rat = simplify_rational_expr(c, e);
+        const Expr src = rat.is_null() ? e : rat;
         if (c.kind(src) != NodeKind::Mul)
             return src;
         keel::Array<Expr> numFactors;
-        for (keel::usize i = 0; i < c.childCount(src); ++i) {
+        for (keel::usize i = 0; i < c.child_count(src); ++i) {
             const Expr ch = c.child(src, i);
             if (c.kind(ch) == NodeKind::Pow &&
                 c.kind(c.child(ch, 1)) == NodeKind::Number &&
-                c.numberValue(c.child(ch, 1)).signum() < 0)
+                c.number_value(c.child(ch, 1)).signum() < 0)
                 continue;
             numFactors.push_back(ch);
         }
@@ -751,10 +753,10 @@ keel::Array<keel::Pair<Expr, Expr>> solveSystem2(Ctx &c, Expr eq1, Expr eq2,
     keel::Array<Expr> xCandidates;
     if (m == 0) {
         // F depends only on x: solve F(x) == 0 directly.
-        xCandidates = solveSymbolic(c, F, x, budget);
+        xCandidates = solve_symbolic(c, F, x, budget);
     } else if (n == 0) {
         // G depends only on x: solve G(x) == 0 directly.
-        xCandidates = solveSymbolic(c, G, x, budget);
+        xCandidates = solve_symbolic(c, G, x, budget);
     } else {
         // Build the (m + n) x (m + n) Sylvester matrix Sylv_y(F, G):
         //   - First `n` rows: shifted coefficients of F (from degree m down to 0)
@@ -775,10 +777,10 @@ keel::Array<keel::Pair<Expr, Expr>> solveSystem2(Ctx &c, Expr eq1, Expr eq2,
                     bCoeffs[keel::as<keel::usize>(n - k)];
             }
         }
-        const Expr resX = det(c, Sylv, budget);
-        if (resX.isNull())
+        const Expr resX = detail::expr_or_null(det(c, Sylv, budget));
+        if (resX.is_null())
             return solutions;
-        xCandidates = solveSymbolic(c, resX, x, budget);
+        xCandidates = solve_symbolic(c, resX, x, budget);
     }
 
     // Back-substitute each x_i into F(x_i, y) = 0 and G(x_i, y) = 0, and
@@ -788,8 +790,8 @@ keel::Array<keel::Pair<Expr, Expr>> solveSystem2(Ctx &c, Expr eq1, Expr eq2,
             break;
         const Expr Fy = c.simplify(c.subs(F, x, xVal));
         const Expr Gy = c.simplify(c.subs(G, x, xVal));
-        keel::Array<Expr> yCands = solveSymbolic(c, Fy, y, budget);
-        const keel::Array<Expr> yCands2 = solveSymbolic(c, Gy, y, budget);
+        keel::Array<Expr> yCands = solve_symbolic(c, Fy, y, budget);
+        const keel::Array<Expr> yCands2 = solve_symbolic(c, Gy, y, budget);
         for (const Expr &yc : yCands2)
             addUniqueRoot(c, yCands, yc);
 
@@ -820,16 +822,16 @@ namespace {
 
 Expr extractNumeratorExpr(Ctx &c, Expr e)
 {
-    const Expr rat = simplifyRationalExpr(c, e);
-    const Expr src = rat.isNull() ? e : rat;
+    const Expr rat = simplify_rational_expr(c, e);
+    const Expr src = rat.is_null() ? e : rat;
     if (c.kind(src) != NodeKind::Mul)
         return src;
     keel::Array<Expr> numFactors;
-    for (keel::usize i = 0; i < c.childCount(src); ++i) {
+    for (keel::usize i = 0; i < c.child_count(src); ++i) {
         const Expr ch = c.child(src, i);
         if (c.kind(ch) == NodeKind::Pow &&
             c.kind(c.child(ch, 1)) == NodeKind::Number &&
-            c.numberValue(c.child(ch, 1)).signum() < 0)
+            c.number_value(c.child(ch, 1)).signum() < 0)
             continue;
         numFactors.push_back(ch);
     }
@@ -901,7 +903,7 @@ void backSubstituteLexBasis(Ctx &c, keel::ArrayRef<Expr> basis,
         for (keel::usize j = uIdx + 1; j < vars.size(); ++j)
             spec = c.subs(spec, vars[j], partial[j]);
         spec = c.simplify(spec);
-        if (c.isZero(spec))
+        if (c.is_zero(spec))
             continue;
         bool hasEarlier = false;
         for (keel::i32 j = 0; j < idx; ++j) {
@@ -927,8 +929,8 @@ void backSubstituteLexBasis(Ctx &c, keel::ArrayRef<Expr> basis,
     // Pick the lowest-cost univariate polynomial in `curVar` to solve first.
     auto bestIt = keel::min_element(
         uniPolys.begin(), uniPolys.end(),
-        [&](Expr a, Expr b) { return c.exprCost(a) < c.exprCost(b); });
-    const keel::Array<Expr> roots = solveSymbolic(c, *bestIt, curVar, budget);
+        [&](Expr a, Expr b) { return c.expr_cost(a) < c.expr_cost(b); });
+    const keel::Array<Expr> roots = solve_symbolic(c, *bestIt, curVar, budget);
     for (const Expr &r : roots) {
         bool allVanish = true;
         for (const Expr &up : uniPolys) {
@@ -970,15 +972,15 @@ bool extractAffineRowRec(Ctx &c, Expr e, keel::ArrayRef<Expr> vars,
     if (c.kind(e) == NodeKind::Add) {
         keel::Array<keel::Array<Expr>> colTerms(vars.size());
         keel::Array<Expr> constTerms;
-        for (keel::usize k = 0; k < c.childCount(e); ++k) {
+        for (keel::usize k = 0; k < c.child_count(e); ++k) {
             keel::Array<Expr> subC;
             Expr subK;
             if (!extractAffineRowRec(c, c.child(e, k), vars, subC, subK))
                 return false;
-            if (!c.isZero(subK))
+            if (!c.is_zero(subK))
                 constTerms.push_back(subK);
             for (keel::usize j = 0; j < vars.size(); ++j) {
-                if (!c.isZero(subC[j]))
+                if (!c.is_zero(subC[j]))
                     colTerms[j].push_back(subC[j]);
             }
         }
@@ -990,7 +992,7 @@ bool extractAffineRowRec(Ctx &c, Expr e, keel::ArrayRef<Expr> vars,
     if (c.kind(e) == NodeKind::Mul) {
         keel::Array<Expr> freeFactors;
         Expr varFactor;
-        for (keel::usize k = 0; k < c.childCount(e); ++k) {
+        for (keel::usize k = 0; k < c.child_count(e); ++k) {
             const Expr ch = c.child(e, k);
             bool chMentions = false;
             for (const Expr &v : vars) {
@@ -1002,12 +1004,12 @@ bool extractAffineRowRec(Ctx &c, Expr e, keel::ArrayRef<Expr> vars,
             if (!chMentions) {
                 freeFactors.push_back(ch);
             } else {
-                if (!varFactor.isNull())
+                if (!varFactor.is_null())
                     return false;
                 varFactor = ch;
             }
         }
-        if (varFactor.isNull()) {
+        if (varFactor.is_null()) {
             constOut = e;
             return true;
         }
@@ -1018,9 +1020,9 @@ bool extractAffineRowRec(Ctx &c, Expr e, keel::ArrayRef<Expr> vars,
         const Expr scale = freeFactors.empty()
                                ? c.one()
                                : (freeFactors.size() == 1 ? freeFactors[0] : c.mul(freeFactors));
-        constOut = c.isZero(subK) ? c.zero() : c.mul({scale, subK});
+        constOut = c.is_zero(subK) ? c.zero() : c.mul({scale, subK});
         for (keel::usize j = 0; j < vars.size(); ++j)
-            coeffsOut[j] = c.isZero(subC[j]) ? c.zero() : c.mul({scale, subC[j]});
+            coeffsOut[j] = c.is_zero(subC[j]) ? c.zero() : c.mul({scale, subC[j]});
         return true;
     }
     return false;
@@ -1028,7 +1030,7 @@ bool extractAffineRowRec(Ctx &c, Expr e, keel::ArrayRef<Expr> vars,
 
 } // namespace
 
-keel::Array<keel::Array<Expr>> solveSystem(Ctx &c,
+keel::Array<keel::Array<Expr>> solve_system(Ctx &c,
                                            keel::ArrayRef<Expr> eqs,
                                            keel::ArrayRef<Expr> vars,
                                            Budget *budget)
@@ -1037,11 +1039,11 @@ keel::Array<keel::Array<Expr>> solveSystem(Ctx &c,
     if (eqs.empty() || vars.empty() || !checkSolveBudget(c, budget))
         return solutions;
     for (const Expr &eq : eqs) {
-        if (eq.isNull())
+        if (eq.is_null())
             return solutions;
     }
     for (keel::usize i = 0; i < vars.size(); ++i) {
-        if (vars[i].isNull() || c.kind(vars[i]) != NodeKind::Symbol)
+        if (vars[i].is_null() || c.kind(vars[i]) != NodeKind::Symbol)
             return solutions;
         for (keel::usize j = i + 1; j < vars.size(); ++j) {
             if (vars[i] == vars[j])
@@ -1052,7 +1054,7 @@ keel::Array<keel::Array<Expr>> solveSystem(Ctx &c,
     // 1. Single-variable case
     if (vars.size() == 1) {
         const keel::Array<Expr> roots =
-            solveSymbolic(c, eqs[0], vars[0], budget);
+            solve_symbolic(c, eqs[0], vars[0], budget);
         for (const Expr &r : roots) {
             const keel::Array<Expr> tup = {r};
             if (certifySystemTuple(c, eqs, vars, tup))
@@ -1080,9 +1082,9 @@ keel::Array<keel::Array<Expr>> solveSystem(Ctx &c,
             if (n == 2) {
                 const Expr det = c.add({c.mul({A[0][0], A[1][1]}),
                                         c.neg(c.mul({A[0][1], A[1][0]}))});
-                bool detZero = c.isZero(det);
-                if (!detZero && c.leafCount(det) <= 256)
-                    detZero = c.isZero(c.expand(det));
+                bool detZero = c.is_zero(det);
+                if (!detZero && c.leaf_count(det) <= 256)
+                    detZero = c.is_zero(c.expand(det));
                 if (!detZero) {
                     const Expr num0 = c.add({c.mul({rhs[0], A[1][1]}),
                                              c.neg(c.mul({A[0][1], rhs[1]}))});
@@ -1090,9 +1092,9 @@ keel::Array<keel::Array<Expr>> solveSystem(Ctx &c,
                                              c.neg(c.mul({rhs[0], A[1][0]}))});
                     Expr x0 = c.div(num0, det);
                     Expr x1 = c.div(num1, det);
-                    if (c.leafCount(x0) <= 128)
+                    if (c.leaf_count(x0) <= 128)
                         x0 = c.simplify(x0);
-                    if (c.leafCount(x1) <= 128)
+                    if (c.leaf_count(x1) <= 128)
                         x1 = c.simplify(x1);
                     solutions.push_back(keel::Array<Expr>{x0, x1});
                     return solutions;
@@ -1103,13 +1105,13 @@ keel::Array<keel::Array<Expr>> solveSystem(Ctx &c,
                     keel::usize pivot = n;
                     keel::usize bestCost = static_cast<keel::usize>(-1);
                     for (keel::usize r = col; r < n; ++r) {
-                        if (c.isZero(A[r][col]))
+                        if (c.is_zero(A[r][col]))
                             continue;
-                        if (c.leafCount(A[r][col]) <= 128 && c.isZero(c.expand(A[r][col]))) {
+                        if (c.leaf_count(A[r][col]) <= 128 && c.is_zero(c.expand(A[r][col]))) {
                             A[r][col] = c.zero();
                             continue;
                         }
-                        const keel::usize cost = c.leafCount(A[r][col]);
+                        const keel::usize cost = c.leaf_count(A[r][col]);
                         if (cost < bestCost) {
                             bestCost = cost;
                             pivot = r;
@@ -1125,7 +1127,7 @@ keel::Array<keel::Array<Expr>> solveSystem(Ctx &c,
                     }
                     const Expr piv = A[col][col];
                     for (keel::usize r = col + 1; r < n; ++r) {
-                        if (c.isZero(A[r][col]))
+                        if (c.is_zero(A[r][col]))
                             continue;
                         const Expr factor = c.div(A[r][col], piv);
                         A[r][col] = c.zero();
@@ -1141,11 +1143,11 @@ keel::Array<keel::Array<Expr>> solveSystem(Ctx &c,
                         const keel::usize ui = keel::as<keel::usize>(i);
                         Expr acc = rhs[ui];
                         for (keel::usize k = ui + 1; k < n; ++k) {
-                            if (!c.isZero(A[ui][k]))
+                            if (!c.is_zero(A[ui][k]))
                                 acc = c.add({acc, c.neg(c.mul({A[ui][k], sol[k]}))});
                         }
                         Expr xi = c.div(acc, A[ui][ui]);
-                        if (c.leafCount(xi) <= 128)
+                        if (c.leaf_count(xi) <= 128)
                             xi = c.simplify(xi);
                         sol[ui] = xi;
                     }
@@ -1163,8 +1165,8 @@ keel::Array<keel::Array<Expr>> solveSystem(Ctx &c,
         numEqs.push_back(extractNumeratorExpr(c, eq));
 
     const GroebnerResult gb =
-        groebnerBasis(c, numEqs, vars, MonomialOrder::Lex, budget);
-    if (gb.proved()) {
+        groebner_basis(c, numEqs, vars, MonomialOrder::Lex, budget);
+    if (gb.is_proved()) {
         if (gb.basis.size() == 1 && gb.basis[0] == c.one())
             return solutions; // inconsistent system (<1> unit ideal)
         keel::Array<Expr> partial(vars.size());
@@ -1212,7 +1214,7 @@ keel::Array<keel::Array<Expr>> solveSystem(Ctx &c,
             }
             if (subEqs.empty())
                 break;
-            const auto subSols = solveSystem(c, subEqs, remVars, budget);
+            const auto subSols = solve_system(c, subEqs, remVars, budget);
             for (const auto &subTup : subSols) {
                 Expr valVj = exprForVj;
                 for (keel::usize i = 0; i < remVars.size(); ++i)
@@ -1238,7 +1240,7 @@ keel::Array<keel::Array<Expr>> solveSystem(Ctx &c,
     // 4. 2-variable Sylvester resultant fallback (handles nonlinear systems with symbolic parameters)
     if (vars.size() == 2 && eqs.size() >= 2) {
         const auto pairs =
-            solveSystem2(c, eqs[0], eqs[1], vars[0], vars[1], budget);
+            solve_system_2(c, eqs[0], eqs[1], vars[0], vars[1], budget);
         for (const auto &pr : pairs) {
             const keel::Array<Expr> tup = {pr.first, pr.second};
             if (certifySystemTuple(c, eqs, vars, tup))

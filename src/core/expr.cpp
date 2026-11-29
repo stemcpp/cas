@@ -2,9 +2,11 @@
 #include "keel/core.h"
 #include "keel/format.h"
 #include "keel/math.h"
-#include "keel/cas/core/expr.hpp"
-#include "keel/cas/poly/sturm.hpp"
+#include "keel/cas/core/expr.h"
+#include "keel/cas/poly/sturm.h"
 
+
+#include "cas_internal.h"
 
 namespace keel::cas {
 
@@ -50,6 +52,19 @@ keel::i32 precOf(NodeKind k, const Rational &num)
 
 } // namespace
 
+Ctx::Ctx(Allocator* alloc)
+    : m_alloc(alloc ? alloc : default_allocator())
+    , m_nodes(m_alloc)
+    , m_child_arena(m_alloc)
+    , m_intern_head(m_alloc)
+    , m_intern_next(m_alloc)
+    , m_symbol_ids(m_alloc)
+    , m_func_ids(m_alloc)
+    , m_symbol_names(m_alloc)
+    , m_func_names(m_alloc)
+    , m_rootofs(m_alloc)
+    , m_assumptions(m_alloc) {}
+
 Expr Ctx::number(keel::i64 v)
 {
     return number(Rational(v));
@@ -57,48 +72,49 @@ Expr Ctx::number(keel::i64 v)
 
 Expr Ctx::number(Rational v)
 {
-    return makeNode(NodeKind::Number, 0, {}, v);
+    return make_node(NodeKind::Number, 0, {}, v);
 }
 
-keel::u32 Ctx::internName(keel::StringRef name,
+keel::u32 Ctx::intern_name(keel::StringRef name,
                               keel::HashMap<keel::String, keel::u32> &ids,
                               StableBlocks<keel::String> &names)
 {
     if (const keel::u32 *hit = ids.get(name))
         return *hit;
     const keel::u32 id = keel::as<keel::u32>(names.size());
-    names.push_back(keel::String::from(name));
-    ids.try_insert(keel::String::from(name), id);
+    names.push_back(keel::String::from(name, m_alloc));
+    ids.try_insert(keel::String::from(name, m_alloc), id);
     return id;
 }
 
 Expr Ctx::symbol(keel::StringRef name)
 {
-    const keel::u32 id = internName(name, symbolIds_, symbolNames_);
-    return makeNode(NodeKind::Symbol, id, {}, Rational(keel::i64{0}));
+    const keel::u32 id = intern_name(name, m_symbol_ids, m_symbol_names);
+    return make_node(NodeKind::Symbol, id, {}, Rational(keel::i64{0}));
 }
 
 Expr Ctx::func(keel::StringRef name, Expr arg)
 {
-    const keel::u32 id = internName(name, funcIds_, funcNames_);
-    return makeNode(NodeKind::Func, id, {arg}, Rational(keel::i64{0}));
+    const keel::u32 id = intern_name(name, m_func_ids, m_func_names);
+    return make_node(NodeKind::Func, id, {arg}, Rational(keel::i64{0}));
 }
 
 Expr Ctx::func(keel::StringRef name, Expr arg0, Expr arg1)
 {
-    const keel::u32 id = internName(name, funcIds_, funcNames_);
-    return makeNode(NodeKind::Func, id, {arg0, arg1}, Rational(keel::i64{0}));
+    const keel::u32 id = intern_name(name, m_func_ids, m_func_names);
+    return make_node(NodeKind::Func, id, {arg0, arg1}, Rational(keel::i64{0}));
 }
 
 Expr Ctx::func(keel::StringRef name, keel::ArrayRef<Expr> args)
 {
-    const keel::u32 id = internName(name, funcIds_, funcNames_);
-    return makeNode(NodeKind::Func, id, args, Rational(keel::i64{0}));
+    const keel::u32 id = intern_name(name, m_func_ids, m_func_names);
+    return make_node(NodeKind::Func, id, args, Rational(keel::i64{0}));
 }
 
-Expr Ctx::rootOf(keel::Array<Rational> poly, keel::i32 index)
+Expr Ctx::root_of(keel::ArrayRef<Rational> poly_in, keel::i32 index)
 {
-    while (poly.size() > 1 && poly.back().isZero())
+    keel::Array<Rational> poly = keel::Array<Rational>::from(poly_in, m_alloc);
+    while (poly.size() > 1 && poly.back().is_zero())
         poly.pop_back();
     KEEL_CAS_ASSERT(poly.size() >= 3 && "RootOf needs degree >= 2");
     const Rational lc = poly.back();
@@ -112,32 +128,32 @@ Expr Ctx::rootOf(keel::Array<Rational> poly, keel::i32 index)
     keel::u32 hash = mix32(kFnvOffset, keel::as<keel::u32>(NodeKind::RootOf));
     hash = mix32(hash, keel::as<keel::u32>(index));
     for (const Rational &c : poly) {
-        const keel::u64 h64 = c.hashBits();
+        const keel::u64 h64 = c.hash_bits();
         hash = mix32(hash, keel::as<keel::u32>(h64));
         hash = mix32(hash, keel::as<keel::u32>(h64 >> 32));
     }
-    for (keel::usize i = 0; i < rootofs_.size(); ++i) {
-        const RootOfDesc &d = rootofs_[i];
-        if (d.index == index && d.poly == poly && d.nodeId != 0)
-            return Expr(this, d.nodeId);
+    for (keel::usize i = 0; i < m_rootofs.size(); ++i) {
+        const RootOfDesc &d = m_rootofs[i];
+        if (d.index == index && d.poly == poly && d.node_id != 0)
+            return Expr(this, d.node_id);
     }
-    rootofs_.push_back(RootOfDesc{keel::move(poly), index, 0});
-    const auto tableIdx = keel::as<keel::u32>(rootofs_.size() - 1);
-    const Expr made = makeNode(NodeKind::RootOf, tableIdx, {}, Rational(keel::i64{0}));
-    rootofs_[tableIdx].nodeId = id(made);
+    m_rootofs.push_back(RootOfDesc{keel::move(poly), index, 0});
+    const auto tableIdx = keel::as<keel::u32>(m_rootofs.size() - 1);
+    const Expr made = make_node(NodeKind::RootOf, tableIdx, {}, Rational(keel::i64{0}));
+    m_rootofs[tableIdx].node_id = id(made);
     return made;
 }
 
-const keel::Array<Rational> &Ctx::rootOfPoly(Expr e) const
+keel::ArrayRef<Rational> Ctx::root_of_poly(Expr e) const
 {
     KEEL_CAS_ASSERT(kind(e) == NodeKind::RootOf);
-    return rootofs_[node(e).aux].poly;
+    return m_rootofs[node(e).aux].poly;
 }
 
-keel::i32 Ctx::rootOfIndex(Expr e) const
+keel::i32 Ctx::root_of_index(Expr e) const
 {
     KEEL_CAS_ASSERT(kind(e) == NodeKind::RootOf);
-    return rootofs_[node(e).aux].index;
+    return m_rootofs[node(e).aux].index;
 }
 
 Expr Ctx::neg(Expr a)
@@ -148,18 +164,18 @@ Expr Ctx::neg(Expr a)
 Expr Ctx::div(Expr a, Expr b)
 {
     if (kind(b) == NodeKind::Number) {
-        KEEL_CAS_ASSERT(!numberValue(b).isZero() && "division by zero constant");
-        if (numberValue(b).isZero())
+        KEEL_CAS_ASSERT(!number_value(b).is_zero() && "division by zero constant");
+        if (number_value(b).is_zero())
             return Expr(); // null in Release: no 0^-1 garbage nodes
     }
     return mul({a, pow(b, number(keel::i64{-1}))});
 }
 
-bool Ctx::smallInteger(const Rational &e, keel::i64 &n) const
+bool Ctx::small_integer(const Rational &e, keel::i64 &n) const
 {
     if (!(e.den() == BigInt(1)))
         return false;
-    if (!e.num().fitsInt64(n))
+    if (!detail::fits_i64_into(e.num(), n))
         return false;
     return -kMaxFoldExp <= n && n <= kMaxFoldExp;
 }
@@ -167,32 +183,32 @@ bool Ctx::smallInteger(const Rational &e, keel::i64 &n) const
 Expr Ctx::pow(Expr base, Expr exp)
 {
     if (kind(exp) == NodeKind::Number) {
-        const Rational &e = numberValue(exp);
-        if (e.isZero())
+        const Rational &e = number_value(exp);
+        if (e.is_zero())
             return one();
         if (e == Rational(keel::i64{1}))
             return base;
         if (kind(base) == NodeKind::Number &&
-            numberValue(base) == Rational(keel::i64{1}))
+            number_value(base) == Rational(keel::i64{1}))
             return one();
 
         keel::i64 n = 0;
-        const bool isSmallInt = smallInteger(e, n);
+        const bool isSmallInt = small_integer(e, n);
 
         if (kind(base) == NodeKind::Number && isSmallInt) {
-            const Rational &b = numberValue(base);
+            const Rational &b = number_value(base);
             if (n >= 0) {
-                Rational r(BigInt::powUInt(b.num(), keel::as<keel::u64>(n)),
-                           BigInt::powUInt(b.den(), keel::as<keel::u64>(n)));
+                Rational r(BigInt::pow_u64(b.num(), keel::as<keel::u64>(n)),
+                           BigInt::pow_u64(b.den(), keel::as<keel::u64>(n)));
                 return number(r);
             }
-            if (b.isZero()) {
+            if (b.is_zero()) {
                 KEEL_CAS_ASSERT(!"zero raised to a negative power");
                 return Expr(); // null in Release: no 0^-k garbage nodes
             }
             // b != 0, n < 0: (p/q)^n = q^|n| / p^|n|
-            Rational r(BigInt::powUInt(b.den(), keel::as<keel::u64>(-n)),
-                       BigInt::powUInt(b.num(), keel::as<keel::u64>(-n)));
+            Rational r(BigInt::pow_u64(b.den(), keel::as<keel::u64>(-n)),
+                       BigInt::pow_u64(b.num(), keel::as<keel::u64>(-n)));
             return number(r);
         }
 
@@ -205,15 +221,15 @@ Expr Ctx::pow(Expr base, Expr exp)
         // (u*v)^n = u^n * v^n holds for integer n.
         if (kind(base) == NodeKind::Mul && isSmallInt) {
             keel::Array<Expr> parts;
-            for (keel::usize i = 0; i < childCount(base); ++i)
+            for (keel::usize i = 0; i < child_count(base); ++i)
                 parts.push_back(pow(child(base, i), exp));
-            return makeMul(parts);
+            return make_mul(parts);
         }
     }
-    return makeNode(NodeKind::Pow, 0, {base, exp}, Rational(keel::i64{0}));
+    return make_node(NodeKind::Pow, 0, {base, exp}, Rational(keel::i64{0}));
 }
 
-Expr Ctx::makeAdd(keel::ArrayRef<Expr> children)
+Expr Ctx::make_add(keel::ArrayRef<Expr> children)
 {
     // Collect like terms: every non-number child decomposes into
     // (coefficient, term) — a canonical Mul carries its numeric constant as
@@ -225,14 +241,14 @@ Expr Ctx::makeAdd(keel::ArrayRef<Expr> children)
     const auto absorbTerm = [&](Expr c) {
         Rational coef(keel::i64{1});
         Expr term = c;
-        if (kind(c) == NodeKind::Mul && childCount(c) > 0 &&
+        if (kind(c) == NodeKind::Mul && child_count(c) > 0 &&
             kind(child(c, 0)) == NodeKind::Number) {
-            coef = numberValue(child(c, 0));
-            if (childCount(c) == 2) {
+            coef = number_value(child(c, 0));
+            if (child_count(c) == 2) {
                 term = child(c, 1);
             } else {
                 keel::Array<Expr> rest;
-                for (keel::usize i = 1; i < childCount(c); ++i)
+                for (keel::usize i = 1; i < child_count(c); ++i)
                     rest.push_back(child(c, i));
                 term = mul(rest);
             }
@@ -246,15 +262,15 @@ Expr Ctx::makeAdd(keel::ArrayRef<Expr> children)
         acc.push_back({term, coef});
     };
     for (Expr c : children) {
-        KEEL_CAS_ASSERT(!c.isNull());
+        KEEL_CAS_ASSERT(!c.is_null());
         if (kind(c) == NodeKind::Number) {
-            constSum += numberValue(c);
+            constSum += number_value(c);
         } else if (kind(c) == NodeKind::Add) {
             // Canonical Add children are never Adds themselves.
-            for (keel::usize i = 0; i < childCount(c); ++i) {
+            for (keel::usize i = 0; i < child_count(c); ++i) {
                 const Expr g = child(c, i);
                 if (kind(g) == NodeKind::Number)
-                    constSum += numberValue(g);
+                    constSum += number_value(g);
                 else
                     absorbTerm(g);
             }
@@ -265,13 +281,13 @@ Expr Ctx::makeAdd(keel::ArrayRef<Expr> children)
 
     keel::Array<Expr> items;
     for (const auto &p : acc) {
-        if (p.second.isZero())
+        if (p.second.is_zero())
             continue;
         items.push_back(p.second == Rational(keel::i64{1})
                             ? p.first
                             : mul({number(p.second), p.first}));
     }
-    if (!constSum.isZero())
+    if (!constSum.is_zero())
         items.push_back(number(constSum));
 
     if (items.empty())
@@ -285,10 +301,10 @@ Expr Ctx::makeAdd(keel::ArrayRef<Expr> children)
 #endif
     keel::sort(items,
                [this](Expr a, Expr b) { return compare(a, b) < 0; });
-    return makeNode(NodeKind::Add, 0, items, Rational(keel::i64{0}));
+    return make_node(NodeKind::Add, 0, items, Rational(keel::i64{0}));
 }
 
-Expr Ctx::makeMul(keel::ArrayRef<Expr> children)
+Expr Ctx::make_mul(keel::ArrayRef<Expr> children)
 {
     // Collect like bases: every non-number child decomposes into
     // (base, exponent) — Pow with a numeric exponent — and exponents of
@@ -299,10 +315,10 @@ Expr Ctx::makeMul(keel::ArrayRef<Expr> children)
     const auto absorbBase = [&](Expr c) {
         Expr base = c;
         Rational exp(keel::i64{1});
-        if (kind(c) == NodeKind::Pow && childCount(c) == 2 &&
+        if (kind(c) == NodeKind::Pow && child_count(c) == 2 &&
             kind(child(c, 1)) == NodeKind::Number) {
             base = child(c, 0);
-            exp = numberValue(child(c, 1));
+            exp = number_value(child(c, 1));
         }
         for (auto &p : acc) {
             if (p.first == base) {
@@ -313,15 +329,15 @@ Expr Ctx::makeMul(keel::ArrayRef<Expr> children)
         acc.push_back({base, exp});
     };
     for (Expr c : children) {
-        KEEL_CAS_ASSERT(!c.isNull());
+        KEEL_CAS_ASSERT(!c.is_null());
         if (kind(c) == NodeKind::Number) {
-            constProd *= numberValue(c);
+            constProd *= number_value(c);
         } else if (kind(c) == NodeKind::Mul) {
             // Canonical Mul children are never Muls themselves.
-            for (keel::usize i = 0; i < childCount(c); ++i) {
+            for (keel::usize i = 0; i < child_count(c); ++i) {
                 const Expr g = child(c, i);
                 if (kind(g) == NodeKind::Number)
-                    constProd *= numberValue(g);
+                    constProd *= number_value(g);
                 else
                     absorbBase(g);
             }
@@ -329,12 +345,12 @@ Expr Ctx::makeMul(keel::ArrayRef<Expr> children)
             absorbBase(c);
         }
     }
-    if (constProd.isZero())
+    if (constProd.is_zero())
         return zero();
 
     keel::Array<Expr> items;
     for (const auto &p : acc) {
-        if (p.second.isZero())
+        if (p.second.is_zero())
             continue;
         items.push_back(p.second == Rational(keel::i64{1})
                             ? p.first
@@ -354,27 +370,27 @@ Expr Ctx::makeMul(keel::ArrayRef<Expr> children)
 #endif
     keel::sort(items,
                [this](Expr a, Expr b) { return compare(a, b) < 0; });
-    return makeNode(NodeKind::Mul, 0, items, Rational(keel::i64{0}));
+    return make_node(NodeKind::Mul, 0, items, Rational(keel::i64{0}));
 }
 
-Expr Ctx::makeNode(NodeKind kind, keel::u32 aux,
+Expr Ctx::make_node(NodeKind kind, keel::u32 aux,
                    keel::ArrayRef<Expr> children, const Rational &num)
 {
     keel::u32 hash = mix32(kFnvOffset, keel::as<keel::u32>(kind));
     hash = mix32(hash, aux);
     if (kind == NodeKind::Number) {
-        const keel::u64 h64 = num.hashBits();
+        const keel::u64 h64 = num.hash_bits();
         hash = mix32(hash, keel::as<keel::u32>(h64));
         hash = mix32(hash, keel::as<keel::u32>(h64 >> 32));
     }
     for (Expr c : children)
         hash = mix32(hash, node(c).hash);
 
-    if (const keel::u32 *head = internHead_.get(hash)) {
-        for (keel::u32 nid = *head; nid != 0; nid = internNext_[nid - 1]) {
-            const Node &n = nodes_[nid - 1];
+    if (const keel::u32 *head = m_intern_head.get(hash)) {
+        for (keel::u32 nid = *head; nid != 0; nid = m_intern_next[nid - 1]) {
+            const Node &n = m_nodes[nid - 1];
             if (n.hash == hash &&
-                equalNode(n, kind, aux, children, num))
+                equal_node(n, kind, aux, children, num))
                 return Expr(this, nid);
         }
     }
@@ -382,54 +398,54 @@ Expr Ctx::makeNode(NodeKind kind, keel::u32 aux,
     Node n;
     n.kind = kind;
     n.aux = aux;
-    n.childOff = keel::as<keel::u32>(childArena_.size());
-    n.childCount = keel::as<keel::u32>(children.size());
+    n.child_off = keel::as<keel::u32>(m_child_arena.size());
+    n.child_count = keel::as<keel::u32>(children.size());
     n.hash = hash;
     n.num = num;
     for (Expr c : children)
-        childArena_.push_back(c.id_);
+        m_child_arena.push_back(c.m_id);
 
-    const auto id = keel::as<keel::u32>(nodes_.size() + 1);
-    nodes_.push_back(keel::move(n));
-    const keel::u32 prevHead = internHead_.get(hash) ? *internHead_.get(hash) : 0u;
-    internNext_.push_back(prevHead);
-    internHead_.put(hash, id);
+    const auto id = keel::as<keel::u32>(m_nodes.size() + 1);
+    m_nodes.push_back(keel::move(n));
+    const keel::u32 prevHead = m_intern_head.get(hash) ? *m_intern_head.get(hash) : 0u;
+    m_intern_next.push_back(prevHead);
+    m_intern_head.put(hash, id);
     return Expr(this, id);
 }
 
-bool Ctx::equalNode(const Node &n, NodeKind kind, keel::u32 aux,
+bool Ctx::equal_node(const Node &n, NodeKind kind, keel::u32 aux,
                     keel::ArrayRef<Expr> children, const Rational &num) const
 {
-    if (n.kind != kind || n.aux != aux || n.childCount != children.size())
+    if (n.kind != kind || n.aux != aux || n.child_count != children.size())
         return false;
     if (kind == NodeKind::Number && !(n.num == num))
         return false;
     for (keel::usize i = 0; i < children.size(); ++i)
-        if (childArena_[n.childOff + i] != children[i].id_)
+        if (m_child_arena[n.child_off + i] != children[i].m_id)
             return false;
     return true;
 }
 
-const keel::String &Ctx::symbolName(Expr e) const
+StringRef Ctx::symbol_name(Expr e) const
 {
     KEEL_CAS_ASSERT(kind(e) == NodeKind::Symbol);
-    return symbolNames_[node(e).aux];
+    return m_symbol_names[node(e).aux].as_ref();
 }
 
-const keel::String &Ctx::funcName(Expr e) const
+StringRef Ctx::func_name(Expr e) const
 {
     KEEL_CAS_ASSERT(kind(e) == NodeKind::Func);
-    return funcNames_[node(e).aux];
+    return m_func_names[node(e).aux].as_ref();
 }
 
 Expr Ctx::child(Expr e, keel::usize i) const
 {
     const Node &n = node(e);
-    KEEL_CAS_ASSERT(i < n.childCount);
-    return Expr(const_cast<Ctx *>(this), childArena_[n.childOff + i]);
+    KEEL_CAS_ASSERT(i < n.child_count);
+    return Expr(const_cast<Ctx *>(this), m_child_arena[n.child_off + i]);
 }
 
-keel::i32 Ctx::kindRank(NodeKind k)
+keel::i32 Ctx::kind_rank(NodeKind k) noexcept
 {
     switch (k) {
     case NodeKind::Number: return 0;
@@ -445,29 +461,29 @@ keel::i32 Ctx::kindRank(NodeKind k)
 
 keel::i32 Ctx::compare(Expr a, Expr b) const
 {
-    KEEL_CAS_ASSERT(!a.isNull() && !b.isNull());
+    KEEL_CAS_ASSERT(!a.is_null() && !b.is_null());
     const Node &na = node(a);
     const Node &nb = node(b);
     if (na.kind != nb.kind)
-        return kindRank(na.kind) < kindRank(nb.kind) ? -1 : 1;
+        return kind_rank(na.kind) < kind_rank(nb.kind) ? -1 : 1;
 
     switch (na.kind) {
     case NodeKind::Number:
         return na.num < nb.num ? -1 : (nb.num < na.num ? 1 : 0);
     case NodeKind::Symbol:
-        return signOf(symbolNames_[na.aux].as_ref().compare(symbolNames_[nb.aux].as_ref()));
+        return signOf(m_symbol_names[na.aux].as_ref().compare(m_symbol_names[nb.aux].as_ref()));
     case NodeKind::Func: {
-        const keel::i32 byName = funcNames_[na.aux].as_ref().compare(funcNames_[nb.aux].as_ref());
+        const keel::i32 byName = m_func_names[na.aux].as_ref().compare(m_func_names[nb.aux].as_ref());
         if (byName != 0)
             return signOf(byName);
-        const keel::usize n = keel::min(na.childCount, nb.childCount);
+        const keel::usize n = keel::min(na.child_count, nb.child_count);
         for (keel::usize i = 0; i < n; ++i) {
             const keel::i32 c = compare(child(a, i), child(b, i));
             if (c != 0)
                 return c;
         }
-        return na.childCount < nb.childCount ? -1
-               : na.childCount > nb.childCount ? 1 : 0;
+        return na.child_count < nb.child_count ? -1
+               : na.child_count > nb.child_count ? 1 : 0;
     }
     case NodeKind::Pow: {
         const keel::i32 byBase = compare(child(a, 0), child(b, 0));
@@ -477,8 +493,8 @@ keel::i32 Ctx::compare(Expr a, Expr b) const
     }
     case NodeKind::RootOf: {
         if (na.aux != nb.aux) {
-            const RootOfDesc &da = rootofs_[na.aux];
-            const RootOfDesc &db = rootofs_[nb.aux];
+            const RootOfDesc &da = m_rootofs[na.aux];
+            const RootOfDesc &db = m_rootofs[nb.aux];
             const keel::usize n = keel::min(da.poly.size(), db.poly.size());
             for (keel::usize i = 0; i < n; ++i)
                 if (!(da.poly[i] == db.poly[i]))
@@ -491,20 +507,20 @@ keel::i32 Ctx::compare(Expr a, Expr b) const
     }
     case NodeKind::Add:
     case NodeKind::Mul: {
-        const keel::usize n = keel::min(na.childCount, nb.childCount);
+        const keel::usize n = keel::min(na.child_count, nb.child_count);
         for (keel::usize i = 0; i < n; ++i) {
             const keel::i32 c = compare(child(a, i), child(b, i));
             if (c != 0)
                 return c;
         }
-        return na.childCount < nb.childCount ? -1
-               : na.childCount > nb.childCount ? 1 : 0;
+        return na.child_count < nb.child_count ? -1
+               : na.child_count > nb.child_count ? 1 : 0;
     }
     }
     return 0;
 }
 
-void Ctx::printPrec(Expr e, keel::String &out, keel::i32 parentPrec) const
+void Ctx::print_prec(Expr e, keel::String &out, keel::i32 parentPrec) const
 {
     const Node &n = node(e);
     const keel::i32 prec = precOf(n.kind, n.num);
@@ -515,18 +531,18 @@ void Ctx::printPrec(Expr e, keel::String &out, keel::i32 parentPrec) const
         if (prec < parentPrec)
             out.push_back('(');
         if (n.kind == NodeKind::Number)
-            out.append(n.num.toString());
+            out.append(n.num.to_string());
         else
-            out.append(symbolNames_[n.aux]);
+            out.append(m_symbol_names[n.aux]);
         if (prec < parentPrec)
             out.push_back(')');
         break;
     }
     case NodeKind::RootOf: {
         out.append("RootOf(");
-        const RootOfDesc &d = rootofs_[n.aux];
+        const RootOfDesc &d = m_rootofs[n.aux];
         for (keel::usize k = d.poly.size(); k-- > 0;) {
-            out.append(d.poly[k].toString());
+            out.append(d.poly[k].to_string());
             if (k == 1) {
                 out.append("*z + ");
             } else if (k > 1) {
@@ -537,8 +553,8 @@ void Ctx::printPrec(Expr e, keel::String &out, keel::i32 parentPrec) const
         break;
     }
     case NodeKind::Func: {
-        if (n.childCount == 2) {
-            const keel::StringRef fn = funcNames_[n.aux].as_ref();
+        if (n.child_count == 2) {
+            const keel::StringRef fn = m_func_names[n.aux].as_ref();
             keel::StringRef relOp;
             if (fn == "__eq") relOp = " == ";
             else if (fn == "__ne") relOp = " ~= ";
@@ -549,9 +565,9 @@ void Ctx::printPrec(Expr e, keel::String &out, keel::i32 parentPrec) const
             if (!relOp.empty()) {
                 if (parentPrec > 0)
                     out.push_back('(');
-                printPrec(child(e, 0), out, 10);
+                print_prec(child(e, 0), out, 10);
                 out.append(relOp);
-                printPrec(child(e, 1), out, 10);
+                print_prec(child(e, 1), out, 10);
                 if (parentPrec > 0)
                     out.push_back(')');
                 break;
@@ -559,12 +575,12 @@ void Ctx::printPrec(Expr e, keel::String &out, keel::i32 parentPrec) const
         }
         if (prec < parentPrec)
             out.push_back('(');
-        out.append(funcNames_[n.aux]);
+        out.append(m_func_names[n.aux]);
         out.push_back('(');
-        for (keel::usize i = 0; i < n.childCount; ++i) {
+        for (keel::usize i = 0; i < n.child_count; ++i) {
             if (i > 0)
                 out.append(", ");
-            printPrec(child(e, i), out, 0);
+            print_prec(child(e, i), out, 0);
         }
         out.push_back(')');
         if (prec < parentPrec)
@@ -579,16 +595,16 @@ void Ctx::printPrec(Expr e, keel::String &out, keel::i32 parentPrec) const
         // minus looser than '^') — a different principal branch
         // (bugs/opened/core/expr-neg-pow-base-print.md).
         const bool negNumBase = kind(child(e, 0)) == NodeKind::Number &&
-                                numberValue(child(e, 0)).num().isNegative();
+                                number_value(child(e, 0)).num().is_negative();
         if (negNumBase)
             out.push_back('(');
         // 61, not 60: a Pow base that is itself a Pow must keep parens
         // ("(x^2)^3" != "x^(2^3)").
-        printPrec(child(e, 0), out, negNumBase ? 0 : 61);
+        print_prec(child(e, 0), out, negNumBase ? 0 : 61);
         if (negNumBase)
             out.push_back(')');
         out.push_back('^');
-        printPrec(child(e, 1), out, 61);
+        print_prec(child(e, 1), out, 61);
         if (prec < parentPrec)
             out.push_back(')');
         break;
@@ -597,15 +613,15 @@ void Ctx::printPrec(Expr e, keel::String &out, keel::i32 parentPrec) const
         if (prec < parentPrec)
             out.push_back('(');
         keel::usize start = 0;
-        if (childCount(e) > 1 && kind(child(e, 0)) == NodeKind::Number &&
-            numberValue(child(e, 0)) == Rational(keel::i64{-1})) {
+        if (child_count(e) > 1 && kind(child(e, 0)) == NodeKind::Number &&
+            number_value(child(e, 0)) == Rational(keel::i64{-1})) {
             out.push_back('-');
             start = 1;
         }
-        for (keel::usize i = start; i < childCount(e); ++i) {
+        for (keel::usize i = start; i < child_count(e); ++i) {
             if (i > start)
                 out.push_back('*');
-            printPrec(child(e, i), out, 50);
+            print_prec(child(e, i), out, 50);
         }
         if (prec < parentPrec)
             out.push_back(')');
@@ -614,10 +630,10 @@ void Ctx::printPrec(Expr e, keel::String &out, keel::i32 parentPrec) const
     case NodeKind::Add: {
         if (prec < parentPrec)
             out.push_back('(');
-        for (keel::usize i = 0; i < childCount(e); ++i) {
+        for (keel::usize i = 0; i < child_count(e); ++i) {
             if (i > 0)
                 out.append(" + ");
-            printPrec(child(e, i), out, 40);
+            print_prec(child(e, i), out, 40);
         }
         if (prec < parentPrec)
             out.push_back(')');
@@ -628,7 +644,7 @@ void Ctx::printPrec(Expr e, keel::String &out, keel::i32 parentPrec) const
 
 void Ctx::print(Expr e, keel::String &out) const
 {
-    printPrec(e, out, 0);
+    print_prec(e, out, 0);
 }
 
 namespace {
@@ -706,9 +722,9 @@ bool evalBernoulliPolyExact(keel::i64 n, const Rational &x, Rational &out)
         Rational bk;
         if (!bernoulliExact(k, bk))
             return false;
-        if (!bk.isZero()) {
+        if (!bk.is_zero()) {
             sum = sum + Rational(binom, BigInt(1)) * bk *
-                            Rational::powUInt(
+                            Rational::pow_u64(
                                 x, keel::as<keel::u64>(n - k));
         }
     }
@@ -729,11 +745,11 @@ bool evalEulerPolyExact(keel::i64 n, const Rational &x, Rational &out)
         Rational ek;
         if (!eulerExact(k, ek))
             return false;
-        if (!ek.isZero()) {
+        if (!ek.is_zero()) {
             const BigInt twoPow =
-                BigInt::powUInt(BigInt(2), keel::as<keel::usize>(k));
+                BigInt::pow_u64(BigInt(2), keel::as<keel::usize>(k));
             sum = sum + Rational(binom, twoPow) * ek *
-                            Rational::powUInt(
+                            Rational::pow_u64(
                                 xShift, keel::as<keel::u64>(n - k));
         }
     }
@@ -746,7 +762,7 @@ bool evalPolylogNegIntExact(keel::i64 m, const Rational &z, Rational &out)
     if (m < 0 || m > 20 || z == Rational(1))
         return false;
     const Rational den =
-        Rational::powUInt(Rational(1) - z, keel::as<keel::u64>(m + 1));
+        Rational::pow_u64(Rational(1) - z, keel::as<keel::u64>(m + 1));
     if (m == 0) {
         out = z / den;
         return true;
@@ -763,7 +779,7 @@ bool evalPolylogNegIntExact(keel::i64 m, const Rational &z, Rational &out)
     Rational num(0);
     for (keel::i64 k = 0; k < m; ++k) {
         num = num + Rational(eul[keel::as<keel::usize>(k)], BigInt(1)) *
-                        Rational::powUInt(z, keel::as<keel::u64>(m - k));
+                        Rational::pow_u64(z, keel::as<keel::u64>(m - k));
     }
     out = num / den;
     return true;
@@ -771,35 +787,37 @@ bool evalPolylogNegIntExact(keel::i64 m, const Rational &z, Rational &out)
 
 } // namespace
 
-bool Ctx::evalExact(
-    Expr e, keel::ArrayRef<keel::Pair<keel::StringRef, Rational>> vals,
-    Rational &out)
-{
-    switch (kind(e)) {
-    case NodeKind::Number:
-        out = numberValue(e);
-        return true;
-    case NodeKind::Symbol: {
-        const keel::String &name = symbolName(e);
-        for (const auto &kv : vals)
-            if (kv.first == name) {
-                out = kv.second;
-                return true;
-            }
-        return false;
-    }
-    case NodeKind::RootOf:
-        return false; // algebraic, not rational (interval refinement
-                      // is the future numeric layer's business)
-    case NodeKind::Func: {
-        const keel::String &name = funcName(e);
+Result<Rational> Ctx::eval_exact(
+    Expr e,
+    ArrayRef<Pair<StringRef, Rational>> vals
+) {
+    Rational out;
+    const bool ok = [&]() -> bool {
+        if (e.is_null()) return false;
+        switch (kind(e)) {
+        case NodeKind::Number:
+            out = number_value(e);
+            return true;
+        case NodeKind::Symbol: {
+            const keel::StringRef name = symbol_name(e);
+            for (const auto &kv : vals)
+                if (kv.first == name) {
+                    out = kv.second;
+                    return true;
+                }
+            return false;
+        }
+        case NodeKind::RootOf:
+            return false;
+        case NodeKind::Func: {
+            const keel::StringRef name = func_name(e);
         const Rational zero(0), one(1);
-        if (childCount(e) == 4 && name == "hypergeom2F1") {
+        if (child_count(e) == 4 && name == "hypergeom2F1") {
             Rational aVal, bVal, cVal, zVal;
-            const bool hasA = evalExact(child(e, 0), vals, aVal);
-            const bool hasB = evalExact(child(e, 1), vals, bVal);
-            const bool hasC = evalExact(child(e, 2), vals, cVal);
-            const bool hasZ = evalExact(child(e, 3), vals, zVal);
+            const bool hasA = detail::eval_exact_into(*this, child(e, 0), vals, aVal);
+            const bool hasB = detail::eval_exact_into(*this, child(e, 1), vals, bVal);
+            const bool hasC = detail::eval_exact_into(*this, child(e, 2), vals, cVal);
+            const bool hasZ = detail::eval_exact_into(*this, child(e, 3), vals, zVal);
             if (hasZ && zVal == zero) {
                 out = one;
                 return true;
@@ -813,12 +831,12 @@ bool Ctx::evalExact(
             keel::i64 mTerm = -1;
             if (aVal.den() == BigInt(1) && aVal.signum() <= 0) {
                 keel::i64 ma = 0;
-                if (aVal.num().fitsInt64(ma) && -ma <= 40)
+                if (detail::fits_i64_into(aVal.num(), ma) && -ma <= 40)
                     mTerm = -ma;
             }
             if (bVal.den() == BigInt(1) && bVal.signum() <= 0) {
                 keel::i64 mb = 0;
-                if (bVal.num().fitsInt64(mb) && -mb <= 40 &&
+                if (detail::fits_i64_into(bVal.num(), mb) && -mb <= 40 &&
                     (mTerm < 0 || -mb < mTerm)) {
                     mTerm = -mb;
                 }
@@ -827,7 +845,7 @@ bool Ctx::evalExact(
                 Rational sum = one, term = one;
                 for (keel::i64 k = 0; k < mTerm; ++k) {
                     const Rational ck = cVal + Rational(k);
-                    if (ck.isZero())
+                    if (ck.is_zero())
                         return false;
                     term = term * (aVal + Rational(k)) * (bVal + Rational(k)) *
                            zVal / (ck * Rational(k + 1));
@@ -838,11 +856,11 @@ bool Ctx::evalExact(
             }
             return false;
         }
-        if (childCount(e) == 3 && name == "hypergeom1F1") {
+        if (child_count(e) == 3 && name == "hypergeom1F1") {
             Rational aVal, bVal, zVal;
-            const bool hasA = evalExact(child(e, 0), vals, aVal);
-            const bool hasB = evalExact(child(e, 1), vals, bVal);
-            const bool hasZ = evalExact(child(e, 2), vals, zVal);
+            const bool hasA = detail::eval_exact_into(*this, child(e, 0), vals, aVal);
+            const bool hasB = detail::eval_exact_into(*this, child(e, 1), vals, bVal);
+            const bool hasZ = detail::eval_exact_into(*this, child(e, 2), vals, zVal);
             if ((hasZ && zVal == zero) || (hasA && aVal == zero)) {
                 out = one;
                 return true;
@@ -851,12 +869,12 @@ bool Ctx::evalExact(
                 return false;
             keel::i64 ma = 0;
             if (aVal.den() == BigInt(1) && aVal.signum() <= 0 &&
-                aVal.num().fitsInt64(ma) && -ma <= 40) {
+                detail::fits_i64_into(aVal.num(), ma) && -ma <= 40) {
                 const keel::i64 mTerm = -ma;
                 Rational sum = one, term = one;
                 for (keel::i64 k = 0; k < mTerm; ++k) {
                     const Rational bk = bVal + Rational(k);
-                    if (bk.isZero())
+                    if (bk.is_zero())
                         return false;
                     term = term * (aVal + Rational(k)) * zVal /
                            (bk * Rational(k + 1));
@@ -867,10 +885,10 @@ bool Ctx::evalExact(
             }
             return false;
         }
-        if (childCount(e) == 2) {
+        if (child_count(e) == 2) {
             Rational nVal, xVal;
-            const bool hasN = evalExact(child(e, 0), vals, nVal);
-            const bool hasX = evalExact(child(e, 1), vals, xVal);
+            const bool hasN = detail::eval_exact_into(*this, child(e, 0), vals, nVal);
+            const bool hasX = detail::eval_exact_into(*this, child(e, 1), vals, xVal);
             if (name == "polylog" && hasX && xVal == zero) {
                 out = zero;
                 return true;
@@ -887,7 +905,7 @@ bool Ctx::evalExact(
             if (name == "igamma" && hasN && hasX && xVal == zero &&
                 nVal.den() == BigInt(1) && nVal > zero) {
                 keel::i64 nInt = 0;
-                if (nVal.num().fitsInt64(nInt) && nInt >= 1 && nInt <= 30) {
+                if (detail::fits_i64_into(nVal.num(), nInt) && nInt >= 1 && nInt <= 30) {
                     BigInt fact(1);
                     for (keel::i64 k = 2; k < nInt; ++k)
                         fact = fact * BigInt(k);
@@ -903,7 +921,7 @@ bool Ctx::evalExact(
                 return false;
             if (name == "pochhammer" && hasX && xVal.den() == BigInt(1)) {
                 keel::i64 kCount = 0;
-                if (xVal.num().fitsInt64(kCount) && kCount >= 0 &&
+                if (detail::fits_i64_into(xVal.num(), kCount) && kCount >= 0 &&
                     kCount <= 40) {
                     Rational prod = one;
                     for (keel::i64 j = 0; j < kCount; ++j)
@@ -916,7 +934,7 @@ bool Ctx::evalExact(
             if ((name == "stirlingS1" || name == "stirlingS2") && hasX &&
                 nVal.den() == BigInt(1) && xVal.den() == BigInt(1)) {
                 keel::i64 nInt = 0, kInt = 0;
-                if (nVal.num().fitsInt64(nInt) && xVal.num().fitsInt64(kInt) &&
+                if (detail::fits_i64_into(nVal.num(), nInt) && detail::fits_i64_into(xVal.num(), kInt) &&
                     nInt >= 0 && nInt <= 50) {
                     if (kInt < 0 || kInt > nInt) {
                         out = zero;
@@ -953,7 +971,7 @@ bool Ctx::evalExact(
             if (name == "beta" && hasX && nVal.den() == BigInt(1) &&
                 xVal.den() == BigInt(1)) {
                 keel::i64 mInt = 0, kInt = 0;
-                if (nVal.num().fitsInt64(mInt) && xVal.num().fitsInt64(kInt) &&
+                if (detail::fits_i64_into(nVal.num(), mInt) && detail::fits_i64_into(xVal.num(), kInt) &&
                     mInt >= 1 && kInt >= 1 && mInt + kInt <= 50) {
                     BigInt fM(1), fK(1), fMK(1);
                     for (keel::i64 j = 2; j < mInt; ++j)
@@ -994,7 +1012,7 @@ bool Ctx::evalExact(
             if (!hasX)
                 return false;
             keel::i64 n = 0;
-            if (!(nVal.den() == BigInt(1)) || !nVal.num().fitsInt64(n))
+            if (!(nVal.den() == BigInt(1)) || !detail::fits_i64_into(nVal.num(), n))
                 return false;
             if (name == "legendreP") {
                 if (n < 0)
@@ -1094,26 +1112,26 @@ bool Ctx::evalExact(
                 return evalPolylogNegIntExact(-n, xVal, out);
             return false;
         }
-        if (childCount(e) != 1)
+        if (child_count(e) != 1)
             return false;
         Rational a;
-        if (!evalExact(child(e, 0), vals, a))
+        if (!detail::eval_exact_into(*this, child(e, 0), vals, a))
             return false;
         if (name == "bernoulliB" && a.den() == BigInt(1)) {
             keel::i64 k = 0;
-            if (a.num().fitsInt64(k))
+            if (detail::fits_i64_into(a.num(), k))
                 return bernoulliExact(k, out);
             return false;
         }
         if (name == "eulerE" && a.den() == BigInt(1)) {
             keel::i64 k = 0;
-            if (a.num().fitsInt64(k))
+            if (detail::fits_i64_into(a.num(), k))
                 return eulerExact(k, out);
             return false;
         }
         if (name == "zeta" && a.den() == BigInt(1)) {
             keel::i64 s = 0;
-            if (a.num().fitsInt64(s) && s <= 0 && s >= -59) {
+            if (detail::fits_i64_into(a.num(), s) && s <= 0 && s >= -59) {
                 if (s == 0) {
                     out = Rational(-1, BigInt(2));
                     return true;
@@ -1130,7 +1148,7 @@ bool Ctx::evalExact(
         }
         if (name == "dirichletEta" && a.den() == BigInt(1)) {
             keel::i64 s = 0;
-            if (a.num().fitsInt64(s) && s <= 0 && s >= -59) {
+            if (detail::fits_i64_into(a.num(), s) && s <= 0 && s >= -59) {
                 if (s == 0) {
                     out = Rational(1, BigInt(2));
                     return true;
@@ -1140,7 +1158,7 @@ bool Ctx::evalExact(
                 if (!bernoulliExact(m + 1, bVal))
                     return false;
                 const BigInt twoPow =
-                    BigInt::powUInt(BigInt(2), keel::as<keel::usize>(m + 1));
+                    BigInt::pow_u64(BigInt(2), keel::as<keel::usize>(m + 1));
                 const Rational sgn(m % 2 == 0 ? -1 : 1);
                 out = sgn * Rational(twoPow - BigInt(1), BigInt(m + 1)) * bVal;
                 return true;
@@ -1172,7 +1190,7 @@ bool Ctx::evalExact(
         }
         if (name == "factorial" && a.den() == BigInt(1)) {
             keel::i64 k = 0;
-            if (a.num().fitsInt64(k) && k >= 0 && k <= 30) {
+            if (detail::fits_i64_into(a.num(), k) && k >= 0 && k <= 30) {
                 BigInt fact(1);
                 for (keel::i64 i = 2; i <= k; ++i)
                     fact = fact * BigInt(i);
@@ -1182,7 +1200,7 @@ bool Ctx::evalExact(
         }
         if (name == "gamma" && a.den() == BigInt(1)) {
             keel::i64 k = 0;
-            if (a.num().fitsInt64(k) && k >= 1 && k <= 31) {
+            if (detail::fits_i64_into(a.num(), k) && k >= 1 && k <= 31) {
                 BigInt fact(1);
                 for (keel::i64 i = 2; i <= k - 1; ++i)
                     fact = fact * BigInt(i);
@@ -1203,13 +1221,13 @@ bool Ctx::evalExact(
     }
     case NodeKind::Pow: {
         Rational base, ex;
-        if (!evalExact(child(e, 0), vals, base) ||
-            !evalExact(child(e, 1), vals, ex))
+        if (!detail::eval_exact_into(*this, child(e, 0), vals, base) ||
+            !detail::eval_exact_into(*this, child(e, 1), vals, ex))
             return false;
         keel::i64 k = 0;
-        if (!(ex.den() == BigInt(1)) || !ex.num().fitsInt64(k))
+        if (!(ex.den() == BigInt(1)) || !detail::fits_i64_into(ex.num(), k))
             return false; // fractional or huge exponent: irrational
-        if (base.isZero()) {
+        if (base.is_zero()) {
             if (k < 0)
                 return false; // 0^negative
             out = (k == 0) ? Rational(keel::i64{1}) : Rational(keel::i64{0});
@@ -1226,11 +1244,11 @@ bool Ctx::evalExact(
         if (k < -4096 || k > 4096)
             return false;
         if (k >= 0) {
-            out = Rational::powUInt(base, keel::as<keel::u64>(k));
+            out = Rational::pow_u64(base, keel::as<keel::u64>(k));
             return true;
         }
         out = Rational(BigInt(1), BigInt(1)) /
-              Rational::powUInt(base, keel::as<keel::u64>(-k));
+              Rational::pow_u64(base, keel::as<keel::u64>(-k));
         return true;
     }
     case NodeKind::Add:
@@ -1238,9 +1256,9 @@ bool Ctx::evalExact(
         Rational acc = kind(e) == NodeKind::Add
                            ? Rational(keel::i64{0})
                            : Rational(keel::i64{1});
-        for (keel::usize i = 0; i < childCount(e); ++i) {
+        for (keel::usize i = 0; i < child_count(e); ++i) {
             Rational t;
-            if (!evalExact(child(e, i), vals, t))
+            if (!detail::eval_exact_into(*this, child(e, i), vals, t))
                 return false;
             acc = kind(e) == NodeKind::Add ? acc + t : acc * t;
         }
@@ -1249,6 +1267,11 @@ bool Ctx::evalExact(
     }
     }
     return false;
+    }();
+    if (!ok) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    return out;
 }
 
 namespace {
@@ -2542,8 +2565,8 @@ bool evalBernoulliEuler2ArgDouble(keel::StringRef fn, keel::f64 nVal, keel::f64 
             Rational bk;
             if (!bernoulliExact(k, bk))
                 return false;
-            if (!bk.isZero()) {
-                sum += binom * bk.toDouble() *
+            if (!bk.is_zero()) {
+                sum += binom * bk.to_f64() *
                        keel::pow(x, keel::as<keel::f64>(n - k));
             }
         }
@@ -2561,8 +2584,8 @@ bool evalBernoulliEuler2ArgDouble(keel::StringRef fn, keel::f64 nVal, keel::f64 
             Rational ek;
             if (!eulerExact(k, ek))
                 return false;
-            if (!ek.isZero()) {
-                sum += binom * ek.toDouble() *
+            if (!ek.is_zero()) {
+                sum += binom * ek.to_f64() *
                        keel::pow(2.0, -keel::as<keel::f64>(k)) *
                        keel::pow(xShift, keel::as<keel::f64>(n - k));
             }
@@ -2798,7 +2821,7 @@ bool evalDoubleRec(
     keel::ArrayRef<keel::Pair<keel::StringRef, keel::f64>> vals,
     keel::HashMap<keel::u32, keel::f64> &memo, keel::f64 &out)
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
     const keel::u32 nid = c.id(e);
     if (const keel::f64 *hit = memo.get(nid)) {
@@ -2809,12 +2832,12 @@ bool evalDoubleRec(
     keel::f64 res = 0.0;
     switch (c.kind(e)) {
     case NodeKind::Number:
-        res = c.numberValue(e).toDouble();
+        res = c.number_value(e).to_f64();
         if (!keel::is_finite(res))
             return false;
         break;
     case NodeKind::Symbol: {
-        const keel::String &name = c.symbolName(e);
+        const keel::StringRef name = c.symbol_name(e);
         bool found = false;
         for (const auto &kv : vals) {
             if (kv.first == name) {
@@ -2840,19 +2863,19 @@ bool evalDoubleRec(
         break;
     }
     case NodeKind::RootOf: {
-        const keel::Array<Rational> &poly = c.rootOfPoly(e);
-        const keel::i32 idx = c.rootOfIndex(e);
-        UPoly p = UPoly(poly.clone()).squarefreePart();
-        p.makeMonic();
-        const keel::Array<RootInterval> ivs = isolateRealRoots(p);
+        const keel::ArrayRef<Rational> poly = c.root_of_poly(e);
+        const keel::i32 idx = c.root_of_index(e);
+        UPoly p = UPoly(poly).squarefree_part();
+        p.make_monic();
+        const keel::Array<RootInterval> ivs = isolate_real_roots(p);
         if (idx < 0 || idx >= keel::as<keel::i32>(ivs.size()))
             return false;
         const RootInterval iv =
-            refineRoot(p, ivs[keel::as<keel::usize>(idx)],
+            refine_root(p, ivs[keel::as<keel::usize>(idx)],
                        Rational(keel::i64{1}, BigInt(1) << 56));
         const Rational mid =
             (iv.lo + iv.hi) * Rational(keel::i64{1}, BigInt(2));
-        res = mid.toDouble();
+        res = mid.to_f64();
         if (!keel::is_finite(res))
             return false;
         break;
@@ -2863,9 +2886,9 @@ bool evalDoubleRec(
             return false;
         const Expr expNode = c.child(e, 1);
         if (c.kind(expNode) == NodeKind::Number) {
-            const Rational &er = c.numberValue(expNode);
+            const Rational &er = c.number_value(expNode);
             keel::i64 p = 0, q = 0;
-            if (er.den() == BigInt(1) && er.num().fitsInt64(p)) {
+            if (er.den() == BigInt(1) && detail::fits_i64_into(er.num(), p)) {
                 if (b == 0.0 && p <= 0)
                     return false;
                 res = keel::pow(b, keel::as<keel::f64>(p));
@@ -2873,11 +2896,11 @@ bool evalDoubleRec(
                     return false;
                 break;
             }
-            if (er.num().fitsInt64(p) && er.den().fitsInt64(q) && q > 0) {
+            if (detail::fits_i64_into(er.num(), p) && detail::fits_i64_into(er.den(), q) && q > 0) {
                 if (b < 0.0) {
                     if (q % 2 == 0)
                         return false; // even root of negative is non-real
-                    const keel::f64 mag = keel::pow(-b, er.toDouble());
+                    const keel::f64 mag = keel::pow(-b, er.to_f64());
                     res = (p % 2 != 0) ? -mag : mag;
                     if (!keel::is_finite(res))
                         return false;
@@ -2900,8 +2923,8 @@ bool evalDoubleRec(
         break;
     }
     case NodeKind::Func: {
-        const keel::String &fn = c.funcName(e);
-        if (c.childCount(e) == 4 && fn == "hypergeom2F1") {
+        const keel::StringRef fn = c.func_name(e);
+        if (c.child_count(e) == 4 && fn == "hypergeom2F1") {
             keel::f64 a0 = 0.0, a1 = 0.0, a2 = 0.0, a3 = 0.0;
             if (!evalDoubleRec(c, c.child(e, 0), vals, memo, a0) ||
                 !evalDoubleRec(c, c.child(e, 1), vals, memo, a1) ||
@@ -2912,7 +2935,7 @@ bool evalDoubleRec(
             }
             break;
         }
-        if (c.childCount(e) == 3 && fn == "hypergeom1F1") {
+        if (c.child_count(e) == 3 && fn == "hypergeom1F1") {
             keel::f64 a0 = 0.0, a1 = 0.0, a2 = 0.0;
             if (!evalDoubleRec(c, c.child(e, 0), vals, memo, a0) ||
                 !evalDoubleRec(c, c.child(e, 1), vals, memo, a1) ||
@@ -2922,7 +2945,7 @@ bool evalDoubleRec(
             }
             break;
         }
-        if (c.childCount(e) == 2) {
+        if (c.child_count(e) == 2) {
             keel::f64 a0 = 0.0, a1 = 0.0;
             if (!evalDoubleRec(c, c.child(e, 0), vals, memo, a0) ||
                 !evalDoubleRec(c, c.child(e, 1), vals, memo, a1))
@@ -2985,7 +3008,7 @@ bool evalDoubleRec(
                     }
                     res = Rational(row[keel::as<keel::usize>(kInt)],
                                    BigInt(1))
-                              .toDouble();
+                              .to_f64();
                 }
             } else {
                 return false;
@@ -2994,7 +3017,7 @@ bool evalDoubleRec(
                 return false;
             break;
         }
-        if (c.childCount(e) != 1)
+        if (c.child_count(e) != 1)
             return false;
         keel::f64 a = 0.0;
         if (!evalDoubleRec(c, c.child(e, 0), vals, memo, a))
@@ -3137,7 +3160,7 @@ bool evalDoubleRec(
             if (!(fn == "bernoulliB" ? bernoulliExact(nInt, rVal)
                                      : eulerExact(nInt, rVal)))
                 return false;
-            res = rVal.toDouble();
+            res = rVal.to_f64();
         } else {
             return false;
         }
@@ -3149,7 +3172,7 @@ bool evalDoubleRec(
     case NodeKind::Mul: {
         const bool isAdd = (c.kind(e) == NodeKind::Add);
         res = isAdd ? 0.0 : 1.0;
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             keel::f64 t = 0.0;
             if (!evalDoubleRec(c, c.child(e, i), vals, memo, t))
                 return false;
@@ -3168,12 +3191,17 @@ bool evalDoubleRec(
 
 } // namespace
 
-bool Ctx::evalDouble(
-    Expr e, keel::ArrayRef<keel::Pair<keel::StringRef, keel::f64>> vals,
-    keel::f64 &out) const
-{
-    keel::HashMap<keel::u32, keel::f64> memo;
-    return evalDoubleRec(*this, e, vals, memo, out);
+Result<f64> Ctx::eval_f64(
+    Expr e,
+    ArrayRef<Pair<StringRef, f64>> vals
+) const {
+    if (e.is_null()) return Error{ErrorCode::InvalidArgument};
+    HashMap<u32, f64> memo(m_alloc);
+    f64 out = 0.0;
+    if (!evalDoubleRec(*this, e, vals, memo, out)) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    return out;
 }
 
 namespace {
@@ -3183,7 +3211,7 @@ namespace {
 void pushSumTerms(const Ctx &c, Expr e, keel::Array<Expr> &out)
 {
     if (c.kind(e) == NodeKind::Add) {
-        for (keel::usize i = 0; i < c.childCount(e); ++i)
+        for (keel::usize i = 0; i < c.child_count(e); ++i)
             out.push_back(c.child(e, i));
     } else {
         out.push_back(e);
@@ -3194,7 +3222,7 @@ void pushSumTerms(const Ctx &c, Expr e, keel::Array<Expr> &out)
 
 Expr Ctx::expand(Expr e)
 {
-    if (e.isNull())
+    if (e.is_null())
         return Expr();
     switch (kind(e)) {
     case NodeKind::Number:
@@ -3203,14 +3231,14 @@ Expr Ctx::expand(Expr e)
         return e;
     case NodeKind::Func: {
         keel::Array<Expr> args;
-        args.reserve(childCount(e));
-        for (keel::usize i = 0; i < childCount(e); ++i)
+        args.reserve(child_count(e));
+        for (keel::usize i = 0; i < child_count(e); ++i)
             args.push_back(expand(child(e, i)));
-        const keel::String &fn = funcName(e);
+        const keel::StringRef fn = func_name(e);
         if (args.size() == 2 && kind(args[0]) == NodeKind::Number) {
-            const Rational &rn = numberValue(args[0]);
+            const Rational &rn = number_value(args[0]);
             keel::i64 n = 0;
-            if (rn.den() == BigInt(1) && rn.num().fitsInt64(n)) {
+            if (rn.den() == BigInt(1) && detail::fits_i64_into(rn.num(), n)) {
                 const Expr xArg = args[1];
                 if (fn == "legendreP") {
                     if (n < 0) n = -n - 1;
@@ -3294,7 +3322,7 @@ Expr Ctx::expand(Expr e)
                         if (k > 0)
                             binom = (binom * BigInt(n - k + 1)) / BigInt(k);
                         Rational bk;
-                        if (bernoulliExact(k, bk) && !bk.isZero()) {
+                        if (bernoulliExact(k, bk) && !bk.is_zero()) {
                             const Rational coef =
                                 Rational(binom, BigInt(1)) * bk;
                             const Expr xPow = pow(xArg, number(n - k));
@@ -3311,8 +3339,8 @@ Expr Ctx::expand(Expr e)
                         if (k > 0)
                             binom = (binom * BigInt(n - k + 1)) / BigInt(k);
                         Rational ek;
-                        if (eulerExact(k, ek) && !ek.isZero()) {
-                            const BigInt twoPow = BigInt::powUInt(
+                        if (eulerExact(k, ek) && !ek.is_zero()) {
+                            const BigInt twoPow = BigInt::pow_u64(
                                 BigInt(2), keel::as<keel::usize>(k));
                             const Rational coef =
                                 Rational(binom, twoPow) * ek;
@@ -3349,9 +3377,9 @@ Expr Ctx::expand(Expr e)
         }
         if (args.size() == 2 && fn == "pochhammer" &&
             kind(args[1]) == NodeKind::Number &&
-            numberValue(args[1]).den() == BigInt(1)) {
+            number_value(args[1]).den() == BigInt(1)) {
             keel::i64 kCount = 0;
-            if (numberValue(args[1]).num().fitsInt64(kCount) &&
+            if (detail::fits_i64_into(number_value(args[1]).num(), kCount) &&
                 keel::abs(kCount) <= 20) {
                 if (kCount == 0)
                     return one();
@@ -3366,7 +3394,7 @@ Expr Ctx::expand(Expr e)
                 bool okDen = true;
                 for (keel::i64 j = 1; j <= -kCount; ++j) {
                     const Expr step = add({args[0], number(-j)});
-                    if (isZero(step)) {
+                    if (is_zero(step)) {
                         okDen = false;
                         break;
                     }
@@ -3381,9 +3409,9 @@ Expr Ctx::expand(Expr e)
                 const Expr nSide = args[keel::as<keel::usize>(side)];
                 const Expr xSide = args[keel::as<keel::usize>(1 - side)];
                 if (kind(nSide) == NodeKind::Number &&
-                    numberValue(nSide).den() == BigInt(1)) {
+                    number_value(nSide).den() == BigInt(1)) {
                     keel::i64 nInt = 0;
-                    if (numberValue(nSide).num().fitsInt64(nInt) &&
+                    if (detail::fits_i64_into(number_value(nSide).num(), nInt) &&
                         nInt >= 1 && nInt <= 20) {
                         BigInt fact(1);
                         keel::Array<Expr> denFactors;
@@ -3392,7 +3420,7 @@ Expr Ctx::expand(Expr e)
                             if (k >= 2)
                                 fact = fact * BigInt(k);
                             const Expr step = add({xSide, number(k)});
-                            if (isZero(step)) {
+                            if (is_zero(step)) {
                                 okDen = false;
                                 break;
                             }
@@ -3409,10 +3437,10 @@ Expr Ctx::expand(Expr e)
         }
         if (args.size() == 3 && fn == "hypergeom1F1" &&
                    kind(args[0]) == NodeKind::Number &&
-                   numberValue(args[0]).den() == BigInt(1) &&
-                   numberValue(args[0]).signum() <= 0) {
+                   number_value(args[0]).den() == BigInt(1) &&
+                   number_value(args[0]).signum() <= 0) {
             keel::i64 ma = 0;
-            if (numberValue(args[0]).num().fitsInt64(ma) && -ma <= 12) {
+            if (detail::fits_i64_into(number_value(args[0]).num(), ma) && -ma <= 12) {
                 const keel::i64 mTerm = -ma;
                 keel::Array<Expr> terms{one()};
                 Expr numPoch = one();
@@ -3421,7 +3449,7 @@ Expr Ctx::expand(Expr e)
                 bool okDen = true;
                 for (keel::i64 k = 1; k <= mTerm; ++k) {
                     const Expr bShift = add({args[1], number(k - 1)});
-                    if (isZero(bShift)) {
+                    if (is_zero(bShift)) {
                         okDen = false;
                         break;
                     }
@@ -3440,10 +3468,10 @@ Expr Ctx::expand(Expr e)
             keel::i64 mTerm = -1;
             for (keel::usize idx = 0; idx < 2; ++idx) {
                 if (kind(args[idx]) == NodeKind::Number &&
-                    numberValue(args[idx]).den() == BigInt(1) &&
-                    numberValue(args[idx]).signum() <= 0) {
+                    number_value(args[idx]).den() == BigInt(1) &&
+                    number_value(args[idx]).signum() <= 0) {
                     keel::i64 mv = 0;
-                    if (numberValue(args[idx]).num().fitsInt64(mv) &&
+                    if (detail::fits_i64_into(number_value(args[idx]).num(), mv) &&
                         -mv <= 12 && (mTerm < 0 || -mv < mTerm)) {
                         mTerm = -mv;
                     }
@@ -3456,7 +3484,7 @@ Expr Ctx::expand(Expr e)
                 bool okDen = true;
                 for (keel::i64 k = 1; k <= mTerm; ++k) {
                     const Expr cShift = add({args[2], number(k - 1)});
-                    if (isZero(cShift)) {
+                    if (is_zero(cShift)) {
                         okDen = false;
                         break;
                     }
@@ -3480,8 +3508,8 @@ Expr Ctx::expand(Expr e)
         const Expr exp = child(e, 1);
         keel::i64 k = 0;
         const bool intExp = kind(exp) == NodeKind::Number &&
-                            numberValue(exp).den() == BigInt(1) &&
-                            numberValue(exp).num().fitsInt64(k);
+                            number_value(exp).den() == BigInt(1) &&
+                            detail::fits_i64_into(number_value(exp).num(), k);
         if (!intExp)
             return pow(base, exp);
         // (sum)^k with k >= 2: distribute by iterated multiplication;
@@ -3503,7 +3531,7 @@ Expr Ctx::expand(Expr e)
                     const Expr prod = mul({t, f});
                     bool hasAddFactor = (kind(prod) == NodeKind::Add);
                     if (kind(prod) == NodeKind::Mul) {
-                        for (keel::usize j = 0; j < childCount(prod); ++j) {
+                        for (keel::usize j = 0; j < child_count(prod); ++j) {
                             if (kind(child(prod, j)) == NodeKind::Add) {
                                 hasAddFactor = true;
                                 break;
@@ -3526,7 +3554,7 @@ Expr Ctx::expand(Expr e)
     }
     case NodeKind::Add: {
         keel::Array<Expr> kids;
-        for (keel::usize i = 0; i < childCount(e); ++i)
+        for (keel::usize i = 0; i < child_count(e); ++i)
             pushSumTerms(*this, expand(child(e, i)), kids);
         return add(kids);
     }
@@ -3534,7 +3562,7 @@ Expr Ctx::expand(Expr e)
         // Multiply out the sum-views of the expanded factors.
         static constexpr keel::usize kMaxExpandTerms = 4096;
         keel::Array<Expr> terms{one()};
-        for (keel::usize i = 0; i < childCount(e); ++i) {
+        for (keel::usize i = 0; i < child_count(e); ++i) {
             keel::Array<Expr> factors;
             pushSumTerms(*this, expand(child(e, i)), factors);
             if (terms.size() * factors.size() > kMaxExpandTerms * 4)
@@ -3546,7 +3574,7 @@ Expr Ctx::expand(Expr e)
                     const Expr prod = mul({t, f});
                     bool hasAddFactor = (kind(prod) == NodeKind::Add);
                     if (kind(prod) == NodeKind::Mul) {
-                        for (keel::usize j = 0; j < childCount(prod); ++j) {
+                        for (keel::usize j = 0; j < child_count(prod); ++j) {
                             if (kind(child(prod, j)) == NodeKind::Add) {
                                 hasAddFactor = true;
                                 break;
@@ -3573,7 +3601,7 @@ Expr Ctx::expand(Expr e)
 
 Expr Ctx::subs(Expr e, Expr from, Expr to)
 {
-    if (e.isNull())
+    if (e.is_null())
         return Expr();
     if (e == from)
         return to;
@@ -3587,15 +3615,15 @@ Expr Ctx::subs(Expr e, Expr from, Expr to)
         // subs(diff(y(t), t), t, 0) or Dy(0)): preserve as unevaluated
         // subs(diff(y(t), t), t, 0) so differentiation variable isn't
         // replaced by a constant and y(0) substitutions don't corrupt it.
-        if (funcName(e) == "diff" && (childCount(e) == 2 || childCount(e) == 3) &&
+        if (func_name(e) == "diff" && (child_count(e) == 2 || child_count(e) == 3) &&
             child(e, 1) == from && from != to) {
             return func("subs", {e, from, to});
         }
         keel::Array<Expr> kids;
-        kids.reserve(childCount(e));
-        for (keel::usize i = 0; i < childCount(e); ++i)
+        kids.reserve(child_count(e));
+        for (keel::usize i = 0; i < child_count(e); ++i)
             kids.push_back(subs(child(e, i), from, to));
-        return func(funcName(e), kids);
+        return func(func_name(e), kids);
     }
     case NodeKind::Pow:
         return pow(subs(child(e, 0), from, to),
@@ -3603,8 +3631,8 @@ Expr Ctx::subs(Expr e, Expr from, Expr to)
     case NodeKind::Add:
     case NodeKind::Mul: {
         keel::Array<Expr> kids;
-        kids.reserve(childCount(e));
-        for (keel::usize i = 0; i < childCount(e); ++i)
+        kids.reserve(child_count(e));
+        for (keel::usize i = 0; i < child_count(e); ++i)
             kids.push_back(subs(child(e, i), from, to));
         return kind(e) == NodeKind::Add ? add(kids) : mul(kids);
     }
@@ -3612,16 +3640,16 @@ Expr Ctx::subs(Expr e, Expr from, Expr to)
     return e;
 }
 
-keel::String Ctx::toString(Expr e) const
+keel::String Ctx::to_string(Expr e, Allocator* alloc) const
 {
-    keel::String out;
+    keel::String out(alloc ? alloc : m_alloc);
     print(e, out);
     return out;
 }
 
-keel::usize Ctx::leafCount(Expr e) const
+keel::usize Ctx::leaf_count(Expr e) const
 {
-    if (e.isNull())
+    if (e.is_null())
         return 0;
     switch (kind(e)) {
     case NodeKind::Number:
@@ -3633,8 +3661,8 @@ keel::usize Ctx::leafCount(Expr e) const
     case NodeKind::Add:
     case NodeKind::Mul: {
         keel::usize total = 1;
-        for (keel::usize i = 0; i < childCount(e); ++i)
-            total += leafCount(child(e, i));
+        for (keel::usize i = 0; i < child_count(e); ++i)
+            total += leaf_count(child(e, i));
         return total;
     }
     }
@@ -3658,9 +3686,9 @@ bool isElementaryFuncName(keel::StringRef name)
 
 } // namespace
 
-keel::usize Ctx::exprCost(Expr e) const
+keel::usize Ctx::expr_cost(Expr e) const
 {
-    if (e.isNull())
+    if (e.is_null())
         return 0;
     keel::HashMap<keel::u32, bool> visited;
     keel::usize total = 0;
@@ -3674,7 +3702,7 @@ keel::usize Ctx::exprCost(Expr e) const
     while (!stack.empty()) {
         const Frame cur = stack.back();
         stack.pop_back();
-        if (cur.expr.isNull())
+        if (cur.expr.is_null())
             continue;
         const keel::u32 nid = id(cur.expr);
         if (bool *flag = visited.get(nid)) {
@@ -3683,7 +3711,7 @@ keel::usize Ctx::exprCost(Expr e) const
             // its weight by +2 once.
             if (cur.insideLog && !(*flag) &&
                 kind(cur.expr) == NodeKind::Func &&
-                funcName(cur.expr) == "abs") {
+                func_name(cur.expr) == "abs") {
                 *flag = true;
                 total += 2;
             }
@@ -3692,7 +3720,7 @@ keel::usize Ctx::exprCost(Expr e) const
         const NodeKind k = kind(cur.expr);
         bool markedInsideLog = false;
         if (k == NodeKind::Func) {
-            const keel::String &fn = funcName(cur.expr);
+            const keel::StringRef fn = func_name(cur.expr);
             if (cur.insideLog && fn == "abs") {
                 total += 5;
                 markedInsideLog = true;
@@ -3706,8 +3734,8 @@ keel::usize Ctx::exprCost(Expr e) const
         }
         visited.try_insert(nid, markedInsideLog);
         const bool nextInsideLog =
-            (k == NodeKind::Func && funcName(cur.expr) == "log");
-        for (keel::usize i = 0; i < childCount(cur.expr); ++i)
+            (k == NodeKind::Func && func_name(cur.expr) == "log");
+        for (keel::usize i = 0; i < child_count(cur.expr); ++i)
             stack.push_back(Frame{child(cur.expr, i), nextInsideLog});
     }
     return total;
@@ -3716,47 +3744,47 @@ keel::usize Ctx::exprCost(Expr e) const
 void Ctx::assume(keel::StringRef name, AssumeDomain dom)
 {
     if (dom == AssumeDomain::Any)
-        assumptions_.remove(name);
+        m_assumptions.remove(name);
     else
-        assumptions_.put(keel::String::from(name), dom);
+        m_assumptions.put(keel::String::from(name), dom);
 }
 
 void Ctx::assume(Expr sym, AssumeDomain dom)
 {
-    KEEL_CAS_ASSERT(!sym.isNull() && kind(sym) == NodeKind::Symbol);
-    if (!sym.isNull() && kind(sym) == NodeKind::Symbol)
-        assume(symbolName(sym), dom);
+    KEEL_CAS_ASSERT(!sym.is_null() && kind(sym) == NodeKind::Symbol);
+    if (!sym.is_null() && kind(sym) == NodeKind::Symbol)
+        assume(symbol_name(sym), dom);
 }
 
 AssumeDomain Ctx::assumption(keel::StringRef name) const
 {
-    if (const AssumeDomain *hit = assumptions_.get(name))
+    if (const AssumeDomain *hit = m_assumptions.get(name))
         return *hit;
     return AssumeDomain::Any;
 }
 
 AssumeDomain Ctx::assumption(Expr sym) const
 {
-    KEEL_CAS_ASSERT(!sym.isNull() && kind(sym) == NodeKind::Symbol);
-    if (sym.isNull() || kind(sym) != NodeKind::Symbol)
+    KEEL_CAS_ASSERT(!sym.is_null() && kind(sym) == NodeKind::Symbol);
+    if (sym.is_null() || kind(sym) != NodeKind::Symbol)
         return AssumeDomain::Any;
-    return assumption(symbolName(sym));
+    return assumption(symbol_name(sym));
 }
 
-void Ctx::clearAssumptions()
+void Ctx::clear_assumptions()
 {
-    assumptions_.clear();
+    m_assumptions.clear();
 }
 
-bool Ctx::isAssumedPositive(Expr e) const
+bool Ctx::is_assumed_positive(Expr e) const
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
     switch (kind(e)) {
     case NodeKind::Number:
-        return numberValue(e).signum() > 0;
+        return number_value(e).signum() > 0;
     case NodeKind::Symbol: {
-        const keel::String &nm = symbolName(e);
+        const keel::StringRef nm = symbol_name(e);
         const AssumeDomain dom = assumption(nm);
         if (dom != AssumeDomain::Any)
             return dom == AssumeDomain::Positive;
@@ -3768,42 +3796,42 @@ bool Ctx::isAssumedPositive(Expr e) const
     case NodeKind::Pow: {
         const Expr b = child(e, 0);
         const Expr ex = child(e, 1);
-        if (isAssumedPositive(b) && isAssumedReal(ex))
+        if (is_assumed_positive(b) && is_assumed_real(ex))
             return true;
         if (kind(ex) == NodeKind::Number) {
-            const Rational &re = numberValue(ex);
-            if (re.den() == BigInt(1) && (re.num() % BigInt(2)).isZero() &&
-                isAssumedNegative(b)) {
+            const Rational &re = number_value(ex);
+            if (re.den() == BigInt(1) && (re.num() % BigInt(2)).is_zero() &&
+                is_assumed_negative(b)) {
                 return true;
             }
         }
         return false;
     }
     case NodeKind::Func: {
-        if (childCount(e) != 1)
+        if (child_count(e) != 1)
             return false;
-        const keel::String &fn = funcName(e);
+        const keel::StringRef fn = func_name(e);
         const Expr u = child(e, 0);
         if (fn == "exp" || fn == "cosh" || fn == "sech" || fn == "erfc")
-            return isAssumedReal(u);
+            return is_assumed_real(u);
         if (fn == "abs")
-            return isAssumedPositive(u) || isAssumedNegative(u);
+            return is_assumed_positive(u) || is_assumed_negative(u);
         if (fn == "factorial")
-            return isAssumedNonNegative(u);
+            return is_assumed_non_negative(u);
         if (fn == "sqrt" || fn == "sinh" || fn == "tanh" || fn == "asinh" ||
             fn == "atan" || fn == "erf" || fn == "erfi" || fn == "Si" ||
             fn == "FresnelS" || fn == "FresnelC" || fn == "gamma" ||
             fn == "trigamma")
-            return isAssumedPositive(u);
+            return is_assumed_positive(u);
         return false;
     }
     case NodeKind::Mul: {
         keel::i32 sign = 1;
-        for (keel::usize i = 0; i < childCount(e); ++i) {
+        for (keel::usize i = 0; i < child_count(e); ++i) {
             const Expr ch = child(e, i);
-            if (isAssumedPositive(ch))
+            if (is_assumed_positive(ch))
                 continue;
-            if (isAssumedNegative(ch))
+            if (is_assumed_negative(ch))
                 sign = -sign;
             else
                 return false;
@@ -3812,11 +3840,11 @@ bool Ctx::isAssumedPositive(Expr e) const
     }
     case NodeKind::Add: {
         bool anyPos = false;
-        for (keel::usize i = 0; i < childCount(e); ++i) {
+        for (keel::usize i = 0; i < child_count(e); ++i) {
             const Expr ch = child(e, i);
-            if (isAssumedPositive(ch))
+            if (is_assumed_positive(ch))
                 anyPos = true;
-            else if (!isAssumedNonNegative(ch))
+            else if (!is_assumed_non_negative(ch))
                 return false;
         }
         return anyPos;
@@ -3825,47 +3853,47 @@ bool Ctx::isAssumedPositive(Expr e) const
     return false;
 }
 
-bool Ctx::isAssumedNegative(Expr e) const
+bool Ctx::is_assumed_negative(Expr e) const
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
     switch (kind(e)) {
     case NodeKind::Number:
-        return numberValue(e).signum() < 0;
+        return number_value(e).signum() < 0;
     case NodeKind::Symbol:
-        return assumption(symbolName(e)) == AssumeDomain::Negative;
+        return assumption(symbol_name(e)) == AssumeDomain::Negative;
     case NodeKind::RootOf:
         return false;
     case NodeKind::Pow: {
         const Expr b = child(e, 0);
         const Expr ex = child(e, 1);
         if (kind(ex) == NodeKind::Number) {
-            const Rational &re = numberValue(ex);
-            if (re.den() == BigInt(1) && !(re.num() % BigInt(2)).isZero() &&
-                isAssumedNegative(b)) {
+            const Rational &re = number_value(ex);
+            if (re.den() == BigInt(1) && !(re.num() % BigInt(2)).is_zero() &&
+                is_assumed_negative(b)) {
                 return true;
             }
         }
         return false;
     }
     case NodeKind::Func: {
-        if (childCount(e) != 1)
+        if (child_count(e) != 1)
             return false;
-        const keel::String &fn = funcName(e);
+        const keel::StringRef fn = func_name(e);
         const Expr u = child(e, 0);
         if (fn == "sinh" || fn == "tanh" || fn == "asinh" || fn == "atan" ||
             fn == "erf" || fn == "erfi" || fn == "Si" || fn == "FresnelS" ||
             fn == "FresnelC")
-            return isAssumedNegative(u);
+            return is_assumed_negative(u);
         return false;
     }
     case NodeKind::Mul: {
         keel::i32 sign = 1;
-        for (keel::usize i = 0; i < childCount(e); ++i) {
+        for (keel::usize i = 0; i < child_count(e); ++i) {
             const Expr ch = child(e, i);
-            if (isAssumedPositive(ch))
+            if (is_assumed_positive(ch))
                 continue;
-            if (isAssumedNegative(ch))
+            if (is_assumed_negative(ch))
                 sign = -sign;
             else
                 return false;
@@ -3874,11 +3902,11 @@ bool Ctx::isAssumedNegative(Expr e) const
     }
     case NodeKind::Add: {
         bool anyNeg = false;
-        for (keel::usize i = 0; i < childCount(e); ++i) {
+        for (keel::usize i = 0; i < child_count(e); ++i) {
             const Expr ch = child(e, i);
-            if (isAssumedNegative(ch))
+            if (is_assumed_negative(ch))
                 anyNeg = true;
-            else if (!isZero(ch))
+            else if (!is_zero(ch))
                 return false;
         }
         return anyNeg;
@@ -3887,17 +3915,17 @@ bool Ctx::isAssumedNegative(Expr e) const
     return false;
 }
 
-bool Ctx::isAssumedNonNegative(Expr e) const
+bool Ctx::is_assumed_non_negative(Expr e) const
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
-    if (isZero(e) || isAssumedPositive(e))
+    if (is_zero(e) || is_assumed_positive(e))
         return true;
     switch (kind(e)) {
     case NodeKind::Number:
-        return numberValue(e).signum() >= 0;
+        return number_value(e).signum() >= 0;
     case NodeKind::Symbol: {
-        const AssumeDomain dom = assumption(symbolName(e));
+        const AssumeDomain dom = assumption(symbol_name(e));
         return dom == AssumeDomain::NonNegative || dom == AssumeDomain::Positive;
     }
     case NodeKind::RootOf:
@@ -3906,35 +3934,35 @@ bool Ctx::isAssumedNonNegative(Expr e) const
         const Expr b = child(e, 0);
         const Expr ex = child(e, 1);
         if (kind(ex) == NodeKind::Number) {
-            const Rational &re = numberValue(ex);
-            if (re.signum() > 0 && isAssumedNonNegative(b))
+            const Rational &re = number_value(ex);
+            if (re.signum() > 0 && is_assumed_non_negative(b))
                 return true;
             if (re.den() == BigInt(1) && re.signum() >= 0 &&
-                (re.num() % BigInt(2)).isZero() && isAssumedReal(b))
+                (re.num() % BigInt(2)).is_zero() && is_assumed_real(b))
                 return true;
         }
         return false;
     }
     case NodeKind::Func: {
-        if (childCount(e) != 1)
+        if (child_count(e) != 1)
             return false;
-        const keel::String &fn = funcName(e);
+        const keel::StringRef fn = func_name(e);
         const Expr u = child(e, 0);
         if (fn == "abs")
-            return isAssumedReal(u);
+            return is_assumed_real(u);
         if (fn == "sqrt" || fn == "sinh" || fn == "tanh" || fn == "asinh" ||
             fn == "atan" || fn == "erf" || fn == "erfi" || fn == "Si" ||
             fn == "FresnelS" || fn == "FresnelC")
-            return isAssumedNonNegative(u);
+            return is_assumed_non_negative(u);
         return false;
     }
     case NodeKind::Mul: {
         keel::i32 negCount = 0;
-        for (keel::usize i = 0; i < childCount(e); ++i) {
+        for (keel::usize i = 0; i < child_count(e); ++i) {
             const Expr ch = child(e, i);
-            if (isAssumedNonNegative(ch))
+            if (is_assumed_non_negative(ch))
                 continue;
-            if (isAssumedNegative(ch))
+            if (is_assumed_negative(ch))
                 ++negCount;
             else
                 return false;
@@ -3942,8 +3970,8 @@ bool Ctx::isAssumedNonNegative(Expr e) const
         return (negCount % 2) == 0;
     }
     case NodeKind::Add: {
-        for (keel::usize i = 0; i < childCount(e); ++i)
-            if (!isAssumedNonNegative(child(e, i)))
+        for (keel::usize i = 0; i < child_count(e); ++i)
+            if (!is_assumed_non_negative(child(e, i)))
                 return false;
         return true;
     }
@@ -3951,17 +3979,17 @@ bool Ctx::isAssumedNonNegative(Expr e) const
     return false;
 }
 
-bool Ctx::isAssumedReal(Expr e) const
+bool Ctx::is_assumed_real(Expr e) const
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
-    if (isAssumedNonNegative(e) || isAssumedNegative(e))
+    if (is_assumed_non_negative(e) || is_assumed_negative(e))
         return true;
     switch (kind(e)) {
     case NodeKind::Number:
         return true;
     case NodeKind::Symbol: {
-        const keel::String &nm = symbolName(e);
+        const keel::StringRef nm = symbol_name(e);
         return assumption(nm) != AssumeDomain::Any || nm == "pi" ||
                nm == "e" || nm == "E" || nm == "euler_gamma" ||
                nm == "EulerGamma";
@@ -3971,42 +3999,42 @@ bool Ctx::isAssumedReal(Expr e) const
     case NodeKind::Pow: {
         const Expr b = child(e, 0);
         const Expr ex = child(e, 1);
-        if (isAssumedPositive(b) && isAssumedReal(ex))
+        if (is_assumed_positive(b) && is_assumed_real(ex))
             return true;
         if (kind(ex) == NodeKind::Number) {
-            const Rational &re = numberValue(ex);
-            if (re.den() == BigInt(1) && isAssumedReal(b))
+            const Rational &re = number_value(ex);
+            if (re.den() == BigInt(1) && is_assumed_real(b))
                 return true;
-            if (re.signum() >= 0 && isAssumedNonNegative(b))
+            if (re.signum() >= 0 && is_assumed_non_negative(b))
                 return true;
         }
         return false;
     }
     case NodeKind::Func: {
-        if (childCount(e) != 1)
+        if (child_count(e) != 1)
             return false;
-        const keel::String &fn = funcName(e);
+        const keel::StringRef fn = func_name(e);
         const Expr u = child(e, 0);
         if (fn == "log" || fn == "Ci" || fn == "lgamma" || fn == "loggamma" ||
             fn == "digamma" || fn == "psi" || fn == "trigamma" || fn == "gamma")
-            return isAssumedPositive(u);
+            return is_assumed_positive(u);
         if (fn == "Ei")
-            return isAssumedPositive(u) || isAssumedNegative(u);
+            return is_assumed_positive(u) || is_assumed_negative(u);
         if (fn == "sqrt")
-            return isAssumedNonNegative(u);
+            return is_assumed_non_negative(u);
         if (fn == "exp" || fn == "abs" || fn == "sin" || fn == "cos" ||
             fn == "tan" || fn == "cot" || fn == "sec" || fn == "csc" ||
             fn == "atan" || fn == "acot" || fn == "sinh" || fn == "cosh" ||
             fn == "tanh" || fn == "coth" || fn == "sech" || fn == "csch" ||
             fn == "asinh" || fn == "erf" || fn == "erfc" || fn == "erfi" ||
             fn == "Si" || fn == "FresnelS" || fn == "FresnelC")
-            return isAssumedReal(u);
+            return is_assumed_real(u);
         return false;
     }
     case NodeKind::Mul:
     case NodeKind::Add: {
-        for (keel::usize i = 0; i < childCount(e); ++i)
-            if (!isAssumedReal(child(e, i)))
+        for (keel::usize i = 0; i < child_count(e); ++i)
+            if (!is_assumed_real(child(e, i)))
                 return false;
         return true;
     }
@@ -4014,28 +4042,28 @@ bool Ctx::isAssumedReal(Expr e) const
     return false;
 }
 
-bool Ctx::isAssumedInteger(Expr e) const
+bool Ctx::is_assumed_integer(Expr e) const
 {
-    if (e.isNull())
+    if (e.is_null())
         return false;
     switch (kind(e)) {
     case NodeKind::Number:
-        return numberValue(e).den() == BigInt(1);
+        return number_value(e).den() == BigInt(1);
     case NodeKind::Symbol:
-        return assumption(symbolName(e)) == AssumeDomain::Integer;
+        return assumption(symbol_name(e)) == AssumeDomain::Integer;
     case NodeKind::RootOf:
     case NodeKind::Func:
         return false;
     case NodeKind::Pow: {
         const Expr b = child(e, 0);
         const Expr ex = child(e, 1);
-        return isAssumedInteger(b) && isAssumedInteger(ex) &&
-               isAssumedNonNegative(ex);
+        return is_assumed_integer(b) && is_assumed_integer(ex) &&
+               is_assumed_non_negative(ex);
     }
     case NodeKind::Mul:
     case NodeKind::Add: {
-        for (keel::usize i = 0; i < childCount(e); ++i)
-            if (!isAssumedInteger(child(e, i)))
+        for (keel::usize i = 0; i < child_count(e); ++i)
+            if (!is_assumed_integer(child(e, i)))
                 return false;
         return true;
     }

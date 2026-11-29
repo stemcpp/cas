@@ -1,5 +1,5 @@
 #include <keel/core.h>
-#include <keel/cas/num/bigint.hpp>
+#include "keel/cas/core/budget.h"
 
 #include <limits>
 
@@ -82,14 +82,14 @@ const BinCase kCases[] = {
 
 TEST(BigIntConstruction, Basics)
 {
-    EXPECT_EQ(BigInt().toString(), "0");
-    EXPECT_EQ(BigInt(keel::i64{0}).toString(), "0");
-    EXPECT_EQ(BigInt(keel::i64{1}).toString(), "1");
-    EXPECT_EQ(BigInt(keel::i64{-1}).toString(), "-1");
-    EXPECT_EQ(BigInt(keel::i64{9223372036854775807LL}).toString(), "9223372036854775807");
-    EXPECT_EQ(BigInt(keel::i64{-9223372036854775807LL - 1}).toString(), "-9223372036854775808");
-    EXPECT_EQ(BigInt(keel::u64{18446744073709551615ULL}).toString(), "18446744073709551615");
-    EXPECT_TRUE(BigInt().isZero());
+    EXPECT_EQ(BigInt().to_string(), "0");
+    EXPECT_EQ(BigInt(keel::i64{0}).to_string(), "0");
+    EXPECT_EQ(BigInt(keel::i64{1}).to_string(), "1");
+    EXPECT_EQ(BigInt(keel::i64{-1}).to_string(), "-1");
+    EXPECT_EQ(BigInt(keel::i64{9223372036854775807LL}).to_string(), "9223372036854775807");
+    EXPECT_EQ(BigInt(keel::i64{-9223372036854775807LL - 1}).to_string(), "-9223372036854775808");
+    EXPECT_EQ(BigInt(keel::u64{18446744073709551615ULL}).to_string(), "18446744073709551615");
+    EXPECT_TRUE(BigInt().is_zero());
     EXPECT_EQ(BigInt().signum(), 0);
     EXPECT_EQ(BigInt(-5).signum(), -1);
     EXPECT_EQ(BigInt(5).signum(), 1);
@@ -97,29 +97,32 @@ TEST(BigIntConstruction, Basics)
 
 TEST(BigIntConstruction, BitLength)
 {
-    EXPECT_EQ(BigInt().bitLength(), 0u);
-    EXPECT_EQ(BigInt(1).bitLength(), 1u);
-    EXPECT_EQ(BigInt(255).bitLength(), 8u);
-    EXPECT_EQ(BigInt(256).bitLength(), 9u);
-    EXPECT_EQ(parse("18446744073709551616").bitLength(), 65u); // 2^64
+    EXPECT_EQ(BigInt().bit_length(), 0u);
+    EXPECT_EQ(BigInt(1).bit_length(), 1u);
+    EXPECT_EQ(BigInt(255).bit_length(), 8u);
+    EXPECT_EQ(BigInt(256).bit_length(), 9u);
+    EXPECT_EQ(parse("18446744073709551616").bit_length(), 65u); // 2^64
 }
 
 TEST(BigIntParse, ValidAndInvalid)
 {
-    BigInt v;
-    EXPECT_TRUE(BigInt::tryParse(v, "0"));
-    EXPECT_EQ(v.toString(), "0");
-    EXPECT_TRUE(BigInt::tryParse(v, "007"));
-    EXPECT_EQ(v.toString(), "7");
-    EXPECT_TRUE(BigInt::tryParse(v, "+7"));
-    EXPECT_EQ(v.toString(), "7");
-    EXPECT_TRUE(BigInt::tryParse(v, "-9223372036854775808"));
-    EXPECT_EQ(v, BigInt(keel::Limits<keel::i64>::kMin));
-    EXPECT_FALSE(BigInt::tryParse(v, ""));
-    EXPECT_FALSE(BigInt::tryParse(v, "-"));
-    EXPECT_FALSE(BigInt::tryParse(v, "12a"));
-    EXPECT_FALSE(BigInt::tryParse(v, " 12"));
-    EXPECT_FALSE(BigInt::tryParse(v, "1 2"));
+    auto v0 = BigInt::parse("0");
+    ASSERT_TRUE(v0.is_ok());
+    EXPECT_EQ(v0.value().to_string(), "0");
+    auto v007 = BigInt::parse("007");
+    ASSERT_TRUE(v007.is_ok());
+    EXPECT_EQ(v007.value().to_string(), "7");
+    auto vp7 = BigInt::parse("+7");
+    ASSERT_TRUE(vp7.is_ok());
+    EXPECT_EQ(vp7.value().to_string(), "7");
+    auto vmin = BigInt::parse("-9223372036854775808");
+    ASSERT_TRUE(vmin.is_ok());
+    EXPECT_EQ(vmin.value(), BigInt(keel::Limits<keel::i64>::kMin));
+    EXPECT_TRUE(BigInt::parse("").is_err());
+    EXPECT_TRUE(BigInt::parse("-").is_err());
+    EXPECT_TRUE(BigInt::parse("12a").is_err());
+    EXPECT_TRUE(BigInt::parse(" 12").is_err());
+    EXPECT_TRUE(BigInt::parse("1 2").is_err());
 }
 
 TEST(BigIntFixed, PythonOracleVectors)
@@ -127,11 +130,11 @@ TEST(BigIntFixed, PythonOracleVectors)
     for (const BinCase &c : kCases) {
         const BigInt a = parse(c.a);
         const BigInt b = parse(c.b);
-        ASSERT_EQ((a + b).toString(), c.sum) << "a=" << c.a << " b=" << c.b;
-        ASSERT_EQ((a - b).toString(), c.diff) << "a=" << c.a << " b=" << c.b;
-        ASSERT_EQ((a * b).toString(), c.prod) << "a=" << c.a << " b=" << c.b;
-        ASSERT_EQ((a / b).toString(), c.quot) << "a=" << c.a << " b=" << c.b;
-        ASSERT_EQ((a % b).toString(), c.rem) << "a=" << c.a << " b=" << c.b;
+        ASSERT_EQ((a + b).to_string(), c.sum) << "a=" << c.a << " b=" << c.b;
+        ASSERT_EQ((a - b).to_string(), c.diff) << "a=" << c.a << " b=" << c.b;
+        ASSERT_EQ((a * b).to_string(), c.prod) << "a=" << c.a << " b=" << c.b;
+        ASSERT_EQ((a / b).to_string(), c.quot) << "a=" << c.a << " b=" << c.b;
+        ASSERT_EQ((a % b).to_string(), c.rem) << "a=" << c.a << " b=" << c.b;
     }
 }
 
@@ -146,7 +149,7 @@ TEST(BigIntProperty, AlgebraInvariants)
         EXPECT_EQ(a * b, b * a);
         EXPECT_EQ((a + b) - b, a);
         EXPECT_EQ(a - a, BigInt(0));
-        if (!b.isZero())
+        if (!b.is_zero())
             EXPECT_EQ(b * (a / b) + a % b, a);
         EXPECT_EQ(a + BigInt(0), a);
         EXPECT_EQ(a * BigInt(1), a);
@@ -162,18 +165,18 @@ TEST(BigIntProperty, TruncDivisionInvariants)
     for (int iter = 0; iter < 50000; ++iter) {
         const BigInt a = randomBig(state, 4);
         BigInt b = randomBig(state, 3);
-        if (b.isZero())
+        if (b.is_zero())
             b = BigInt(1);
 
         BigInt q, r;
-        BigInt::divMod(a, b, q, r);
+        BigInt::div_mod(a, b, q, r);
         ASSERT_EQ(q * b + r, a);
-        ASSERT_TRUE(r.abs() < b.abs()) << "a=" << a.toString().c_str() << " b=" << b.toString().c_str();
-        ASSERT_TRUE(r.isZero() || r.signum() == a.signum())
-            << "a=" << a.toString().c_str() << " b=" << b.toString().c_str();
-        ASSERT_TRUE(q.isZero() ||
+        ASSERT_TRUE(r.abs() < b.abs()) << "a=" << a.to_string().c_str() << " b=" << b.to_string().c_str();
+        ASSERT_TRUE(r.is_zero() || r.signum() == a.signum())
+            << "a=" << a.to_string().c_str() << " b=" << b.to_string().c_str();
+        ASSERT_TRUE(q.is_zero() ||
                     q.signum() == ((a.signum() < 0) != (b.signum() < 0) ? -1 : 1))
-            << "a=" << a.toString().c_str() << " b=" << b.toString().c_str();
+            << "a=" << a.to_string().c_str() << " b=" << b.to_string().c_str();
     }
 }
 
@@ -203,17 +206,17 @@ TEST(BigIntProperty, StringRoundTrip)
     keel::u64 state = 0x1234567890ABCDEFULL;
     for (int iter = 0; iter < 50000; ++iter) {
         const BigInt a = randomBig(state, 5);
-        BigInt back;
-        ASSERT_TRUE(BigInt::tryParse(back, a.toString()));
-        ASSERT_EQ(back, a);
+        auto back = BigInt::parse(a.to_string());
+        ASSERT_TRUE(back.is_ok());
+        ASSERT_EQ(back.value(), a);
     }
 }
 
 TEST(BigIntShift, BasicsAndFloorSemantics)
 {
-    EXPECT_EQ((BigInt(1) << 64).toString(), "18446744073709551616");
-    EXPECT_EQ((BigInt(1) << 128).toString(), "340282366920938463463374607431768211456");
-    EXPECT_EQ((BigInt(-1) << 64).toString(), "-18446744073709551616");
+    EXPECT_EQ((BigInt(1) << 64).to_string(), "18446744073709551616");
+    EXPECT_EQ((BigInt(1) << 128).to_string(), "340282366920938463463374607431768211456");
+    EXPECT_EQ((BigInt(-1) << 64).to_string(), "-18446744073709551616");
 
     EXPECT_EQ(BigInt(-3) >> 1, BigInt(-2)); // floor(-1.5) = -2
     EXPECT_EQ(BigInt(-4) >> 1, BigInt(-2));
@@ -246,57 +249,50 @@ TEST(BigIntGcd, FixedAndProperties)
         const BigInt a = randomBig(state, 3);
         const BigInt b = randomBig(state, 3);
         const BigInt g = BigInt::gcd(a, b);
-        if (!a.isZero())
+        if (!a.is_zero())
             EXPECT_EQ(a % g, BigInt(0));
-        if (!b.isZero())
+        if (!b.is_zero())
             EXPECT_EQ(b % g, BigInt(0));
-        EXPECT_FALSE(g.isNegative());
+        EXPECT_FALSE(g.is_negative());
     }
 }
 
 TEST(BigIntFits, Int64Uint64Boundaries)
 {
-    keel::i64 i64 = 0;
-    keel::u64 u64 = 0;
+    EXPECT_EQ(BigInt(0).to_i64().value(), 0);
+    EXPECT_EQ(BigInt(keel::Limits<keel::i64>::kMin).to_i64().value(), keel::Limits<keel::i64>::kMin);
+    EXPECT_EQ(BigInt(keel::Limits<keel::i64>::kMax).to_i64().value(), keel::Limits<keel::i64>::kMax);
+    EXPECT_TRUE(parse("9223372036854775808").to_i64().is_err());  // 2^63 positive
+    EXPECT_TRUE(parse("-9223372036854775809").to_i64().is_err());
 
-    EXPECT_TRUE(BigInt(0).fitsInt64(i64));
-    EXPECT_EQ(i64, 0);
-    EXPECT_TRUE(BigInt(keel::Limits<keel::i64>::kMin).fitsInt64(i64));
-    EXPECT_EQ(i64, keel::Limits<keel::i64>::kMin);
-    EXPECT_TRUE(BigInt(keel::Limits<keel::i64>::kMax).fitsInt64(i64));
-    EXPECT_EQ(i64, keel::Limits<keel::i64>::kMax);
-    EXPECT_FALSE(parse("9223372036854775808").fitsInt64(i64));  // 2^63 positive
-    EXPECT_FALSE(parse("-9223372036854775809").fitsInt64(i64));
-
-    EXPECT_TRUE(BigInt(keel::Limits<keel::u64>::kMax).fitsUint64(u64));
-    EXPECT_EQ(u64, keel::Limits<keel::u64>::kMax);
-    EXPECT_FALSE(parse("18446744073709551616").fitsUint64(u64)); // 2^64
-    EXPECT_FALSE(BigInt(-1).fitsUint64(u64));
+    EXPECT_EQ(BigInt(keel::Limits<keel::u64>::kMax).to_u64().value(), keel::Limits<keel::u64>::kMax);
+    EXPECT_TRUE(parse("18446744073709551616").to_u64().is_err()); // 2^64
+    EXPECT_TRUE(BigInt(-1).to_u64().is_err());
 }
 
 TEST(BigIntSBO, InlineForUpTo128BitsAndSpillsCleanly)
 {
     const BigInt zero(0);
-    EXPECT_TRUE(zero.isInline());
+    EXPECT_TRUE(zero.is_inline());
 
     const BigInt oneLimb(keel::Limits<keel::u64>::kMax);
-    EXPECT_TRUE(oneLimb.isInline());
+    EXPECT_TRUE(oneLimb.is_inline());
 
     // Product of two 64-bit max values is 128 bits (2 limbs) -> still inline!
     const BigInt twoLimbs = oneLimb * oneLimb;
-    EXPECT_EQ(twoLimbs.bitLength(), 128u);
-    EXPECT_TRUE(twoLimbs.isInline());
+    EXPECT_EQ(twoLimbs.bit_length(), 128u);
+    EXPECT_TRUE(twoLimbs.is_inline());
 
     // 3 limbs (129+ bits) spills to heap, and copy-constructing a <=2-limb
     // value stays inline.
     const BigInt threeLimbs = twoLimbs * BigInt(2);
-    EXPECT_EQ(threeLimbs.bitLength(), 129u);
-    EXPECT_FALSE(threeLimbs.isInline());
+    EXPECT_EQ(threeLimbs.bit_length(), 129u);
+    EXPECT_FALSE(threeLimbs.is_inline());
 
     const BigInt backToTwo = threeLimbs >> 1;
     EXPECT_EQ(backToTwo, twoLimbs);
     const BigInt copyOfBack(backToTwo);
-    EXPECT_TRUE(copyOfBack.isInline());
+    EXPECT_TRUE(copyOfBack.is_inline());
     EXPECT_EQ(copyOfBack, twoLimbs);
 }
 

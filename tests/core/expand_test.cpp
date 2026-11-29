@@ -1,6 +1,6 @@
 // core/expand_test.cpp — three layers per AGENTS.md for Ctx::expand.
 #include <keel/core.h>
-#include <keel/cas/core/expr.hpp>
+#include "keel/cas/core/expr.h"
 #include "test_parse_helper.hpp"
 
 #include <gtest/gtest.h>
@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "cas_internal.h"
 
 namespace {
 
@@ -28,19 +29,19 @@ keel::u64 nextU64(keel::u64 &state)
 TEST(ExpandVector, ClassicShapes)
 {
     Ctx c;
-    EXPECT_EQ(c.toString(c.expand(parseExpr(c, "(x+1)*(x+2)"))),
+    EXPECT_EQ(c.to_string(c.expand(parseExpr(c, "(x+1)*(x+2)"))),
               "2 + x^2 + 3*x");
-    EXPECT_EQ(c.toString(c.expand(parseExpr(c, "(x+y)^3"))),
+    EXPECT_EQ(c.to_string(c.expand(parseExpr(c, "(x+y)^3"))),
               "x^3 + y^3 + 3*x*y^2 + 3*y*x^2");
     // Distribution through a function factor.
-    EXPECT_EQ(c.toString(c.expand(parseExpr(c, "(x+sin(x))*(x+2)"))),
+    EXPECT_EQ(c.to_string(c.expand(parseExpr(c, "(x+sin(x))*(x+2)"))),
               "x^2 + 2*x + 2*sin(x) + x*sin(x)");
     // Fractional powers stay folded.
-    EXPECT_EQ(c.toString(c.expand(parseExpr(c, "(x+1)^(1/2)*(x+1)"))),
+    EXPECT_EQ(c.to_string(c.expand(parseExpr(c, "(x+1)^(1/2)*(x+1)"))),
               "(1 + x)^(3/2)");
     // Negative integer power distributes multiplicatively over an
     // already-expanded product base.
-    EXPECT_EQ(c.toString(c.expand(parseExpr(c, "(x*y)^-2"))),
+    EXPECT_EQ(c.to_string(c.expand(parseExpr(c, "(x*y)^-2"))),
               "x^-2*y^-2");
     // Idempotence on an already-expanded form.
     const Expr once = c.expand(parseExpr(c, "(x+2)*(x+3)*(x+5)"));
@@ -72,8 +73,8 @@ TEST(ExpandProperty, EvaluationInvariant)
             BigInt(1 + static_cast<keel::i64>(nextU64(st) % 3)));
         const keel::Array<keel::Pair<keel::StringRef, Rational>> env{{"x", q}};
         Rational v1, v2;
-        ASSERT_TRUE(c.evalExact(e, env, v1));
-        ASSERT_TRUE(c.evalExact(c.expand(e), env, v2));
+        ASSERT_TRUE(keel::cas::detail::eval_exact_into(c, e, env, v1));
+        ASSERT_TRUE(keel::cas::detail::eval_exact_into(c, c.expand(e), env, v2));
         EXPECT_EQ(v1, v2);
     }
 }
@@ -83,13 +84,13 @@ TEST(ExpandBoundary, EdgeShapes)
     Ctx c;
     // Atoms and functions pass through.
     EXPECT_EQ(c.expand(c.symbol("x")), c.symbol("x"));
-    EXPECT_EQ(c.toString(c.expand(parseExpr(c, "sin(x+1)"))), "sin(1 + x)");
+    EXPECT_EQ(c.to_string(c.expand(parseExpr(c, "sin(x+1)"))), "sin(1 + x)");
     // (a+b)^0 / ^1 collapse before distribution.
-    EXPECT_EQ(c.toString(c.expand(parseExpr(c, "(x+1)^1"))), "1 + x");
+    EXPECT_EQ(c.to_string(c.expand(parseExpr(c, "(x+1)^1"))), "1 + x");
     // Nested double distribution.
     EXPECT_EQ(
-        c.toString(c.expand(parseExpr(c, "((x+1)*(x+2))*(x+3)"))),
-        c.toString(c.expand(parseExpr(c, "(x+1)*(x+2)*(x+3)"))));
+        c.to_string(c.expand(parseExpr(c, "((x+1)*(x+2))*(x+3)"))),
+        c.to_string(c.expand(parseExpr(c, "(x+1)*(x+2)*(x+3)"))));
 }
 
 } // namespace

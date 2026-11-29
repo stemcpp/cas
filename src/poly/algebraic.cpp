@@ -1,6 +1,8 @@
 #include "keel/core.h"
-#include "keel/cas/poly/algebraic.hpp"
+#include "keel/cas/poly/algebraic.h"
 
+
+#include "cas_internal.h"
 
 namespace keel::cas {
 
@@ -30,86 +32,86 @@ keel::i32 cmpRational(const Rational &a, const Rational &b)
 
 Algebraic::Algebraic()
 {
-    poly_ = linearOf(R0());
-    iv_ = RootInterval{R0(), R0()};
+    m_poly = linearOf(R0());
+    m_iv = RootInterval{R0(), R0()};
 }
 
 Algebraic::Algebraic(Rational r)
 {
-    poly_ = linearOf(r);
-    iv_ = RootInterval{r, r};
+    m_poly = linearOf(r);
+    m_iv = RootInterval{r, r};
 }
 
 Algebraic::Algebraic(UPoly p, RootInterval iv)
 {
-    KEEL_CAS_ASSERT(!p.isZero() && p.deg() >= 1);
-    KEEL_CAS_ASSERT(UPoly::gcd(p, p.derivative()).isConst() &&
+    KEEL_CAS_ASSERT(!p.is_zero() && p.deg() >= 1);
+    KEEL_CAS_ASSERT(UPoly::gcd(p, p.derivative()).is_const() &&
            "defining polynomial must be squarefree");
     // Rationals normalize to the canonical linear form.
-    if (iv.exact()) {
-        KEEL_CAS_ASSERT(p.eval(iv.lo).isZero());
-        poly_ = linearOf(iv.lo);
-        iv_ = RootInterval{iv.lo, iv.lo};
+    if (iv.is_exact()) {
+        KEEL_CAS_ASSERT(p.eval(iv.lo).is_zero());
+        m_poly = linearOf(iv.lo);
+        m_iv = RootInterval{iv.lo, iv.lo};
         return;
     }
     if (p.deg() == 1) {
         const Rational r = R0() - p.coeff(0) / p.lc();
-        poly_ = linearOf(r);
-        iv_ = RootInterval{r, r};
+        m_poly = linearOf(r);
+        m_iv = RootInterval{r, r};
         return;
     }
-    p.makeMonic();
-    poly_ = keel::move(p);
-    iv_ = iv;
+    p.make_monic();
+    m_poly = keel::move(p);
+    m_iv = iv;
 }
 
-keel::Array<Algebraic> Algebraic::realRoots(const UPoly &p)
+keel::Array<Algebraic> Algebraic::real_roots(const UPoly &p)
 {
-    const UPoly psf = p.squarefreePart();
+    const UPoly psf = p.squarefree_part();
     keel::Array<Algebraic> out;
-    if (psf.isConst())
+    if (psf.is_const())
         return out;
-    for (const RootInterval &iv : isolateRealRoots(p))
+    for (const RootInterval &iv : isolate_real_roots(p))
         out.emplace_back(psf, iv);
     return out;
 }
 
-Rational Algebraic::rationalValue() const
+Rational Algebraic::rational_value() const
 {
-    KEEL_CAS_ASSERT(isRational());
-    return R0() - poly_.coeff(0);
+    KEEL_CAS_ASSERT(is_rational());
+    return R0() - m_poly.coeff(0);
 }
 
 // True iff a's number is a root of g. Any root of g lying strictly
 // inside a's open isolating interval is a root of a's own polynomial
 // there, hence is a's number itself.
-bool Algebraic::containsRoot(const UPoly &g, keel::ArrayRef<UPoly> sturmG,
+bool Algebraic::contains_root(const UPoly &g, keel::ArrayRef<UPoly> sturmG,
                              const Algebraic &a)
 {
-    if (a.isRational())
-        return g.eval(a.rationalValue()).isZero();
-    keel::usize n = countRealRoots(sturmG, a.iv_.lo, a.iv_.hi); // (lo, hi]
-    if (g.eval(a.iv_.hi).isZero())
+    if (a.is_rational())
+        return g.eval(a.rational_value()).is_zero();
+    keel::usize n = count_real_roots(sturmG, a.m_iv.lo, a.m_iv.hi); // (lo, hi]
+    if (g.eval(a.m_iv.hi).is_zero())
         --n; // a root at hi is not the number (open interval)
     return n > 0;
 }
 
 // Interval position: -1/+1 when separated, 0 when undecided.
-keel::i32 Algebraic::positionCompare(const Algebraic &other) const
+keel::i32 Algebraic::position_compare(const Algebraic &other) const
 {
-    const RootInterval &A = iv_;
-    const RootInterval &B = other.iv_;
-    if (A.exact() && B.exact())
+    const RootInterval &A = m_iv;
+    const RootInterval &B = other.m_iv;
+    if (A.is_exact() && B.is_exact())
         return cmpRational(A.lo, B.lo);
-    if (A.exact()) {
+    if (A.is_exact()) {
         if (A.lo <= B.lo)
             return -1; // B's open root is strictly right of B.lo >= A.lo
         if (B.hi <= A.lo)
             return 1;
         return 0; // strictly inside B's interval
     }
-    if (B.exact())
-        return -other.positionCompare(*this);
+    if (B.is_exact())
+        return -other.position_compare(*this);
     if (A.hi <= B.lo)
         return -1;
     if (B.hi <= A.lo)
@@ -117,90 +119,90 @@ keel::i32 Algebraic::positionCompare(const Algebraic &other) const
     return 0;
 }
 
-void Algebraic::refineStep()
+void Algebraic::refine_step()
 {
-    if (iv_.exact())
+    if (m_iv.is_exact())
         return;
-    const Rational width = (iv_.hi - iv_.lo) * Rational(keel::i64{1}, BigInt(2));
-    const RootInterval next = refineRoot(poly_, iv_, width);
-    if (next.exact()) {
+    const Rational width = (m_iv.hi - m_iv.lo) * Rational(keel::i64{1}, BigInt(2));
+    const RootInterval next = refine_root(m_poly, m_iv, width);
+    if (next.is_exact()) {
         // Bisection landed on the root exactly: it is rational.
         const Rational r = next.lo;
-        poly_ = linearOf(r);
-        iv_ = RootInterval{r, r};
+        m_poly = linearOf(r);
+        m_iv = RootInterval{r, r};
         return;
     }
-    iv_ = next;
+    m_iv = next;
 }
 
 keel::i32 Algebraic::sign() const
 {
-    if (isRational())
-        return rationalValue().signum();
+    if (is_rational())
+        return rational_value().signum();
     while (true) {
-        if (iv_.lo.signum() > 0)
+        if (m_iv.lo.signum() > 0)
             return 1;
-        if (iv_.hi.signum() < 0)
+        if (m_iv.hi.signum() < 0)
             return -1;
-        if (iv_.lo.signum() == 0)
+        if (m_iv.lo.signum() == 0)
             return 1; // 0 is the open left endpoint: root strictly right
-        if (iv_.hi.signum() == 0)
+        if (m_iv.hi.signum() == 0)
             return -1; // 0 is the open right endpoint: root strictly left
-        if (poly_.eval(R0()).isZero())
+        if (m_poly.eval(R0()).is_zero())
             return 0; // 0 strictly inside and a root: it is the number
-        const_cast<Algebraic *>(this)->refineStep();
+        const_cast<Algebraic *>(this)->refine_step();
     }
 }
 
 keel::i32 Algebraic::compare(const Algebraic &a, const Algebraic &b)
 {
-    if (a.isRational() && b.isRational())
-        return cmpRational(a.rationalValue(), b.rationalValue());
+    if (a.is_rational() && b.is_rational())
+        return cmpRational(a.rational_value(), b.rational_value());
 
     Algebraic x = a, y = b;
     bool samePoly = false;
-    const UPoly g = UPoly::gcd(a.poly_, b.poly_);
-    if (!g.isConst()) {
-        const keel::Array<UPoly> sturmG = sturmSequence(g);
+    const UPoly g = UPoly::gcd(a.m_poly, b.m_poly);
+    if (!g.is_const()) {
+        const keel::Array<UPoly> sturmG = sturm_sequence(g);
         // A common root of both polynomials is a root of g. If both
         // numbers live among g's roots, comparing roots of one
         // polynomial decides everything; otherwise they are distinct.
-        if (containsRoot(g, sturmG, a) && containsRoot(g, sturmG, b)) {
-            x.poly_ = g;
-            y.poly_ = g;
+        if (contains_root(g, sturmG, a) && contains_root(g, sturmG, b)) {
+            x.m_poly = g;
+            y.m_poly = g;
             samePoly = true;
         }
     }
     const keel::Array<UPoly> sturmW =
-        samePoly ? sturmSequence(g) : keel::Array<UPoly>();
+        samePoly ? sturm_sequence(g) : keel::Array<UPoly>();
 
     while (true) {
-        const keel::i32 pos = x.positionCompare(y);
+        const keel::i32 pos = x.position_compare(y);
         if (pos != 0)
             return pos;
 
-        if (x.iv_.exact() && !y.iv_.exact()) {
+        if (x.m_iv.is_exact() && !y.m_iv.is_exact()) {
             // Rational strictly inside y's interval: equal iff it is a
             // root of y's polynomial; else refine y until separated.
-            if (y.poly_.eval(x.iv_.lo).isZero())
+            if (y.m_poly.eval(x.m_iv.lo).is_zero())
                 return 0;
             while (true) {
-                y.refineStep();
-                const keel::i32 p2 = x.positionCompare(y);
+                y.refine_step();
+                const keel::i32 p2 = x.position_compare(y);
                 if (p2 != 0)
                     return p2;
             }
         }
-        if (y.iv_.exact() && !x.iv_.exact())
+        if (y.m_iv.is_exact() && !x.m_iv.is_exact())
             return -compare(y, x);
 
         if (samePoly) {
             // Both open, overlapping: one root of the common polynomial
             // strictly inside the intersection means it is both numbers.
-            const Rational lo = x.iv_.lo > y.iv_.lo ? x.iv_.lo : y.iv_.lo;
-            const Rational hi = x.iv_.hi < y.iv_.hi ? x.iv_.hi : y.iv_.hi;
-            keel::usize n = countRealRoots(sturmW, lo, hi); // (lo, hi]
-            if (g.eval(hi).isZero())
+            const Rational lo = x.m_iv.lo > y.m_iv.lo ? x.m_iv.lo : y.m_iv.lo;
+            const Rational hi = x.m_iv.hi < y.m_iv.hi ? x.m_iv.hi : y.m_iv.hi;
+            keel::usize n = count_real_roots(sturmW, lo, hi); // (lo, hi]
+            if (g.eval(hi).is_zero())
                 --n;
             if (n == 1)
                 return 0;
@@ -208,33 +210,33 @@ keel::i32 Algebraic::compare(const Algebraic &a, const Algebraic &b)
         // Distinct (or not yet equal-decided): refine apart. Distinctness
         // was proven when !samePoly, and the samePoly branch detects the
         // shared root, so both loops terminate.
-        x.refineStep();
-        y.refineStep();
+        x.refine_step();
+        y.refine_step();
     }
 }
 
-void Algebraic::refineTo(const Rational &width)
+void Algebraic::refine_to(const Rational &width)
 {
-    if (iv_.exact())
+    if (m_iv.is_exact())
         return;
-    const RootInterval next = refineRoot(poly_, iv_, width);
-    if (next.exact()) {
+    const RootInterval next = refine_root(m_poly, m_iv, width);
+    if (next.is_exact()) {
         const Rational r = next.lo;
-        poly_ = linearOf(r);
-        iv_ = RootInterval{r, r};
+        m_poly = linearOf(r);
+        m_iv = RootInterval{r, r};
         return;
     }
-    iv_ = next;
+    m_iv = next;
 }
 
 keel::f64 Algebraic::approx() const
 {
-    if (iv_.exact())
-        return iv_.lo.toDouble();
-    const_cast<Algebraic *>(this)->refineTo(
+    if (m_iv.is_exact())
+        return m_iv.lo.to_f64();
+    const_cast<Algebraic *>(this)->refine_to(
         Rational(keel::i64{1}, BigInt(1000000)));
-    const keel::f64 lo = iv_.lo.toDouble();
-    const keel::f64 hi = iv_.hi.toDouble();
+    const keel::f64 lo = m_iv.lo.to_f64();
+    const keel::f64 hi = m_iv.hi.to_f64();
     return 0.5 * (lo + hi);
 }
 

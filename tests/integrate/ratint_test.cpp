@@ -1,7 +1,7 @@
 #include <keel/core.h>
 #include <keel/math.h>
-#include <keel/cas/integrate/ratint.hpp>
-#include <keel/cas/integrate/verify.hpp>
+#include "keel/cas/integrate/ratint.h"
+#include "keel/cas/integrate/verify.h"
 #include "test_parse_helper.hpp"
 
 #include <gtest/gtest.h>
@@ -10,6 +10,7 @@
 
 #include <cassert>
 #include <cmath>
+#include "cas_internal.h"
 
 namespace {
 
@@ -53,7 +54,7 @@ struct RatIntTest : public ::testing::Test
                 csv.substr(pos, comma == std::string::npos ? std::string::npos
                                                            : comma - pos);
             Rational r;
-            if (!Rational::tryParse(r, tok))
+            if (!keel::cas::detail::try_parse_rational(r, tok))
                 ADD_FAILURE() << "bad coeff: " << tok;
             cs.push_back(r);
             if (comma == std::string::npos)
@@ -65,10 +66,10 @@ struct RatIntTest : public ::testing::Test
 
     Expr build(const UPoly &num, const UPoly &den)
     {
-        if (den.isConst() && den.coeff(0) == Rational(keel::i64{1}))
-            return keel::cas::toExpr(c, num, x);
-        return c.mul({keel::cas::toExpr(c, num, x),
-                      c.pow(keel::cas::toExpr(c, den, x),
+        if (den.is_const() && den.coeff(0) == Rational(keel::i64{1}))
+            return keel::cas::to_expr(c, num, x);
+        return c.mul({keel::cas::to_expr(c, num, x),
+                      c.pow(keel::cas::to_expr(c, den, x),
                             c.number(keel::i64{-1}))});
     }
 
@@ -79,7 +80,7 @@ struct RatIntTest : public ::testing::Test
     {
         const UPoly dn = h.rn.derivative() * h.rd - h.rn * h.rd.derivative();
         const UPoly dd = h.rd * h.rd;
-        return (dn * h.S + h.gn * dd) * D == dd * h.S * N;
+        return (dn * h.s + h.gn * dd) * D == dd * h.s * N;
     }
 };
 
@@ -88,21 +89,20 @@ struct RatIntTest : public ::testing::Test
 TEST_F(RatIntTest, ToRationalExtraction)
 {
     UPoly n, d;
-    EXPECT_TRUE(keel::cas::toRational(c, x, x, n, d));
+    EXPECT_TRUE(keel::cas::detail::to_rational_into(c, x, x, n, d));
     EXPECT_EQ(n, P("0,1"));
     EXPECT_EQ(d, P("1"));
 
     const Expr e = c.mul({c.number(keel::i64{3}),
                           c.pow(c.add({x, c.number(keel::i64{1})}),
                                 c.number(keel::i64{-2}))});
-    EXPECT_TRUE(keel::cas::toRational(c, e, x, n, d));
+    EXPECT_TRUE(keel::cas::detail::to_rational_into(c, e, x, n, d));
     // 3/(x+1)^2: num = 3, den = (x+1)^2 = 1,2,1
     EXPECT_EQ(n * d, P("3") * P("1,2,1"));
 
-    EXPECT_FALSE(keel::cas::toRational(c, c.func("sin", x), x, n, d));
-    EXPECT_FALSE(keel::cas::toRational(c, c.symbol("y"), x, n, d));
-    EXPECT_FALSE(keel::cas::toRational(
-        c, c.pow(x, c.number(Rational(keel::i64{1}, BigInt(2)))), x, n, d));
+    EXPECT_FALSE(keel::cas::detail::to_rational_into(c, c.func("sin", x), x, n, d));
+    EXPECT_FALSE(keel::cas::detail::to_rational_into(c, c.symbol("y"), x, n, d));
+    EXPECT_FALSE(keel::cas::detail::to_rational_into(c, c.pow(x, c.number(Rational(keel::i64{1}, BigInt(2)))), x, n, d));
 }
 
 TEST_F(RatIntTest, ToRationalRoundTrip)
@@ -117,15 +117,15 @@ TEST_F(RatIntTest, ToRationalRoundTrip)
         for (int i = 1; i <= dd; ++i)
             dc.push_back(rr(state, 6));
         UPoly den(std::move(dc));
-        if (den.isZero())
+        if (den.is_zero())
             continue;
         const UPoly num(std::move(nc));
 
         const Expr e = build(num, den);
         UPoly n2, d2;
-        ASSERT_TRUE(keel::cas::toRational(c, e, x, n2, d2))
-            << c.toString(keel::cas::toExpr(c, num, x)).c_str() << " / "
-            << c.toString(keel::cas::toExpr(c, den, x)).c_str();
+        ASSERT_TRUE(keel::cas::detail::to_rational_into(c, e, x, n2, d2))
+            << c.to_string(keel::cas::to_expr(c, num, x)).c_str() << " / "
+            << c.to_string(keel::cas::to_expr(c, den, x)).c_str();
         ASSERT_EQ(n2 * den, num * d2) << "fraction equality after round trip";
     }
 }
@@ -142,16 +142,16 @@ TEST_F(RatIntTest, HermiteProperty)
         for (int i = 0; i < dd; ++i)
             dc.push_back(rr(state, 5));
         UPoly num(std::move(nc)), den(std::move(dc));
-        if (den.isZero())
+        if (den.is_zero())
             continue;
 
-        const keel::cas::HermiteResult h = keel::cas::hermiteReduce(num, den);
+        const keel::cas::HermiteResult h = keel::cas::hermite_reduce(num, den);
         ASSERT_TRUE(hermiteIdentity(h, num, den))
-            << "N=" << num.toString().c_str() << " D=" << den.toString().c_str();
-        ASSERT_TRUE(h.S.isZero() ||
-                    keel::cas::UPoly::gcd(h.S, h.S.derivative()).isConst())
-            << "S not squarefree: " << h.S.toString().c_str();
-        ASSERT_TRUE(h.gn.isZero() || h.gn.deg() < h.S.deg())
+            << "N=" << num.to_string().c_str() << " D=" << den.to_string().c_str();
+        ASSERT_TRUE(h.s.is_zero() ||
+                    keel::cas::UPoly::gcd(h.s, h.s.derivative()).is_const())
+            << "S not squarefree: " << h.s.to_string().c_str();
+        ASSERT_TRUE(h.gn.is_zero() || h.gn.deg() < h.s.deg())
             << "residual not proper";
     }
 }
@@ -169,17 +169,17 @@ UPoly randomDenominator(keel::u64 &state)
     for (int i = 0; i < lin; ++i) {
         const Rational r = rr(state, 6);
         const int m = 1 + static_cast<int>(nextU64(state) % 3);
-        d = d * UPoly(keel::Array<Rational>{Rational(-r), Rational(keel::i64{1})}).powUInt(m);
+        d = d * UPoly(keel::Array<Rational>{Rational(-r), Rational(keel::i64{1})}).pow_u64(m);
     }
     for (int i = 0; i < quad; ++i) {
         const Rational b = rr(state, 4);
         const Rational s = rr(state, 4).abs();
-        if (s.isZero())
+        if (s.is_zero())
             continue;
         // x^2 + b x + (b^2 + s^2)/4 has 4c - b^2 = s^2.
         const Rational c0 = (b * b + s * s) / Rational(keel::i64{4});
         const int m = 1 + static_cast<int>(nextU64(state) % 3);
-        d = d * UPoly(keel::Array<Rational>{c0, b, Rational(keel::i64{1})}).powUInt(m);
+        d = d * UPoly(keel::Array<Rational>{c0, b, Rational(keel::i64{1})}).pow_u64(m);
     }
     return d;
 }
@@ -191,28 +191,28 @@ TEST_F(RatIntTest, FullIntegrationDoD)
     keel::u64 state = 0xFEEDFACE0DDBEAULL;
     for (int iter = 0; iter < 2000; ++iter) {
         UPoly den = randomDenominator(state);
-        if (den.isConst() || den.isZero())
+        if (den.is_const() || den.is_zero())
             continue;
         const int nn = static_cast<int>(nextU64(state) % den.deg());
         keel::Array<Rational> nc;
         for (int i = 0; i <= nn; ++i)
             nc.push_back(rr(state, 6));
         UPoly num(std::move(nc));
-        if (num.isZero())
+        if (num.is_zero())
             continue;
 
         const Expr f = build(num, den);
         const keel::cas::RationalIntegral r =
-            keel::cas::integrateRational(c, f, x);
-        if (!r.proved()) {
+            keel::cas::integrate_rational(c, f, x);
+        if (!r.is_proved()) {
             std::string yun;
-            for (const UPoly &F : den.squarefreeDecomposition())
-                yun += std::string(" | ") + F.toString().c_str();
+            for (const UPoly &F : den.squarefree_decomposition())
+                yun += std::string(" | ") + F.to_string().c_str();
             ADD_FAILURE() << "iter " << iter << " reason=" << r.reason.c_str()
-                          << " f=" << c.toString(f).c_str() << " yun:" << yun;
+                          << " f=" << c.to_string(f).c_str() << " yun:" << yun;
             return;
         }
-        ASSERT_FALSE(r.F.isNull());
+        ASSERT_FALSE(r.antideriv.is_null());
     }
 }
 
@@ -221,9 +221,9 @@ TEST_F(RatIntTest, FixedDemos)
     auto integrate = [&](const std::string &numCsv, const std::string &denCsv) {
         const Expr f = build(P(numCsv), P(denCsv));
         const keel::cas::RationalIntegral r =
-            keel::cas::integrateRational(c, f, x);
-        EXPECT_TRUE(r.proved()) << r.reason.c_str();
-        return r.proved() ? std::string(c.toString(r.F).as_ref()) : std::string("<failed>");
+            keel::cas::integrate_rational(c, f, x);
+        EXPECT_TRUE(r.is_proved()) << r.reason.c_str();
+        return r.is_proved() ? std::string(c.to_string(r.antideriv).as_ref()) : std::string("<failed>");
     };
 
     // ∫ dx/(x^2+1) = atan(x)
@@ -245,9 +245,9 @@ TEST_F(RatIntTest, GroupedLogsByResidue)
     auto integrate = [&](const std::string &numCsv, const std::string &denCsv) {
         const Expr f = build(P(numCsv), P(denCsv));
         const keel::cas::RationalIntegral r =
-            keel::cas::integrateRational(c, f, x);
-        EXPECT_TRUE(r.proved()) << r.reason.c_str();
-        return r.proved() ? std::string(c.toString(r.F).as_ref()) : std::string("<failed>");
+            keel::cas::integrate_rational(c, f, x);
+        EXPECT_TRUE(r.is_proved()) << r.reason.c_str();
+        return r.is_proved() ? std::string(c.to_string(r.antideriv).as_ref()) : std::string("<failed>");
     };
 
     // Equal residues at both poles group into one logarithm.
@@ -271,7 +271,7 @@ TEST_F(RatIntTest, ResultantTEvaluationAndResidues)
         for (int i = 0; i < k; ++i) {
             Rational r = rr(state, 6);
             Rational m = rr(state, 4);
-            if (r.isZero())
+            if (r.is_zero())
                 r = Rational(keel::i64{1});
             bool dup = false;
             for (const Rational &w : roots)
@@ -289,14 +289,14 @@ TEST_F(RatIntTest, ResultantTEvaluationAndResidues)
         UPoly A;
         for (keel::usize i = 0; i < roots.size(); ++i) {
             UPoly q, r2;
-            UPoly::divMod(S, UPoly(keel::Array<Rational>{Rational(-roots[i]),
+            UPoly::div_mod(S, UPoly(keel::Array<Rational>{Rational(-roots[i]),
                                                 Rational(keel::i64{1})}),
                           q, r2);
             A = A + res[i] * q;
         }
         // Proper fraction (deg A < deg S by construction).
 
-        const UPoly R = keel::cas::resultantT(A, S.derivative(), S);
+        const UPoly R = keel::cas::resultant_t(A, S.derivative(), S);
 
         // Evaluation identity at fresh points.
         for (int probe = 0; probe < 3; ++probe) {
@@ -316,12 +316,12 @@ TEST_F(RatIntTest, ResultantTEvaluationAndResidues)
             expected = expected * UPoly(keel::Array<Rational>{
                 Rational(-res[i]), Rational(keel::i64{1})});
         }
-        const UPoly Rsq = R.squarefreePart();
-        if (expected.isConst()) {
-            EXPECT_TRUE(Rsq.isConst());
+        const UPoly Rsq = R.squarefree_part();
+        if (expected.is_const()) {
+            EXPECT_TRUE(Rsq.is_const());
         } else {
             ASSERT_EQ(Rsq * expected.lc(), expected * Rsq.lc())
-                << "R=" << R.toString().c_str() << " expected=" << expected.toString().c_str();
+                << "R=" << R.to_string().c_str() << " expected=" << expected.to_string().c_str();
         }
     }
 }
@@ -331,9 +331,9 @@ TEST_F(RatIntTest, QuadraticResidueForms)
     auto integrate = [&](const std::string &numCsv, const std::string &denCsv) {
         const Expr f = build(P(numCsv), P(denCsv));
         const keel::cas::RationalIntegral r =
-            keel::cas::integrateRational(c, f, x);
-        EXPECT_TRUE(r.proved()) << r.reason.c_str();
-        return r.proved() ? std::string(c.toString(r.F).as_ref()) : std::string("<failed>");
+            keel::cas::integrate_rational(c, f, x);
+        EXPECT_TRUE(r.is_proved()) << r.reason.c_str();
+        return r.is_proved() ? std::string(c.to_string(r.antideriv).as_ref()) : std::string("<failed>");
     };
 
     // Complex residue pair, non-square discriminant complement:
@@ -370,21 +370,21 @@ TEST_F(RatIntTest, QuadraticResidueDoD)
                 -r * cc, cc - r * b, b - r, Rational(keel::i64{1})};
         }
         const UPoly den(std::move(dcs));
-        if (den.isZero() || den.isConst())
+        if (den.is_zero() || den.is_const())
             continue;
         const int nn = static_cast<int>(nextU64(state) % den.deg());
         keel::Array<Rational> ncs;
         for (int i = 0; i <= nn; ++i)
             ncs.push_back(rr(state, 6));
         const UPoly num(std::move(ncs));
-        if (num.isZero())
+        if (num.is_zero())
             continue;
 
         const Expr f = build(num, den);
         const keel::cas::RationalIntegral r =
-            keel::cas::integrateRational(c, f, x);
-        ASSERT_TRUE(r.proved()) << "iter " << iter << " reason=" << r.reason.c_str()
-                                << " f=" << c.toString(f).c_str();
+            keel::cas::integrate_rational(c, f, x);
+        ASSERT_TRUE(r.is_proved()) << "iter " << iter << " reason=" << r.reason.c_str()
+                                << " f=" << c.to_string(f).c_str();
     }
 }
 
@@ -396,9 +396,9 @@ TEST_F(RatIntTest, MultipleQuadraticResidueFactors) // guard for the closed bug
     auto integrate = [&](const std::string &numCsv, const std::string &denCsv) {
         const Expr f = build(P(numCsv), P(denCsv));
         const keel::cas::RationalIntegral r =
-            keel::cas::integrateRational(c, f, x);
-        EXPECT_TRUE(r.proved()) << r.reason.c_str();
-        return r.proved() ? std::string(c.toString(r.F).as_ref()) : std::string("<failed>");
+            keel::cas::integrate_rational(c, f, x);
+        EXPECT_TRUE(r.is_proved()) << r.reason.c_str();
+        return r.is_proved() ? std::string(c.to_string(r.antideriv).as_ref()) : std::string("<failed>");
     };
     // 1/((x^2+2)(x^2+3)): residues involve sqrt(2), sqrt(3) — real
     // quadratic residue pairs on BOTH factors.
@@ -423,13 +423,13 @@ TEST_F(RatIntTest, MultipleQuadraticResidueFactors) // guard for the closed bug
         for (int i = 0; i <= nn; ++i)
             ncs.push_back(rr(state, 5));
         const UPoly num(std::move(ncs));
-        if (num.isZero())
+        if (num.is_zero())
             continue;
         const Expr f = build(num, den);
         const keel::cas::RationalIntegral ri =
-            keel::cas::integrateRational(c, f, x);
-        ASSERT_TRUE(ri.proved()) << "iter " << iter << " reason=" << ri.reason.c_str()
-                                 << " f=" << c.toString(f).c_str();
+            keel::cas::integrate_rational(c, f, x);
+        ASSERT_TRUE(ri.is_proved()) << "iter " << iter << " reason=" << ri.reason.c_str()
+                                 << " f=" << c.to_string(f).c_str();
     }
 }
 
@@ -451,19 +451,19 @@ TEST_F(RatIntTest, CubicResidueRootOfForms)
             continue;
         const UPoly den(keel::Array<Rational>{cc, b, Rational(keel::i64{0}),
                                               Rational(keel::i64{1})}); // x^3 + b x + cc
-        if (den.isZero())
+        if (den.is_zero())
             continue;
         const int nn = static_cast<int>(nextU64(state) % 3);
         keel::Array<Rational> ncs;
         for (int i = 0; i <= nn; ++i)
             ncs.push_back(rr(state, 5));
         const UPoly num(std::move(ncs));
-        if (num.isZero())
+        if (num.is_zero())
             continue;
         const Expr f = build(num, den);
-        const keel::cas::RationalIntegral r = keel::cas::integrateRational(c, f, x);
+        const keel::cas::RationalIntegral r = keel::cas::integrate_rational(c, f, x);
         ++total;
-        if (r.proved()) {
+        if (r.is_proved()) {
             ++provedCount;
         } else {
             lastReason = std::string(r.reason.as_ref());
@@ -482,9 +482,9 @@ TEST_F(RatIntTest, TwoCubicResidueFactors)
     auto integrate = [&](const std::string &numCsv, const std::string &denCsv) {
         const Expr f = build(P(numCsv), P(denCsv));
         const keel::cas::RationalIntegral r =
-            keel::cas::integrateRational(c, f, x);
-        EXPECT_TRUE(r.proved()) << r.reason.c_str();
-        return r.proved() ? std::string(c.toString(r.F).as_ref()) : std::string("<failed>");
+            keel::cas::integrate_rational(c, f, x);
+        EXPECT_TRUE(r.is_proved()) << r.reason.c_str();
+        return r.is_proved() ? std::string(c.to_string(r.antideriv).as_ref()) : std::string("<failed>");
     };
     // (x^3+2)(x^3+3): both irreducible, residues in two different
     // degree-3 extensions.
@@ -515,12 +515,12 @@ TEST_F(RatIntTest, TwoCubicResidueFactors)
         for (int i = 0; i <= nn; ++i)
             ncs.push_back(rr(state, 4));
         const UPoly num(std::move(ncs));
-        if (num.isZero())
+        if (num.is_zero())
             continue;
         const Expr f = build(num, den);
-        const keel::cas::RationalIntegral r = keel::cas::integrateRational(c, f, x);
+        const keel::cas::RationalIntegral r = keel::cas::integrate_rational(c, f, x);
         ++total;
-        if (r.proved())
+        if (r.is_proved())
             ++proved;
     }
     EXPECT_GT(proved, total / 2) << "only " << proved << "/" << total << " proved";
@@ -540,11 +540,11 @@ TEST_F(RatIntTest, C1CompletenessDoD)
         const int nCub = static_cast<int>(nextU64(state) % 2);
         for (int i = 0; i < nLin; ++i) {
             Rational r = rr(state, 5);
-            if (r.isZero())
+            if (r.is_zero())
                 r = Rational(keel::i64{1});
             const int m = 1 + static_cast<int>(nextU64(state) % 3);
             den = den * UPoly(keel::Array<Rational>{Rational(-r),
-                Rational(keel::i64{1})}).powUInt(m);
+                Rational(keel::i64{1})}).pow_u64(m);
         }
         for (int i = 0; i < nQuad; ++i) {
             // random monic quadratic, no rational root
@@ -558,7 +558,7 @@ TEST_F(RatIntTest, C1CompletenessDoD)
                 if (!red) {
                     const int m = 1 + static_cast<int>(nextU64(state) % 2);
                     den = den * UPoly(keel::Array<Rational>{cc, b,
-                        Rational(keel::i64{1})}).powUInt(m);
+                        Rational(keel::i64{1})}).pow_u64(m);
                     break;
                 }
             }
@@ -578,21 +578,21 @@ TEST_F(RatIntTest, C1CompletenessDoD)
                 }
             }
         }
-        if (den.isConst() || den.deg() < 3)
+        if (den.is_const() || den.deg() < 3)
             continue; // want genuinely mixed denominators
         const int nn = static_cast<int>(nextU64(state) % den.deg());
         keel::Array<Rational> ncs;
         for (int i = 0; i <= nn; ++i)
             ncs.push_back(rr(state, 5));
         const UPoly num(std::move(ncs));
-        if (num.isZero())
+        if (num.is_zero())
             continue;
 
         const Expr f = build(num, den);
         const keel::cas::RationalIntegral r =
-            keel::cas::integrateRational(c, f, x);
-        ASSERT_TRUE(r.proved()) << "iter " << iter << " reason=" << r.reason.c_str()
-                                << " f=" << c.toString(f).c_str();
+            keel::cas::integrate_rational(c, f, x);
+        ASSERT_TRUE(r.is_proved()) << "iter " << iter << " reason=" << r.reason.c_str()
+                                << " f=" << c.to_string(f).c_str();
     }
 }
 
@@ -602,16 +602,16 @@ TEST_F(RatIntTest, HonestFailures)
 
     // Not rational in x, exp(x), log(x)/x or sin/cos: sin(x)/x mixes
     // a bare x with trig (the sine integral, non-elementary).
-    r = keel::cas::integrateRational(c, c.div(c.func("sin", x), x), x);
-    EXPECT_FALSE(r.proved());
+    r = keel::cas::integrate_rational(c, c.div(c.func("sin", x), x), x);
+    EXPECT_FALSE(r.is_proved());
     EXPECT_FALSE(r.reason.empty());
 
     // FLAGSHIP: int dx/(x^3+2) — residues in a degree-3 extension,
     // proved via the trace certificate with RootOf atoms.
-    r = keel::cas::integrateRational(
+    r = keel::cas::integrate_rational(
         c, build(P("1"), P("2,0,0,1")), x);
-    if (r.proved()) {
-        const std::string fs(c.toString(r.F).as_ref());
+    if (r.is_proved()) {
+        const std::string fs(c.to_string(r.antideriv).as_ref());
         EXPECT_NE(fs.find("RootOf"), std::string::npos) << fs;
         EXPECT_NE(fs.find("log"), std::string::npos) << fs;
     } else {
@@ -619,10 +619,10 @@ TEST_F(RatIntTest, HonestFailures)
     }
 
     // FLAGSHIP: degree-4 irreducible residues — RootOf branch proves it.
-    r = keel::cas::integrateRational(
+    r = keel::cas::integrate_rational(
         c, build(P("1"), P("1,0,0,0,1")), x);
-    if (r.proved()) {
-        const std::string fs(c.toString(r.F).as_ref());
+    if (r.is_proved()) {
+        const std::string fs(c.to_string(r.antideriv).as_ref());
         EXPECT_NE(fs.find("RootOf"), std::string::npos) << fs;
         EXPECT_NE(fs.find("log"), std::string::npos) << fs;
     } else {
@@ -633,9 +633,9 @@ TEST_F(RatIntTest, HonestFailures)
 TEST_F(RatIntTest, CertificateCatchesNothingOnZero)
 {
     const keel::cas::RationalIntegral r =
-        keel::cas::integrateRational(c, c.zero(), x);
-    EXPECT_TRUE(r.proved());
-    EXPECT_EQ(c.toString(r.F), "0");
+        keel::cas::integrate_rational(c, c.zero(), x);
+    EXPECT_TRUE(r.is_proved());
+    EXPECT_EQ(c.to_string(r.antideriv), "0");
 }
 
 // ── C3 spike: rational functions of exp (t = e^x substitution) ──
@@ -658,9 +658,9 @@ TEST_F(RatIntTest, ExpRationalFixedVectors)
     for (const Case &k : cases) {
         const Expr f = keel::cas::parseExpr(c, k.f);
         const keel::cas::RationalIntegral r =
-            keel::cas::integrateRational(c, f, x);
-        ASSERT_TRUE(r.proved()) << k.f << ": " << r.reason.c_str();
-        EXPECT_EQ(c.toString(r.F), k.F) << k.f;
+            keel::cas::integrate_rational(c, f, x);
+        ASSERT_TRUE(r.is_proved()) << k.f << ": " << r.reason.c_str();
+        EXPECT_EQ(c.to_string(r.antideriv), k.F) << k.f;
     }
 }
 
@@ -677,8 +677,8 @@ TEST_F(RatIntTest, ExpRationalHonestFailures)
     for (const char *s : bad) {
         const Expr f = keel::cas::parseExpr(c, s);
         const keel::cas::RationalIntegral r =
-            keel::cas::integrateRational(c, f, x);
-        EXPECT_FALSE(r.proved()) << s;
+            keel::cas::integrate_rational(c, f, x);
+        EXPECT_FALSE(r.is_proved()) << s;
         EXPECT_FALSE(r.reason.empty()) << s;
     }
 }
@@ -700,7 +700,7 @@ TEST_F(RatIntTest, ExpRationalProperty)
         keel::Array<Rational> dcs;
         for (int i = 0; i <= dn; ++i)
             dcs.push_back(rr(4));
-        if (dcs.back().isZero())
+        if (dcs.back().is_zero())
             dcs.back() = Rational(keel::i64{1});
         const int nn = static_cast<int>(nextU64(st) % (dn + 1));
         keel::Array<Rational> ncs;
@@ -719,12 +719,12 @@ TEST_F(RatIntTest, ExpRationalProperty)
             case NodeKind::RootOf:
                 return e;
             case NodeKind::Func:
-                return c.func(c.funcName(e), sub(c.child(e, 0)));
+                return c.func(c.func_name(e), sub(c.child(e, 0)));
             case NodeKind::Pow:
                 return c.pow(sub(c.child(e, 0)), sub(c.child(e, 1)));
             default: {
                 std::vector<Expr> kids;
-                for (keel::usize i = 0; i < c.childCount(e); ++i)
+                for (keel::usize i = 0; i < c.child_count(e); ++i)
                     kids.push_back(sub(c.child(e, i)));
                 return c.kind(e) == NodeKind::Add ? c.add(kids) : c.mul(kids);
             }
@@ -732,8 +732,8 @@ TEST_F(RatIntTest, ExpRationalProperty)
         };
         const Expr f = sub(R);
         const keel::cas::RationalIntegral r =
-            keel::cas::integrateRational(c, f, x);
-        ASSERT_TRUE(r.proved()) << c.toString(f).c_str() << ": " << r.reason.c_str();
+            keel::cas::integrate_rational(c, f, x);
+        ASSERT_TRUE(r.is_proved()) << c.to_string(f).c_str() << ": " << r.reason.c_str();
     }
 }
 
@@ -756,9 +756,9 @@ TEST_F(RatIntTest, LogRationalFixedVectors)
     for (const Case &k : cases) {
         const Expr f = keel::cas::parseExpr(c, k.f);
         const keel::cas::RationalIntegral r =
-            keel::cas::integrateRational(c, f, x);
-        ASSERT_TRUE(r.proved()) << k.f << ": " << r.reason.c_str();
-        EXPECT_EQ(c.toString(r.F), k.F) << k.f;
+            keel::cas::integrate_rational(c, f, x);
+        ASSERT_TRUE(r.is_proved()) << k.f << ": " << r.reason.c_str();
+        EXPECT_EQ(c.to_string(r.antideriv), k.F) << k.f;
     }
 }
 
@@ -775,8 +775,8 @@ TEST_F(RatIntTest, LogRationalHonestFailures)
     for (const char *s : bad) {
         const Expr f = keel::cas::parseExpr(c, s);
         const keel::cas::RationalIntegral r =
-            keel::cas::integrateRational(c, f, x);
-        EXPECT_FALSE(r.proved()) << s;
+            keel::cas::integrate_rational(c, f, x);
+        EXPECT_FALSE(r.is_proved()) << s;
         EXPECT_FALSE(r.reason.empty()) << s;
     }
     // A nested-storey case that DOES integrate legitimately:
@@ -784,9 +784,9 @@ TEST_F(RatIntTest, LogRationalHonestFailures)
     // exp(log(x)) whose derivative is exactly the integrand.
     const Expr nested = keel::cas::parseExpr(c, "exp(log(x))/x");
     const keel::cas::RationalIntegral nr =
-        keel::cas::integrateRational(c, nested, x);
-    EXPECT_TRUE(nr.proved()) << nr.reason.c_str();
-    EXPECT_EQ(c.toString(nr.F), "exp(log(x))");
+        keel::cas::integrate_rational(c, nested, x);
+    EXPECT_TRUE(nr.is_proved()) << nr.reason.c_str();
+    EXPECT_EQ(c.to_string(nr.antideriv), "exp(log(x))");
 }
 
 TEST_F(RatIntTest, LogRationalProperty)
@@ -805,7 +805,7 @@ TEST_F(RatIntTest, LogRationalProperty)
         keel::Array<Rational> dcs;
         for (int i = 0; i <= dn; ++i)
             dcs.push_back(rr(4));
-        if (dcs.back().isZero())
+        if (dcs.back().is_zero())
             dcs.back() = Rational(keel::i64{1});
         const int nn = static_cast<int>(nextU64(st) % (dn + 1));
         keel::Array<Rational> ncs;
@@ -822,12 +822,12 @@ TEST_F(RatIntTest, LogRationalProperty)
             case NodeKind::RootOf:
                 return e;
             case NodeKind::Func:
-                return c.func(c.funcName(e), sub(c.child(e, 0)));
+                return c.func(c.func_name(e), sub(c.child(e, 0)));
             case NodeKind::Pow:
                 return c.pow(sub(c.child(e, 0)), sub(c.child(e, 1)));
             default: {
                 std::vector<Expr> kids;
-                for (keel::usize i = 0; i < c.childCount(e); ++i)
+                for (keel::usize i = 0; i < c.child_count(e); ++i)
                     kids.push_back(sub(c.child(e, i)));
                 return c.kind(e) == NodeKind::Add ? c.add(kids) : c.mul(kids);
             }
@@ -835,8 +835,8 @@ TEST_F(RatIntTest, LogRationalProperty)
         };
         const Expr f = c.div(sub(R), x);
         const keel::cas::RationalIntegral r =
-            keel::cas::integrateRational(c, f, x);
-        ASSERT_TRUE(r.proved()) << c.toString(f).c_str() << ": " << r.reason.c_str();
+            keel::cas::integrate_rational(c, f, x);
+        ASSERT_TRUE(r.is_proved()) << c.to_string(f).c_str() << ": " << r.reason.c_str();
     }
 }
 
@@ -862,9 +862,9 @@ TEST_F(RatIntTest, TanRationalFixedVectors)
     for (const Case &k : cases) {
         const Expr f = keel::cas::parseExpr(c, k.f);
         const keel::cas::RationalIntegral r =
-            keel::cas::integrateRational(c, f, x);
-        ASSERT_TRUE(r.proved()) << k.f << ": " << r.reason.c_str();
-        EXPECT_EQ(c.toString(r.F), k.F) << k.f;
+            keel::cas::integrate_rational(c, f, x);
+        ASSERT_TRUE(r.is_proved()) << k.f << ": " << r.reason.c_str();
+        EXPECT_EQ(c.to_string(r.antideriv), k.F) << k.f;
     }
 }
 
@@ -880,8 +880,8 @@ TEST_F(RatIntTest, TanRationalHonestFailures)
     for (const char *s : bad) {
         const Expr f = keel::cas::parseExpr(c, s);
         const keel::cas::RationalIntegral r =
-            keel::cas::integrateRational(c, f, x);
-        EXPECT_FALSE(r.proved()) << s;
+            keel::cas::integrate_rational(c, f, x);
+        EXPECT_FALSE(r.is_proved()) << s;
         EXPECT_FALSE(r.reason.empty()) << s;
     }
 }
@@ -916,8 +916,8 @@ TEST_F(RatIntTest, TanRationalProperty)
                                 c.number(keel::i64{2})});
         const Expr f = c.div(num, den);
         const keel::cas::RationalIntegral r =
-            keel::cas::integrateRational(c, f, x);
-        ASSERT_TRUE(r.proved()) << c.toString(f).c_str() << ": " << r.reason.c_str();
+            keel::cas::integrate_rational(c, f, x);
+        ASSERT_TRUE(r.is_proved()) << c.to_string(f).c_str() << ": " << r.reason.c_str();
     }
 }
 
@@ -940,15 +940,13 @@ TEST_F(RatIntTest, FactorExprVectors)
     for (const Case &k : cases) {
         const Expr f = keel::cas::parseExpr(c, k.f);
         Expr out;
-        ASSERT_TRUE(keel::cas::factorExpr(c, f, x, out)) << k.f;
-        EXPECT_EQ(c.toString(out), k.want) << k.f;
+        ASSERT_TRUE(keel::cas::detail::factor_expr_into(c, f, x, out)) << k.f;
+        EXPECT_EQ(c.to_string(out), k.want) << k.f;
     }
     // Non-rational input declines.
     Expr out;
-    EXPECT_FALSE(keel::cas::factorExpr(
-        c, keel::cas::parseExpr(c, "sin(x)"), x, out));
-    EXPECT_FALSE(keel::cas::factorExpr(
-        c, keel::cas::parseExpr(c, "1/(x+x^2) + sin(x)"), x, out));
+    EXPECT_FALSE(keel::cas::detail::factor_expr_into(c, keel::cas::parseExpr(c, "sin(x)"), x, out));
+    EXPECT_FALSE(keel::cas::detail::factor_expr_into(c, keel::cas::parseExpr(c, "1/(x+x^2) + sin(x)"), x, out));
 }
 
 TEST_F(RatIntTest, FactorExprRoundTripProperty)
@@ -972,15 +970,15 @@ TEST_F(RatIntTest, FactorExprRoundTripProperty)
                                  c.number(b)})});
         }
         Expr out;
-        ASSERT_TRUE(keel::cas::factorExpr(c, e, x, out)) << c.toString(e).c_str();
+        ASSERT_TRUE(keel::cas::detail::factor_expr_into(c, e, x, out)) << c.to_string(e).c_str();
         // Value identity: factor(e) evaluates to the same number.
         const Rational q(
             BigInt(static_cast<keel::i64>(nextU64(st) % 9) - 4),
             BigInt(1 + static_cast<keel::i64>(nextU64(st) % 4)));
         Rational v1, v2;
-        ASSERT_TRUE(c.evalExact(e, {{"x", q}}, v1));
-        ASSERT_TRUE(c.evalExact(out, {{"x", q}}, v2));
-        EXPECT_EQ(v1, v2) << c.toString(e).c_str();
+        ASSERT_TRUE(keel::cas::detail::eval_exact_into(c, e, {{"x", q}}, v1));
+        ASSERT_TRUE(keel::cas::detail::eval_exact_into(c, out, {{"x", q}}, v2));
+        EXPECT_EQ(v1, v2) << c.to_string(e).c_str();
     }
 }
 
@@ -1002,9 +1000,9 @@ TEST_F(RatIntTest, RadicalFixedVectors)
     for (const Case &k : cases) {
         const Expr f = keel::cas::parseExpr(c, k.f);
         const keel::cas::RationalIntegral r =
-            keel::cas::integrateRational(c, f, x);
-        ASSERT_TRUE(r.proved()) << k.f << ": " << r.reason.c_str();
-        EXPECT_EQ(c.toString(r.F), k.F) << k.f;
+            keel::cas::integrate_rational(c, f, x);
+        ASSERT_TRUE(r.is_proved()) << k.f << ": " << r.reason.c_str();
+        EXPECT_EQ(c.to_string(r.antideriv), k.F) << k.f;
     }
 }
 
@@ -1019,8 +1017,8 @@ TEST_F(RatIntTest, RadicalHonestFailures)
     for (const char *s : bad) {
         const Expr f = keel::cas::parseExpr(c, s);
         const keel::cas::RationalIntegral r =
-            keel::cas::integrateRational(c, f, x);
-        EXPECT_FALSE(r.proved()) << s;
+            keel::cas::integrate_rational(c, f, x);
+        EXPECT_FALSE(r.is_proved()) << s;
         EXPECT_FALSE(r.reason.empty()) << s;
     }
 }
@@ -1059,8 +1057,8 @@ TEST_F(RatIntTest, RadicalProperty)
                                               static_cast<keel::i64>(i)))}));
         const Expr f = c.div(c.add(num), c.add(den));
         const keel::cas::RationalIntegral r =
-            keel::cas::integrateRational(c, f, x);
-        ASSERT_TRUE(r.proved()) << "q=" << q << " " << c.toString(f).c_str()
+            keel::cas::integrate_rational(c, f, x);
+        ASSERT_TRUE(r.is_proved()) << "q=" << q << " " << c.to_string(f).c_str()
                                 << ": " << r.reason.c_str();
     }
 }
@@ -1076,19 +1074,19 @@ double evalDouble(const Ctx &c, Expr e, double x)
 {
     switch (c.kind(e)) {
     case NodeKind::Number: {
-        return std::stod(std::string(c.numberValue(e).num().toString().as_ref())) /
-               std::stod(std::string(c.numberValue(e).den().toString().as_ref()));
+        return std::stod(std::string(c.number_value(e).num().to_string().as_ref())) /
+               std::stod(std::string(c.number_value(e).den().to_string().as_ref()));
     }
     case NodeKind::Symbol:
-        assert(c.symbolName(e) == "x");
+        assert(c.symbol_name(e) == "x");
         return x;
     case NodeKind::RootOf: {
-        const auto &poly = c.rootOfPoly(e);
+        const auto &poly = c.root_of_poly(e);
         auto pv = [&](double z) {
             double acc = 0, pw = 1;
             for (keel::usize i = 0; i < poly.size(); ++i) {
-                acc += std::stod(std::string(poly[i].num().toString().as_ref())) /
-                       std::stod(std::string(poly[i].den().toString().as_ref())) * pw;
+                acc += std::stod(std::string(poly[i].num().to_string().as_ref())) /
+                       std::stod(std::string(poly[i].den().to_string().as_ref())) * pw;
                 pw *= z;
             }
             return acc;
@@ -1111,7 +1109,7 @@ double evalDouble(const Ctx &c, Expr e, double x)
     }
     case NodeKind::Func: {
         const double a = evalDouble(c, c.child(e, 0), x);
-        const keel::String &n = c.funcName(e);
+        const keel::StringRef n = c.func_name(e);
         if (n == "log")
             return keel::log(a);
         if (n == "atan")
@@ -1124,13 +1122,13 @@ double evalDouble(const Ctx &c, Expr e, double x)
             return keel::cos(a);
         if (n == "tan")
             return keel::tan(a);
-        ADD_FAILURE() << "no double eval for " << n.c_str();
+        ADD_FAILURE() << "no double eval for " << n;
         return 0.0;
     }
     case NodeKind::Add:
     case NodeKind::Mul: {
         double acc = c.kind(e) == NodeKind::Add ? 0.0 : 1.0;
-        for (keel::usize i = 0; i < c.childCount(e); ++i) {
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
             const double v = evalDouble(c, c.child(e, i), x);
             acc = c.kind(e) == NodeKind::Add ? acc + v : acc * v;
         }
@@ -1161,9 +1159,9 @@ TEST_F(RatIntTest, RiobooCubicOneRealRoot)
     // int dx/(x^3+2): the flagship - real form with atan, PROVED,
     // and the form differentiates back to the integrand numerically.
     const Expr f = build(P("1"), P("2,0,0,1"));
-    const keel::cas::RationalIntegral r = integrateRational(c, f, x);
-    ASSERT_TRUE(r.proved()) << r.reason.c_str();
-    const std::string form(c.toString(r.F).as_ref());
+    const keel::cas::RationalIntegral r = integrate_rational(c, f, x);
+    ASSERT_TRUE(r.is_proved()) << r.reason.c_str();
+    const std::string form(c.to_string(r.antideriv).as_ref());
     EXPECT_NE(form.find("atan"), std::string::npos)
         << "Rioboo form must carry an atan term";
     // No complex-pair RootOf atoms remain: exactly ONE RootOf index
@@ -1172,9 +1170,9 @@ TEST_F(RatIntTest, RiobooCubicOneRealRoot)
               std::string::npos);
     EXPECT_EQ(form.find("RootOf(1*z^3 + 0*z^2 + 0*z + -1/108, 2)"),
               std::string::npos);
-    expectFormDerivativeMatches(c, r.F, f, 0.7);
-    expectFormDerivativeMatches(c, r.F, f, 1.9);
-    expectFormDerivativeMatches(c, r.F, f, 4.2);
+    expectFormDerivativeMatches(c, r.antideriv, f, 0.7);
+    expectFormDerivativeMatches(c, r.antideriv, f, 1.9);
+    expectFormDerivativeMatches(c, r.antideriv, f, 4.2);
 }
 
 TEST_F(RatIntTest, RiobooCubicVariant)
@@ -1182,11 +1180,11 @@ TEST_F(RatIntTest, RiobooCubicVariant)
     // int dx/(x^3+3x+5): irreducible (no rational root), one real
     // root (discriminant -783 < 0) - the Rioboo path.
     const Expr f = build(P("1"), P("5,3,0,1"));
-    const keel::cas::RationalIntegral r = integrateRational(c, f, x);
-    ASSERT_TRUE(r.proved()) << r.reason.c_str();
-    EXPECT_NE(c.toString(r.F).find("atan"), keel::kInvalidIndex);
-    expectFormDerivativeMatches(c, r.F, f, 0.5);
-    expectFormDerivativeMatches(c, r.F, f, 2.1);
+    const keel::cas::RationalIntegral r = integrate_rational(c, f, x);
+    ASSERT_TRUE(r.is_proved()) << r.reason.c_str();
+    EXPECT_NE(c.to_string(r.antideriv).find("atan"), keel::kInvalidIndex);
+    expectFormDerivativeMatches(c, r.antideriv, f, 0.5);
+    expectFormDerivativeMatches(c, r.antideriv, f, 2.1);
 }
 
 TEST_F(RatIntTest, RiobooCubicThreeRealRootsUnchanged)
@@ -1194,11 +1192,11 @@ TEST_F(RatIntTest, RiobooCubicThreeRealRootsUnchanged)
     // x^3-3x+1: irreducible with THREE real roots (disc 81 > 0) -
     // no pair to rewrite; the general emission stays (already real).
     const Expr f = build(P("1"), P("1,-3,0,1"));
-    const keel::cas::RationalIntegral r = integrateRational(c, f, x);
-    ASSERT_TRUE(r.proved()) << r.reason.c_str();
+    const keel::cas::RationalIntegral r = integrate_rational(c, f, x);
+    ASSERT_TRUE(r.is_proved()) << r.reason.c_str();
     // all three RootOf indices of the RESIDUE polynomial appear
     // (all roots real; the residue poly here is z^3 - z/9 + 1/81)
-    const std::string form(c.toString(r.F).as_ref());
+    const std::string form(c.to_string(r.antideriv).as_ref());
     for (int i = 0; i < 3; ++i) {
         EXPECT_NE(form.find("RootOf(1*z^3 + 0*z^2 + -1/9*z + 1/81, " +
                             std::to_string(i) + ")"),
@@ -1237,7 +1235,7 @@ TEST_F(RatIntTest, Tier2aTinyBaseFractionalPower)
     {
         Ctx c3;
         const auto [f3, F3] = build(c3, 30);
-        EXPECT_EQ(keel::cas::tier2aFormCheck(c3, F3, f3, c3.symbol("x")),
+        EXPECT_EQ(keel::cas::tier2a_form_check(c3, F3, f3, c3.symbol("x")),
                   keel::cas::Tier2aStatus::Match);
     }
     // k = 60: bases at x0 = 1/2 (2^-60), 3, 17/6 and 9/2 have roots
@@ -1247,7 +1245,7 @@ TEST_F(RatIntTest, Tier2aTinyBaseFractionalPower)
     {
         Ctx c3;
         const auto [f3, F3] = build(c3, 60);
-        EXPECT_EQ(keel::cas::tier2aFormCheck(c3, F3, f3, c3.symbol("x")),
+        EXPECT_EQ(keel::cas::tier2a_form_check(c3, F3, f3, c3.symbol("x")),
                   keel::cas::Tier2aStatus::Unknown);
     }
 }
@@ -1262,7 +1260,7 @@ TEST_F(RatIntTest, Tier2aStatuses)
                               c2.add({c2.pow(v2, c2.number(keel::i64{2})),
                                       c2.number(keel::i64{1})}));
         const Expr F = c2.func("atan", v2);
-        EXPECT_EQ(keel::cas::tier2aFormCheck(c2, F, f, v2),
+        EXPECT_EQ(keel::cas::tier2a_form_check(c2, F, f, v2),
                   keel::cas::Tier2aStatus::Match);
     }
     // Mismatch: F' = 1/(2(1+x^2)) against 2/(1+x^2) - factor 4.
@@ -1272,14 +1270,14 @@ TEST_F(RatIntTest, Tier2aStatuses)
                                       c2.number(keel::i64{1})}));
         const Expr F = c2.mul({c2.number(Rational(keel::i64{1}, BigInt(2))),
                                c2.func("atan", v2)});
-        EXPECT_EQ(keel::cas::tier2aFormCheck(c2, F, f, v2),
+        EXPECT_EQ(keel::cas::tier2a_form_check(c2, F, f, v2),
                   keel::cas::Tier2aStatus::Mismatch);
     }
     // Unknown: transcendental integrand (Func outside the fragment).
     {
         const Expr f = c2.func("exp", v2);
         const Expr F = c2.func("exp", v2);
-        EXPECT_EQ(keel::cas::tier2aFormCheck(c2, F, f, v2), keel::cas::Tier2aStatus::Unknown);
+        EXPECT_EQ(keel::cas::tier2a_form_check(c2, F, f, v2), keel::cas::Tier2aStatus::Unknown);
     }
     // Algebraic fragment with sqrt: F = sqrt(x) vs f = 1/(2 sqrt(x)).
     {
@@ -1287,7 +1285,7 @@ TEST_F(RatIntTest, Tier2aStatuses)
         const Expr f = c2.mul({c2.number(Rational(keel::i64{1}, BigInt(2))),
                                c2.pow(v2, c2.number(Rational(keel::i64{-1},
                                                              BigInt(2))))});
-        EXPECT_EQ(keel::cas::tier2aFormCheck(c2, F, f, v2), keel::cas::Tier2aStatus::Match);
+        EXPECT_EQ(keel::cas::tier2a_form_check(c2, F, f, v2), keel::cas::Tier2aStatus::Match);
     }
 }
 
@@ -1311,11 +1309,11 @@ TEST_F(RatIntTest, Tier2aRealFormsProperty)
         const UPoly den({cc, b, Rational(keel::i64{0}),
                          Rational(keel::i64{1})});
         const Expr f = build(P("1"), den);
-        const keel::cas::RationalIntegral r = integrateRational(c, f, x);
-        ASSERT_TRUE(r.proved()) << r.reason.c_str();
+        const keel::cas::RationalIntegral r = integrate_rational(c, f, x);
+        ASSERT_TRUE(r.is_proved()) << r.reason.c_str();
         // Tier-2a re-run explicitly (Match for the algebraic form).
-        EXPECT_EQ(keel::cas::tier2aFormCheck(c, r.F, f, x), keel::cas::Tier2aStatus::Match)
-            << c.toString(f).c_str();
+        EXPECT_EQ(keel::cas::tier2a_form_check(c, r.antideriv, f, x), keel::cas::Tier2aStatus::Match)
+            << c.to_string(f).c_str();
     }
 }
 
@@ -1359,10 +1357,10 @@ TEST_F(RatIntTest, UnifiedIntegrateCascade)
         keel::cas::Budget budget(10000, 64 * 1024 * 1024);
         const keel::cas::RationalIntegral r =
             keel::cas::integrate(c, f, x, &budget);
-        ASSERT_TRUE(r.proved()) << tc.expr << ": " << r.reason.c_str();
-        EXPECT_FALSE(r.F.isNull()) << tc.expr;
-        EXPECT_TRUE(budget.ok()) << tc.expr;
-        EXPECT_GT(budget.stepsUsed(), 0u) << tc.expr;
+        ASSERT_TRUE(r.is_proved()) << tc.expr << ": " << r.reason.c_str();
+        EXPECT_FALSE(r.antideriv.is_null()) << tc.expr;
+        EXPECT_TRUE(budget.is_ok()) << tc.expr;
+        EXPECT_GT(budget.steps_used(), 0u) << tc.expr;
     }
 }
 
@@ -1376,7 +1374,7 @@ TEST_F(RatIntTest, BudgetExhaustionStopsCleanly)
         keel::cas::Budget stepBudget(1, 64 * 1024 * 1024);
         const keel::cas::RationalIntegral r =
             keel::cas::integrate(c, fRubi, x, &stepBudget);
-        EXPECT_FALSE(r.proved());
+        EXPECT_FALSE(r.is_proved());
         EXPECT_EQ(stepBudget.status(),
                   keel::cas::BudgetStatus::StepExhausted);
         EXPECT_EQ(r.reason, "step budget exhausted");
@@ -1386,7 +1384,7 @@ TEST_F(RatIntTest, BudgetExhaustionStopsCleanly)
         keel::cas::Budget arenaBudget(10000, 16);
         const keel::cas::RationalIntegral r =
             keel::cas::integrate(c, fRubi, x, &arenaBudget);
-        EXPECT_FALSE(r.proved());
+        EXPECT_FALSE(r.is_proved());
         EXPECT_EQ(arenaBudget.status(),
                   keel::cas::BudgetStatus::ArenaExhausted);
         EXPECT_EQ(r.reason, "arena byte budget exhausted");
@@ -1445,15 +1443,15 @@ TEST_F(RatIntTest, DefiniteIntegrateFixedVectors)
         const Expr b = keel::cas::parseExpr(c, tc.b);
         const Expr want = c.simplify(keel::cas::parseExpr(c, tc.expected));
         const keel::cas::DefiniteIntegral r =
-            keel::cas::definiteIntegrate(c, f, x, a, b);
-        ASSERT_TRUE(r.proved())
+            keel::cas::definite_integrate(c, f, x, a, b);
+        ASSERT_TRUE(r.is_proved())
             << "f = " << tc.f << " on [" << tc.a << ", " << tc.b
             << "]: " << r.reason.c_str();
         const Expr diff = c.simplify(c.add({r.value, c.neg(want)}));
         EXPECT_EQ(diff, c.zero())
             << "f = " << tc.f << " on [" << tc.a << ", " << tc.b << "]"
-            << "\n  got:  " << c.toString(r.value).c_str()
-            << "\n  want: " << c.toString(want).c_str();
+            << "\n  got:  " << c.to_string(r.value).c_str()
+            << "\n  want: " << c.to_string(want).c_str();
     }
 }
 
@@ -1478,7 +1476,7 @@ TEST_F(RatIntTest, DefiniteIntegrateDivergentAndHonestFailures)
         const Expr a = keel::cas::parseExpr(c, tc.a);
         const Expr b = keel::cas::parseExpr(c, tc.b);
         const keel::cas::DefiniteIntegral r =
-            keel::cas::definiteIntegrate(c, f, x, a, b);
+            keel::cas::definite_integrate(c, f, x, a, b);
         EXPECT_EQ(r.status, keel::cas::DefiniteIntegral::Status::Divergent)
             << "expected Divergent for " << tc.f << " on [" << tc.a << ", "
             << tc.b << "], got status=" << static_cast<int>(r.status)
@@ -1500,14 +1498,14 @@ TEST_F(RatIntTest, DefiniteIntegrateAdditivityAndOrientationProperty)
         const Expr b = c.number(rr(st, 4));
         const Expr m = c.number(rr(st, 4));
 
-        const auto rab = keel::cas::definiteIntegrate(c, f, x, a, b);
-        const auto rba = keel::cas::definiteIntegrate(c, f, x, b, a);
-        const auto ram = keel::cas::definiteIntegrate(c, f, x, a, m);
-        const auto rmb = keel::cas::definiteIntegrate(c, f, x, m, b);
-        ASSERT_TRUE(rab.proved());
-        ASSERT_TRUE(rba.proved());
-        ASSERT_TRUE(ram.proved());
-        ASSERT_TRUE(rmb.proved());
+        const auto rab = keel::cas::definite_integrate(c, f, x, a, b);
+        const auto rba = keel::cas::definite_integrate(c, f, x, b, a);
+        const auto ram = keel::cas::definite_integrate(c, f, x, a, m);
+        const auto rmb = keel::cas::definite_integrate(c, f, x, m, b);
+        ASSERT_TRUE(rab.is_proved());
+        ASSERT_TRUE(rba.is_proved());
+        ASSERT_TRUE(ram.is_proved());
+        ASSERT_TRUE(rmb.is_proved());
 
         EXPECT_EQ(c.expand(c.add({rab.value, rba.value})), c.zero());
         EXPECT_EQ(c.expand(c.add({ram.value, rmb.value, c.neg(rab.value)})),
@@ -1536,21 +1534,21 @@ TEST_F(RatIntTest, SpecialFunctionsIndefiniteAndDefinite)
               keel::cas::parseExpr(c, "erf(x)"));
 
     double dVal = 0.0;
-    ASSERT_TRUE(c.evalDouble(keel::cas::parseExpr(c, "erfi(1)"), {}, dVal));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, keel::cas::parseExpr(c, "erfi(1)"), {}, dVal));
     EXPECT_NEAR(dVal, 1.6504257587975429, 1e-12);
-    ASSERT_TRUE(c.evalDouble(keel::cas::parseExpr(c, "Ei(1)"), {}, dVal));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, keel::cas::parseExpr(c, "Ei(1)"), {}, dVal));
     EXPECT_NEAR(dVal, 1.8951178163559368, 1e-12);
-    ASSERT_TRUE(c.evalDouble(keel::cas::parseExpr(c, "Ei(-1)"), {}, dVal));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, keel::cas::parseExpr(c, "Ei(-1)"), {}, dVal));
     EXPECT_NEAR(dVal, -0.21938393439552027, 1e-12);
-    ASSERT_TRUE(c.evalDouble(keel::cas::parseExpr(c, "li(2)"), {}, dVal));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, keel::cas::parseExpr(c, "li(2)"), {}, dVal));
     EXPECT_NEAR(dVal, 1.0451637801174928, 1e-12);
-    ASSERT_TRUE(c.evalDouble(keel::cas::parseExpr(c, "Si(1)"), {}, dVal));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, keel::cas::parseExpr(c, "Si(1)"), {}, dVal));
     EXPECT_NEAR(dVal, 0.9460830703671830, 1e-12);
-    ASSERT_TRUE(c.evalDouble(keel::cas::parseExpr(c, "Ci(1)"), {}, dVal));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, keel::cas::parseExpr(c, "Ci(1)"), {}, dVal));
     EXPECT_NEAR(dVal, 0.33740392290096813, 1e-12);
-    ASSERT_TRUE(c.evalDouble(keel::cas::parseExpr(c, "FresnelS(1)"), {}, dVal));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, keel::cas::parseExpr(c, "FresnelS(1)"), {}, dVal));
     EXPECT_NEAR(dVal, 0.43825914739035476, 1e-12);
-    ASSERT_TRUE(c.evalDouble(keel::cas::parseExpr(c, "FresnelC(1)"), {}, dVal));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, keel::cas::parseExpr(c, "FresnelC(1)"), {}, dVal));
     EXPECT_NEAR(dVal, 0.7798934003768228, 1e-12);
 
     // 2. Indefinite special-function integrals with symbolic certificate D(F) == f
@@ -1584,13 +1582,13 @@ TEST_F(RatIntTest, SpecialFunctionsIndefiniteAndDefinite)
     for (const char *src : indefCases) {
         const Expr f = keel::cas::parseExpr(c, src);
         const keel::cas::RationalIntegral r = keel::cas::integrate(c, f, x);
-        ASSERT_TRUE(r.proved()) << "failed to integrate: " << src
+        ASSERT_TRUE(r.is_proved()) << "failed to integrate: " << src
                                 << " (" << r.reason.c_str() << ")";
-        const Expr diffErr = c.simplify(c.add({c.diff(r.F, x), c.neg(f)}));
-        EXPECT_TRUE(!diffErr.isNull() && c.isZero(diffErr))
+        const Expr diffErr = c.simplify(c.add({c.diff(r.antideriv, x), c.neg(f)}));
+        EXPECT_TRUE(!diffErr.is_null() && c.is_zero(diffErr))
             << "certificate failed for " << src
-            << ": F = " << c.toString(r.F).c_str()
-            << ", diffErr = " << c.toString(diffErr).c_str();
+            << ": F = " << c.to_string(r.antideriv).c_str()
+            << ", diffErr = " << c.to_string(diffErr).c_str();
     }
 
     // 3. Definite Gaussian, Dirichlet, and Fresnel integrals
@@ -1622,35 +1620,35 @@ TEST_F(RatIntTest, SpecialFunctionsIndefiniteAndDefinite)
         const Expr b = keel::cas::parseExpr(c, tc.b);
         const Expr expVal = keel::cas::parseExpr(c, tc.expected);
         const keel::cas::DefiniteIntegral r =
-            keel::cas::definiteIntegrate(c, f, x, a, b);
-        ASSERT_TRUE(r.proved())
+            keel::cas::definite_integrate(c, f, x, a, b);
+        ASSERT_TRUE(r.is_proved())
             << "definiteIntegrate failed for " << tc.f << " on [" << tc.a
             << ", " << tc.b << "]: " << r.reason.c_str();
         EXPECT_EQ(c.simplify(c.add({r.value, c.neg(expVal)})), c.zero())
-            << "for " << tc.f << ": got " << c.toString(r.value).c_str()
-            << ", expected " << c.toString(expVal).c_str();
+            << "for " << tc.f << ": got " << c.to_string(r.value).c_str()
+            << ", expected " << c.to_string(expVal).c_str();
     }
 
     // Symbolic parameter Gaussian and Dirichlet with AssumeDomain::Positive
     c.assume("a", keel::cas::AssumeDomain::Positive);
-    const auto gaussSym = keel::cas::definiteIntegrate(
+    const auto gaussSym = keel::cas::definite_integrate(
         c, keel::cas::parseExpr(c, "exp(-a*x^2)"), x,
         keel::cas::parseExpr(c, "-inf"), keel::cas::parseExpr(c, "inf"));
-    ASSERT_TRUE(gaussSym.proved()) << gaussSym.reason.c_str();
+    ASSERT_TRUE(gaussSym.is_proved()) << gaussSym.reason.c_str();
     EXPECT_EQ(
         c.simplify(c.add({gaussSym.value,
                           c.neg(keel::cas::parseExpr(c, "a^(-1/2)*pi^(1/2)"))})),
         c.zero());
 
-    const auto dirichSym = keel::cas::definiteIntegrate(
+    const auto dirichSym = keel::cas::definite_integrate(
         c, keel::cas::parseExpr(c, "sin(a*x)/x"), x, c.zero(),
         keel::cas::parseExpr(c, "inf"));
-    ASSERT_TRUE(dirichSym.proved()) << dirichSym.reason.c_str();
+    ASSERT_TRUE(dirichSym.is_proved()) << dirichSym.reason.c_str();
     EXPECT_EQ(
         c.simplify(c.add({dirichSym.value,
                           c.neg(keel::cas::parseExpr(c, "1/2*pi"))})),
         c.zero());
-    c.clearAssumptions();
+    c.clear_assumptions();
 }
 
 TEST_F(RatIntTest, ContourDefiniteIntegralsUnitCircleAndJordan)
@@ -1696,39 +1694,39 @@ TEST_F(RatIntTest, ContourDefiniteIntegralsUnitCircleAndJordan)
         const Expr b = keel::cas::parseExpr(c, tc.b);
         const Expr expVal = keel::cas::parseExpr(c, tc.expected);
         const keel::cas::DefiniteIntegral r =
-            keel::cas::definiteIntegrate(c, f, x, a, b);
-        ASSERT_TRUE(r.proved())
+            keel::cas::definite_integrate(c, f, x, a, b);
+        ASSERT_TRUE(r.is_proved())
             << "contour definiteIntegrate failed for " << tc.f << " on ["
             << tc.a << ", " << tc.b << "]: " << r.reason.c_str();
         EXPECT_EQ(c.simplify(c.add({r.value, c.neg(expVal)})), c.zero())
             << "for " << tc.f << " on [" << tc.a << ", " << tc.b << "]: got "
-            << c.toString(r.value).c_str() << ", expected " << c.toString(expVal).c_str();
+            << c.to_string(r.value).c_str() << ", expected " << c.to_string(expVal).c_str();
     }
 
     // Parametric Jordan's lemma integral with AssumeDomain::Positive
     c.assume("a", keel::cas::AssumeDomain::Positive);
     c.assume("w", keel::cas::AssumeDomain::Positive);
-    const auto paramCos = keel::cas::definiteIntegrate(
+    const auto paramCos = keel::cas::definite_integrate(
         c, keel::cas::parseExpr(c, "cos(w*x)/(x^2 + a^2)"), x,
         keel::cas::parseExpr(c, "-inf"), keel::cas::parseExpr(c, "inf"));
-    ASSERT_TRUE(paramCos.proved()) << paramCos.reason.c_str();
+    ASSERT_TRUE(paramCos.is_proved()) << paramCos.reason.c_str();
     EXPECT_EQ(c.simplify(c.add(
                   {paramCos.value,
                    c.neg(keel::cas::parseExpr(c, "pi*a^(-1)*exp(-w*a)"))})),
               c.zero());
 
-    const auto paramSin = keel::cas::definiteIntegrate(
+    const auto paramSin = keel::cas::definite_integrate(
         c, keel::cas::parseExpr(c, "x*sin(w*x)/(x^2 + a^2)"), x, c.zero(),
         keel::cas::parseExpr(c, "inf"));
-    ASSERT_TRUE(paramSin.proved()) << paramSin.reason.c_str();
+    ASSERT_TRUE(paramSin.is_proved()) << paramSin.reason.c_str();
     EXPECT_EQ(c.simplify(c.add(
                   {paramSin.value,
                    c.neg(keel::cas::parseExpr(c, "1/2*pi*exp(-w*a)"))})),
               c.zero());
-    c.clearAssumptions();
+    c.clear_assumptions();
 
     // Divergent pole on unit circle: 1/(1 + cos(x)) on [0, 2*pi] (pole at x = pi)
-    const auto divUc = keel::cas::definiteIntegrate(
+    const auto divUc = keel::cas::definite_integrate(
         c, keel::cas::parseExpr(c, "1/(1 + cos(x))"), x, c.zero(),
         keel::cas::parseExpr(c, "2*pi"));
     EXPECT_EQ(divUc.status, keel::cas::DefiniteIntegral::Status::Divergent);
@@ -1750,11 +1748,11 @@ TEST_F(RatIntTest, DilogarithmIdentitiesIndefiniteAndDefinite)
         c.zero());
 
     double dVal = 0.0;
-    ASSERT_TRUE(c.evalDouble(keel::cas::parseExpr(c, "dilog(1/2)"), {}, dVal));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, keel::cas::parseExpr(c, "dilog(1/2)"), {}, dVal));
     EXPECT_NEAR(dVal, 0.5822405264650125, 1e-13);
-    ASSERT_TRUE(c.evalDouble(keel::cas::parseExpr(c, "dilog(3/4)"), {}, dVal));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, keel::cas::parseExpr(c, "dilog(3/4)"), {}, dVal));
     EXPECT_NEAR(dVal, 0.9784693929303061, 1e-13);
-    ASSERT_TRUE(c.evalDouble(keel::cas::parseExpr(c, "dilog(-2)"), {}, dVal));
+    ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, keel::cas::parseExpr(c, "dilog(-2)"), {}, dVal));
     EXPECT_NEAR(dVal, -1.4367463668836809, 1e-13);
 
     // 2. Indefinite dilogarithm integrals with symbolic certificate D(F) == f
@@ -1779,12 +1777,12 @@ TEST_F(RatIntTest, DilogarithmIdentitiesIndefiniteAndDefinite)
     for (const char *src : indefCases) {
         const Expr f = keel::cas::parseExpr(c, src);
         const keel::cas::RationalIntegral r = keel::cas::integrate(c, f, x);
-        ASSERT_TRUE(r.proved()) << "failed to integrate: " << src
+        ASSERT_TRUE(r.is_proved()) << "failed to integrate: " << src
                                 << " (" << r.reason.c_str() << ")";
-        const Expr diffErr = c.simplify(c.add({c.diff(r.F, x), c.neg(f)}));
-        EXPECT_TRUE(!diffErr.isNull() && c.isZero(diffErr))
-            << "certificate failed for " << src << ": F = " << c.toString(r.F).c_str()
-            << ", diffErr = " << c.toString(diffErr).c_str();
+        const Expr diffErr = c.simplify(c.add({c.diff(r.antideriv, x), c.neg(f)}));
+        EXPECT_TRUE(!diffErr.is_null() && c.is_zero(diffErr))
+            << "certificate failed for " << src << ": F = " << c.to_string(r.antideriv).c_str()
+            << ", diffErr = " << c.to_string(diffErr).c_str();
     }
 
     // 3. Classical Euler-Basel and Bose-Fermi definite integrals
@@ -1814,14 +1812,14 @@ TEST_F(RatIntTest, DilogarithmIdentitiesIndefiniteAndDefinite)
         const Expr b = keel::cas::parseExpr(c, tc.b);
         const Expr expVal = keel::cas::parseExpr(c, tc.expected);
         const keel::cas::DefiniteIntegral r =
-            keel::cas::definiteIntegrate(c, f, x, a, b);
-        ASSERT_TRUE(r.proved())
+            keel::cas::definite_integrate(c, f, x, a, b);
+        ASSERT_TRUE(r.is_proved())
             << "definiteIntegrate failed for " << tc.f << " on [" << tc.a
             << ", " << tc.b << "]: " << r.reason.c_str();
         EXPECT_EQ(c.simplify(c.add({r.value, c.neg(expVal)})), c.zero())
             << "for " << tc.f << " on [" << tc.a << ", " << tc.b
-            << "]: got " << c.toString(r.value).c_str() << ", expected "
-            << c.toString(expVal).c_str();
+            << "]: got " << c.to_string(r.value).c_str() << ", expected "
+            << c.to_string(expVal).c_str();
     }
 }
 
@@ -1866,35 +1864,35 @@ TEST_F(RatIntTest, EulerGammaBetaAndWallisDefiniteIntegrals)
         const Expr b = keel::cas::parseExpr(c, tc.b);
         const Expr expVal = keel::cas::parseExpr(c, tc.expected);
         const keel::cas::DefiniteIntegral r =
-            keel::cas::definiteIntegrate(c, f, x, a, b);
-        ASSERT_TRUE(r.proved())
+            keel::cas::definite_integrate(c, f, x, a, b);
+        ASSERT_TRUE(r.is_proved())
             << "Euler/Beta definiteIntegrate failed for " << tc.f << " on ["
             << tc.a << ", " << tc.b << "]: " << r.reason.c_str();
         EXPECT_EQ(c.simplify(c.add({r.value, c.neg(expVal)})), c.zero())
             << "for " << tc.f << " on [" << tc.a << ", " << tc.b << "]: got "
-            << c.toString(r.value).c_str() << ", expected " << c.toString(expVal).c_str();
+            << c.to_string(r.value).c_str() << ", expected " << c.to_string(expVal).c_str();
     }
 
     // Symbolic parameter Gamma/Beta integrals under AssumeDomain::Positive
     c.assume("s", keel::cas::AssumeDomain::Positive);
     c.assume("p", keel::cas::AssumeDomain::Positive);
     c.assume("q", keel::cas::AssumeDomain::Positive);
-    const auto symGam = keel::cas::definiteIntegrate(
+    const auto symGam = keel::cas::definite_integrate(
         c, keel::cas::parseExpr(c, "x^(s - 1)*exp(-x)"), x, c.zero(),
         keel::cas::parseExpr(c, "inf"));
-    ASSERT_TRUE(symGam.proved()) << symGam.reason.c_str();
+    ASSERT_TRUE(symGam.is_proved()) << symGam.reason.c_str();
     EXPECT_EQ(symGam.value, keel::cas::parseExpr(c, "gamma(s)"));
 
-    const auto symBeta = keel::cas::definiteIntegrate(
+    const auto symBeta = keel::cas::definite_integrate(
         c, keel::cas::parseExpr(c, "x^(p - 1)*(1 - x)^(q - 1)"), x, c.zero(),
         c.one());
-    ASSERT_TRUE(symBeta.proved()) << symBeta.reason.c_str();
+    ASSERT_TRUE(symBeta.is_proved()) << symBeta.reason.c_str();
     EXPECT_EQ(c.simplify(c.add(
                   {symBeta.value,
                    c.neg(keel::cas::parseExpr(
                        c, "gamma(p)*gamma(q)/gamma(p + q)"))})),
               c.zero());
-    c.clearAssumptions();
+    c.clear_assumptions();
 
     // 5. Classical orthogonal polynomial orthogonality integrals & Bessel antiderivatives
     const EulerCase orthoCases[] = {
@@ -1914,19 +1912,19 @@ TEST_F(RatIntTest, EulerGammaBetaAndWallisDefiniteIntegrals)
         const Expr b = keel::cas::parseExpr(c, tc.b);
         const Expr expVal = keel::cas::parseExpr(c, tc.expected);
         const keel::cas::DefiniteIntegral r =
-            keel::cas::definiteIntegrate(c, f, x, a, b);
-        ASSERT_TRUE(r.proved())
+            keel::cas::definite_integrate(c, f, x, a, b);
+        ASSERT_TRUE(r.is_proved())
             << "Orthogonality definiteIntegrate failed for " << tc.f << ": "
             << r.reason.c_str();
         EXPECT_EQ(c.simplify(c.add({r.value, c.neg(expVal)})), c.zero())
-            << "for " << tc.f << ": got " << c.toString(r.value).c_str();
+            << "for " << tc.f << ": got " << c.to_string(r.value).c_str();
     }
 
     const auto intBessel = keel::cas::integrate(
         c, keel::cas::parseExpr(c, "x^2*besselj(1, x)"), x);
-    ASSERT_TRUE(intBessel.proved()) << intBessel.reason.c_str();
+    ASSERT_TRUE(intBessel.is_proved()) << intBessel.reason.c_str();
     EXPECT_EQ(c.simplify(c.add(
-                  {intBessel.F,
+                  {intBessel.antideriv,
                    c.neg(keel::cas::parseExpr(c, "x^2*besselj(2, x)"))})),
               c.zero());
 }
@@ -1946,9 +1944,9 @@ TEST_F(RatIntTest, MultipleAndLineIntegrals)
     // 1. Iterated indefinite integral integrateMulti: int int (6*x*y^2 + cos(x)*sin(y)) dx dy
     {
         const Expr f = keel::cas::parseExpr(c, "6*x*y^2 + cos(x)*sin(y)");
-        const auto res = keel::cas::integrateMulti(c, f, {x, y});
-        ASSERT_TRUE(res.proved()) << res.reason.c_str();
-        const Expr dxy = c.diff(c.diff(res.F, y), x);
+        const auto res = keel::cas::integrate_multi(c, f, {x, y});
+        ASSERT_TRUE(res.is_proved()) << res.reason.c_str();
+        const Expr dxy = c.diff(c.diff(res.antideriv, y), x);
         EXPECT_EQ(c.simplify(c.add({dxy, c.neg(f)})), c.zero());
     }
 
@@ -1956,20 +1954,20 @@ TEST_F(RatIntTest, MultipleAndLineIntegrals)
     // 2a. Rectangular box: int_0^2 int_0^1 (x^2 + y^2) dy dx = 10/3
     {
         const Expr f = keel::cas::parseExpr(c, "x^2 + y^2");
-        const auto res = keel::cas::definiteIntegrateMulti(
+        const auto res = keel::cas::definite_integrate_multi(
             c, f, {{y, c.zero(), c.one()}, {x, c.zero(), c.number(2)}});
-        ASSERT_TRUE(res.proved()) << res.reason.c_str();
+        ASSERT_TRUE(res.is_proved()) << res.reason.c_str();
         EXPECT_EQ(res.value, keel::cas::parseExpr(c, "10/3"));
     }
 
     // 2b. Dependent triangular domain: int_0^1 int_0^(1 - x) (x + y) dy dx = 1/3
     {
         const Expr f = keel::cas::parseExpr(c, "x + y");
-        const auto res = keel::cas::definiteIntegrateMulti(
+        const auto res = keel::cas::definite_integrate_multi(
             c, f,
             {{y, c.zero(), keel::cas::parseExpr(c, "1 - x")},
              {x, c.zero(), c.one()}});
-        ASSERT_TRUE(res.proved()) << res.reason.c_str();
+        ASSERT_TRUE(res.is_proved()) << res.reason.c_str();
         EXPECT_EQ(res.value, keel::cas::parseExpr(c, "1/3"));
     }
 
@@ -1978,21 +1976,21 @@ TEST_F(RatIntTest, MultipleAndLineIntegrals)
     {
         const Expr hiY = keel::cas::parseExpr(c, "(1 - x^2)^(1/2)");
         const Expr loY = c.neg(hiY);
-        const auto res = keel::cas::definiteIntegrateMulti(
+        const auto res = keel::cas::definite_integrate_multi(
             c, c.one(),
             {{y, loY, hiY}, {x, c.number(-1), c.one()}});
-        ASSERT_TRUE(res.proved()) << res.reason.c_str();
+        ASSERT_TRUE(res.is_proved()) << res.reason.c_str();
         EXPECT_EQ(res.value, c.symbol("pi"));
     }
 
     // 2d. 3D tetrahedron volume: int_0^1 int_0^(1-x) int_0^(1-x-y) 1 dz dy dx = 1/6
     {
-        const auto res = keel::cas::definiteIntegrateMulti(
+        const auto res = keel::cas::definite_integrate_multi(
             c, c.one(),
             {{z, c.zero(), keel::cas::parseExpr(c, "1 - x - y")},
              {y, c.zero(), keel::cas::parseExpr(c, "1 - x")},
              {x, c.zero(), c.one()}});
-        ASSERT_TRUE(res.proved()) << res.reason.c_str();
+        ASSERT_TRUE(res.is_proved()) << res.reason.c_str();
         EXPECT_EQ(res.value, keel::cas::parseExpr(c, "1/6"));
     }
 
@@ -2006,10 +2004,10 @@ TEST_F(RatIntTest, MultipleAndLineIntegrals)
             keel::cas::parseExpr(c, "sin(t)"),
             t};
         const Expr f = keel::cas::parseExpr(c, "x^2 + y^2 + z");
-        const auto res = keel::cas::lineIntegral(
+        const auto res = keel::cas::line_integral(
             c, f, {x, y, z}, curve, t, c.zero(),
             keel::cas::parseExpr(c, "2*pi"));
-        ASSERT_TRUE(res.proved()) << res.reason.c_str();
+        ASSERT_TRUE(res.is_proved()) << res.reason.c_str();
         const Expr expected =
             keel::cas::parseExpr(c, "2^(1/2)*(2*pi + 2*pi^2)");
         EXPECT_EQ(c.simplify(c.add({res.value, c.neg(expected)})), c.zero());
@@ -2021,9 +2019,9 @@ TEST_F(RatIntTest, MultipleAndLineIntegrals)
         const std::vector<Expr> curve = {
             keel::cas::parseExpr(c, "cos(t) + t*sin(t)"),
             keel::cas::parseExpr(c, "sin(t) - t*cos(t)")};
-        const auto res = keel::cas::lineIntegralScalar(
+        const auto res = keel::cas::line_integral_scalar(
             c, c.one(), {x, y}, curve, t, c.zero(), c.symbol("pi"));
-        ASSERT_TRUE(res.proved()) << res.reason.c_str();
+        ASSERT_TRUE(res.is_proved()) << res.reason.c_str();
         EXPECT_EQ(res.value, keel::cas::parseExpr(c, "1/2*pi^2"));
     }
 
@@ -2034,10 +2032,10 @@ TEST_F(RatIntTest, MultipleAndLineIntegrals)
         const std::vector<Expr> curve = {
             keel::cas::parseExpr(c, "cos(t)"),
             keel::cas::parseExpr(c, "sin(t)")};
-        const auto res = keel::cas::lineIntegral(
+        const auto res = keel::cas::line_integral(
             c, field, {x, y}, curve, t, c.zero(),
             keel::cas::parseExpr(c, "2*pi"));
-        ASSERT_TRUE(res.proved()) << res.reason.c_str();
+        ASSERT_TRUE(res.is_proved()) << res.reason.c_str();
         EXPECT_EQ(res.value, keel::cas::parseExpr(c, "2*pi"));
     }
 
@@ -2052,9 +2050,9 @@ TEST_F(RatIntTest, MultipleAndLineIntegrals)
         const std::vector<Expr> curve = {
             t, keel::cas::parseExpr(c, "t^2"),
             keel::cas::parseExpr(c, "t^3")};
-        const auto res = keel::cas::lineIntegralVector(
+        const auto res = keel::cas::line_integral_vector(
             c, field, {x, y, z}, curve, t, c.zero(), c.number(2));
-        ASSERT_TRUE(res.proved()) << res.reason.c_str();
+        ASSERT_TRUE(res.is_proved()) << res.reason.c_str();
         EXPECT_EQ(res.value, c.number(68));
     }
 }
@@ -2065,73 +2063,73 @@ TEST_F(RatIntTest, EllipticIntegralsIndefiniteAndDefinite)
     {
         const auto r1 = keel::cas::integrate(
             c, keel::cas::parseExpr(c, "(1 - m*sin(x)^2)^(-1/2)"), x);
-        ASSERT_TRUE(r1.proved()) << r1.reason.c_str();
-        EXPECT_EQ(c.simplify(r1.F),
+        ASSERT_TRUE(r1.is_proved()) << r1.reason.c_str();
+        EXPECT_EQ(c.simplify(r1.antideriv),
                   keel::cas::parseExpr(c, "ellipticF(x, m)"));
 
         const auto r2 = keel::cas::integrate(
             c, keel::cas::parseExpr(c, "(1 - m*sin(2*x)^2)^(1/2)"), x);
-        ASSERT_TRUE(r2.proved()) << r2.reason.c_str();
-        EXPECT_EQ(c.simplify(r2.F),
+        ASSERT_TRUE(r2.is_proved()) << r2.reason.c_str();
+        EXPECT_EQ(c.simplify(r2.antideriv),
                   c.simplify(keel::cas::parseExpr(c, "1/2*ellipticEInc(2*x, m)")));
 
         // Ellipse arc-length integrand: sqrt(4*cos(x)^2 + sin(x)^2) = 2*sqrt(1 - 3/4*sin(x)^2)
         const auto r3 = keel::cas::integrate(
             c, keel::cas::parseExpr(c, "(4*cos(x)^2 + sin(x)^2)^(1/2)"), x);
-        ASSERT_TRUE(r3.proved()) << r3.reason.c_str();
-        EXPECT_EQ(c.simplify(r3.F),
+        ASSERT_TRUE(r3.is_proved()) << r3.reason.c_str();
+        EXPECT_EQ(c.simplify(r3.antideriv),
                   c.simplify(keel::cas::parseExpr(c, "2*ellipticEInc(x, 3/4)")));
     }
 
     // 2. Definite trigonometric elliptic integrals on [0, pi/2] and [0, pi]
     {
         const Expr halfPi = keel::cas::parseExpr(c, "1/2*pi");
-        const auto dK = keel::cas::definiteIntegrate(
+        const auto dK = keel::cas::definite_integrate(
             c, keel::cas::parseExpr(c, "(1 - 1/3*sin(x)^2)^(-1/2)"), x,
             c.zero(), halfPi);
-        ASSERT_TRUE(dK.proved()) << dK.reason.c_str();
+        ASSERT_TRUE(dK.is_proved()) << dK.reason.c_str();
         EXPECT_EQ(dK.value, keel::cas::parseExpr(c, "ellipticK(1/3)"));
 
-        const auto dE = keel::cas::definiteIntegrate(
+        const auto dE = keel::cas::definite_integrate(
             c, keel::cas::parseExpr(c, "(1 - 1/3*sin(x)^2)^(1/2)"), x,
             c.zero(), c.symbol("pi"));
-        ASSERT_TRUE(dE.proved()) << dE.reason.c_str();
+        ASSERT_TRUE(dE.is_proved()) << dE.reason.c_str();
         EXPECT_EQ(dE.value,
                   c.simplify(keel::cas::parseExpr(c, "2*ellipticE(1/3)")));
 
-        const auto dPi = keel::cas::definiteIntegrate(
+        const auto dPi = keel::cas::definite_integrate(
             c,
             keel::cas::parseExpr(
                 c, "(1 - n*sin(x)^2)^(-1)*(1 - m*sin(x)^2)^(-1/2)"),
             x, c.zero(), halfPi);
-        ASSERT_TRUE(dPi.proved()) << dPi.reason.c_str();
+        ASSERT_TRUE(dPi.is_proved()) << dPi.reason.c_str();
         EXPECT_EQ(dPi.value, keel::cas::parseExpr(c, "ellipticPi(n, m)"));
     }
 
     // 3. Jacobi algebraic complete elliptic integrals on [0, 1]
     {
-        const auto jK = keel::cas::definiteIntegrate(
+        const auto jK = keel::cas::definite_integrate(
             c,
             keel::cas::parseExpr(
                 c, "(1 - x^2)^(-1/2)*(1 - m*x^2)^(-1/2)"),
             x, c.zero(), c.one());
-        ASSERT_TRUE(jK.proved()) << jK.reason.c_str();
+        ASSERT_TRUE(jK.is_proved()) << jK.reason.c_str();
         EXPECT_EQ(jK.value, keel::cas::parseExpr(c, "ellipticK(m)"));
 
-        const auto jE = keel::cas::definiteIntegrate(
+        const auto jE = keel::cas::definite_integrate(
             c,
             keel::cas::parseExpr(
                 c, "(1 - x^2)^(-1/2)*(1 - m*x^2)^(1/2)"),
             x, c.zero(), c.one());
-        ASSERT_TRUE(jE.proved()) << jE.reason.c_str();
+        ASSERT_TRUE(jE.is_proved()) << jE.reason.c_str();
         EXPECT_EQ(jE.value, keel::cas::parseExpr(c, "ellipticE(m)"));
 
-        const auto jPi = keel::cas::definiteIntegrate(
+        const auto jPi = keel::cas::definite_integrate(
             c,
             keel::cas::parseExpr(
                 c, "(1 - n*x^2)^(-1)*(1 - x^2)^(-1/2)*(1 - m*x^2)^(-1/2)"),
             x, c.zero(), c.one());
-        ASSERT_TRUE(jPi.proved()) << jPi.reason.c_str();
+        ASSERT_TRUE(jPi.is_proved()) << jPi.reason.c_str();
         EXPECT_EQ(jPi.value, keel::cas::parseExpr(c, "ellipticPi(n, m)"));
     }
 }
@@ -2149,50 +2147,50 @@ TEST_F(RatIntTest, PolylogBoseEinsteinAndFermiDiracIntegrals)
     {
         const auto r1 = keel::cas::integrate(
             c, keel::cas::parseExpr(c, "x^(-1)*dilog(x)"), x);
-        ASSERT_TRUE(r1.proved()) << r1.reason.c_str();
-        EXPECT_EQ(c.simplify(r1.F),
+        ASSERT_TRUE(r1.is_proved()) << r1.reason.c_str();
+        EXPECT_EQ(c.simplify(r1.antideriv),
                   keel::cas::parseExpr(c, "polylog(3, x)"));
 
         const auto r2 = keel::cas::integrate(
             c, keel::cas::parseExpr(c, "x^(-1)*polylog(3, -a*x^2)"), x);
-        ASSERT_TRUE(r2.proved()) << r2.reason.c_str();
-        EXPECT_EQ(c.simplify(r2.F),
+        ASSERT_TRUE(r2.is_proved()) << r2.reason.c_str();
+        EXPECT_EQ(c.simplify(r2.antideriv),
                   c.simplify(keel::cas::parseExpr(
                       c, "1/2*polylog(4, -a*x^2)")));
 
         const auto rBern = keel::cas::integrate(
             c, keel::cas::parseExpr(c, "bernoulliB(2, x)"), x);
-        ASSERT_TRUE(rBern.proved()) << rBern.reason.c_str();
-        const auto dBern = keel::cas::definiteIntegrate(
+        ASSERT_TRUE(rBern.is_proved()) << rBern.reason.c_str();
+        const auto dBern = keel::cas::definite_integrate(
             c, keel::cas::parseExpr(c, "bernoulliB(2, x)"), x, c.zero(),
             c.one());
-        ASSERT_TRUE(dBern.proved()) << dBern.reason.c_str();
+        ASSERT_TRUE(dBern.is_proved()) << dBern.reason.c_str();
         EXPECT_EQ(dBern.value, c.zero());
     }
 
     // 2. Polylogarithm log-power integrals on [0, 1]
     {
         // int_0^1 log(x)^2 / (1 - x) dx = 2*zeta(3)
-        const auto d1 = keel::cas::definiteIntegrate(
+        const auto d1 = keel::cas::definite_integrate(
             c, keel::cas::parseExpr(c, "log(x)^2*(1 - x)^(-1)"), x, c.zero(),
             c.one());
-        ASSERT_TRUE(d1.proved()) << d1.reason.c_str();
+        ASSERT_TRUE(d1.is_proved()) << d1.reason.c_str();
         EXPECT_EQ(d1.value,
                   c.simplify(keel::cas::parseExpr(c, "2*zeta(3)")));
 
         // int_0^1 log(x)^2 / (1 + x) dx = 3/2*zeta(3)
-        const auto d2 = keel::cas::definiteIntegrate(
+        const auto d2 = keel::cas::definite_integrate(
             c, keel::cas::parseExpr(c, "log(x)^2*(1 + x)^(-1)"), x, c.zero(),
             c.one());
-        ASSERT_TRUE(d2.proved()) << d2.reason.c_str();
+        ASSERT_TRUE(d2.is_proved()) << d2.reason.c_str();
         EXPECT_EQ(d2.value,
                   c.simplify(keel::cas::parseExpr(c, "3/2*zeta(3)")));
 
         // int_0^1 log(x)^3 / (1 - x) dx = -pi^4 / 15
-        const auto d3 = keel::cas::definiteIntegrate(
+        const auto d3 = keel::cas::definite_integrate(
             c, keel::cas::parseExpr(c, "log(x)^3*(1 - x)^(-1)"), x, c.zero(),
             c.one());
-        ASSERT_TRUE(d3.proved()) << d3.reason.c_str();
+        ASSERT_TRUE(d3.is_proved()) << d3.reason.c_str();
         EXPECT_EQ(d3.value,
                   c.simplify(keel::cas::parseExpr(c, "-1/15*pi^4")));
     }
@@ -2200,26 +2198,26 @@ TEST_F(RatIntTest, PolylogBoseEinsteinAndFermiDiracIntegrals)
     // 3. Bose-Einstein and Fermi-Dirac integrals on [0, +inf)
     {
         // int_0^inf x^3 / (exp(x) - 1) dx = pi^4 / 15
-        const auto be3 = keel::cas::definiteIntegrate(
+        const auto be3 = keel::cas::definite_integrate(
             c, keel::cas::parseExpr(c, "x^3*(exp(x) - 1)^(-1)"), x, c.zero(),
             inf);
-        ASSERT_TRUE(be3.proved()) << be3.reason.c_str();
+        ASSERT_TRUE(be3.is_proved()) << be3.reason.c_str();
         EXPECT_EQ(be3.value,
                   c.simplify(keel::cas::parseExpr(c, "1/15*pi^4")));
 
         // int_0^inf x^2 / (exp(a*x) - 1) dx = 2*zeta(3) / a^3
-        const auto be2 = keel::cas::definiteIntegrate(
+        const auto be2 = keel::cas::definite_integrate(
             c, keel::cas::parseExpr(c, "x^2*(exp(a*x) - 1)^(-1)"), x,
             c.zero(), inf);
-        ASSERT_TRUE(be2.proved()) << be2.reason.c_str();
+        ASSERT_TRUE(be2.is_proved()) << be2.reason.c_str();
         EXPECT_EQ(be2.value,
                   c.simplify(keel::cas::parseExpr(c, "2*a^(-3)*zeta(3)")));
 
         // int_0^inf x^3 / (exp(x) + 1) dx = 7*pi^4 / 120
-        const auto fd3 = keel::cas::definiteIntegrate(
+        const auto fd3 = keel::cas::definite_integrate(
             c, keel::cas::parseExpr(c, "x^3*(exp(x) + 1)^(-1)"), x, c.zero(),
             inf);
-        ASSERT_TRUE(fd3.proved()) << fd3.reason.c_str();
+        ASSERT_TRUE(fd3.is_proved()) << fd3.reason.c_str();
         EXPECT_EQ(fd3.value,
                   c.simplify(keel::cas::parseExpr(c, "7/120*pi^4")));
     }
@@ -2255,15 +2253,15 @@ TEST_F(RatIntTest, SurfaceIntegralsAndGreenStokesGaussTheorems)
         const DefiniteBound uB{u, c.zero(), pi};
         const DefiniteBound vB{v, c.zero(), twoPi};
 
-        const auto area = keel::cas::surfaceIntegral(
+        const auto area = keel::cas::surface_integral(
             c, c.one(), {x, y, z}, sphere, uB, vB);
-        ASSERT_TRUE(area.proved()) << area.reason.c_str();
+        ASSERT_TRUE(area.is_proved()) << area.reason.c_str();
         EXPECT_EQ(area.value,
                   c.simplify(keel::cas::parseExpr(c, "4*pi*R^2")));
 
-        const auto momZ2 = keel::cas::surfaceIntegral(
+        const auto momZ2 = keel::cas::surface_integral(
             c, keel::cas::parseExpr(c, "z^2"), {x, y, z}, sphere, uB, vB);
-        ASSERT_TRUE(momZ2.proved()) << momZ2.reason.c_str();
+        ASSERT_TRUE(momZ2.is_proved()) << momZ2.reason.c_str();
         EXPECT_EQ(momZ2.value,
                   c.simplify(keel::cas::parseExpr(c, "4/3*pi*R^4")));
     }
@@ -2275,11 +2273,11 @@ TEST_F(RatIntTest, SurfaceIntegralsAndGreenStokesGaussTheorems)
             keel::cas::parseExpr(c, "u*cos(v)"),
             keel::cas::parseExpr(c, "u*sin(v)"),
             keel::cas::parseExpr(c, "u^2")};
-        const auto sInt = keel::cas::surfaceIntegral(
+        const auto sInt = keel::cas::surface_integral(
             c, keel::cas::parseExpr(c, "(1 + 4*z)^(1/2)"), {x, y, z}, parab,
             DefiniteBound{u, c.zero(), c.one()},
             DefiniteBound{v, c.zero(), twoPi});
-        ASSERT_TRUE(sInt.proved()) << sInt.reason.c_str();
+        ASSERT_TRUE(sInt.is_proved()) << sInt.reason.c_str();
         EXPECT_EQ(sInt.value,
                   c.simplify(keel::cas::parseExpr(c, "3*pi")));
     }
@@ -2299,9 +2297,9 @@ TEST_F(RatIntTest, SurfaceIntegralsAndGreenStokesGaussTheorems)
                           keel::cas::parseExpr(c, "-(1 - x^2)^(1/2)"),
                           keel::cas::parseExpr(c, "(1 - x^2)^(1/2)")},
             DefiniteBound{x, c.number(-1), c.one()}};
-        const auto greenDisk = keel::cas::verifyGreenTheorem(
+        const auto greenDisk = keel::cas::verify_green_theorem(
             c, fieldDisk, {x, y}, circle, t, c.zero(), twoPi, diskBounds);
-        ASSERT_TRUE(greenDisk.proved) << greenDisk.reason.c_str();
+        ASSERT_TRUE(greenDisk.is_proved) << greenDisk.reason.c_str();
         EXPECT_EQ(greenDisk.lhs,
                   c.simplify(keel::cas::parseExpr(c, "3/2*pi")));
         EXPECT_EQ(greenDisk.rhs, greenDisk.lhs);
@@ -2317,9 +2315,9 @@ TEST_F(RatIntTest, SurfaceIntegralsAndGreenStokesGaussTheorems)
         const std::vector<DefiniteBound> rectBounds = {
             DefiniteBound{y, c.zero(), c.number(3)},
             DefiniteBound{x, c.zero(), c.number(2)}};
-        const auto greenRect = keel::cas::verifyGreenTheorem(
+        const auto greenRect = keel::cas::verify_green_theorem(
             c, fieldRect, {x, y}, rectBnd, rectBounds);
-        ASSERT_TRUE(greenRect.proved) << greenRect.reason.c_str();
+        ASSERT_TRUE(greenRect.is_proved) << greenRect.reason.c_str();
         EXPECT_EQ(greenRect.lhs, c.number(10));
         EXPECT_EQ(greenRect.rhs, c.number(10));
     }
@@ -2339,11 +2337,11 @@ TEST_F(RatIntTest, SurfaceIntegralsAndGreenStokesGaussTheorems)
             keel::cas::parseExpr(c, "u*cos(v)"),
             keel::cas::parseExpr(c, "u*sin(v)"),
             keel::cas::parseExpr(c, "1 - u^2")};
-        const auto stokesRes = keel::cas::verifyStokesTheorem(
+        const auto stokesRes = keel::cas::verify_stokes_theorem(
             c, field, {x, y, z}, bndCircle, t, c.zero(), twoPi, cap,
             DefiniteBound{u, c.zero(), c.one()},
             DefiniteBound{v, c.zero(), twoPi});
-        ASSERT_TRUE(stokesRes.proved) << stokesRes.reason.c_str();
+        ASSERT_TRUE(stokesRes.is_proved) << stokesRes.reason.c_str();
         EXPECT_EQ(stokesRes.lhs, twoPi);
         EXPECT_EQ(stokesRes.rhs, twoPi);
     }
@@ -2370,11 +2368,11 @@ TEST_F(RatIntTest, SurfaceIntegralsAndGreenStokesGaussTheorems)
             DefiniteBound{w, c.zero(), R},
             DefiniteBound{u, c.zero(), pi},
             DefiniteBound{v, c.zero(), twoPi}};
-        const auto gaussSphere = keel::cas::verifyGaussDivergenceTheorem(
+        const auto gaussSphere = keel::cas::verify_gauss_divergence_theorem(
             c, fieldSphere, {x, y, z}, sphereSurf,
             DefiniteBound{u, c.zero(), pi}, DefiniteBound{v, c.zero(), twoPi},
             sphericalVolMap, sphericalVolBounds);
-        ASSERT_TRUE(gaussSphere.proved) << gaussSphere.reason.c_str();
+        ASSERT_TRUE(gaussSphere.is_proved) << gaussSphere.reason.c_str();
         EXPECT_EQ(gaussSphere.lhs,
                   c.simplify(keel::cas::parseExpr(c, "12/5*pi*R^5")));
         EXPECT_EQ(gaussSphere.rhs, gaussSphere.lhs);
@@ -2403,9 +2401,9 @@ TEST_F(RatIntTest, SurfaceIntegralsAndGreenStokesGaussTheorems)
             DefiniteBound{z, c.zero(), c.one()},
             DefiniteBound{y, c.zero(), c.one()},
             DefiniteBound{x, c.zero(), c.one()}};
-        const auto gaussCube = keel::cas::verifyGaussDivergenceTheorem(
+        const auto gaussCube = keel::cas::verify_gauss_divergence_theorem(
             c, fieldCube, {x, y, z}, cubeFaces, cubeBounds);
-        ASSERT_TRUE(gaussCube.proved) << gaussCube.reason.c_str();
+        ASSERT_TRUE(gaussCube.is_proved) << gaussCube.reason.c_str();
         EXPECT_EQ(gaussCube.lhs, keel::cas::parseExpr(c, "3/2"));
         EXPECT_EQ(gaussCube.rhs, keel::cas::parseExpr(c, "3/2"));
     }
@@ -2414,32 +2412,32 @@ TEST_F(RatIntTest, SurfaceIntegralsAndGreenStokesGaussTheorems)
     {
         const auto igInt = keel::cas::integrate(
             c, keel::cas::parseExpr(c, "x^(3/2)*exp(-2*x)"), x);
-        ASSERT_TRUE(igInt.proved()) << igInt.reason.c_str();
-        EXPECT_EQ(c.simplify(igInt.F),
+        ASSERT_TRUE(igInt.is_proved()) << igInt.reason.c_str();
+        EXPECT_EQ(c.simplify(igInt.antideriv),
                   c.simplify(keel::cas::parseExpr(
                       c, "-2^(-5/2)*igamma(5/2, 2*x)")));
 
         const auto hg1Int = keel::cas::integrate(
             c, keel::cas::parseExpr(c, "hypergeom1F1(3, 4, 2*x)"), x);
-        ASSERT_TRUE(hg1Int.proved()) << hg1Int.reason.c_str();
-        EXPECT_EQ(c.simplify(hg1Int.F),
+        ASSERT_TRUE(hg1Int.is_proved()) << hg1Int.reason.c_str();
+        EXPECT_EQ(c.simplify(hg1Int.antideriv),
                   c.simplify(keel::cas::parseExpr(
                       c, "3/4*hypergeom1F1(2, 3, 2*x)")));
 
         const auto hg2Int = keel::cas::integrate(
             c, keel::cas::parseExpr(c, "hypergeom2F1(2, 3, 5, x)"), x);
-        ASSERT_TRUE(hg2Int.proved()) << hg2Int.reason.c_str();
-        EXPECT_EQ(c.simplify(hg2Int.F),
+        ASSERT_TRUE(hg2Int.is_proved()) << hg2Int.reason.c_str();
+        EXPECT_EQ(c.simplify(hg2Int.antideriv),
                   c.simplify(keel::cas::parseExpr(
                       c, "2*hypergeom2F1(1, 2, 4, x)")));
 
         // Euler's integral representation of 2F1 on [0, 1]
-        const auto eul2F1 = keel::cas::definiteIntegrate(
+        const auto eul2F1 = keel::cas::definite_integrate(
             c,
             keel::cas::parseExpr(
                 c, "x^(-1/2)*(1 - x)^(-1/2)*(1 - 1/3*x)^(-1/2)"),
             x, c.zero(), c.one());
-        ASSERT_TRUE(eul2F1.proved()) << eul2F1.reason.c_str();
+        ASSERT_TRUE(eul2F1.is_proved()) << eul2F1.reason.c_str();
         EXPECT_EQ(eul2F1.value,
                   c.simplify(keel::cas::parseExpr(c, "2*ellipticK(1/3)")));
     }

@@ -12,13 +12,14 @@
 #include "corpus_runner.hpp"
 
 #include "test_parse_helper.hpp"
-#include <keel/cas/integrate/ratint.hpp>
+#include "keel/cas/integrate/ratint.h"
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "cas_internal.h"
 
 namespace {
 
@@ -196,11 +197,11 @@ TEST(CorpusProperty, RandomRationalTextAllProved)
         const int nCub = static_cast<int>(nextU64(st) % 2);
         for (int i = 0; i < nLin; ++i) {
             Rational r = rr(5);
-            if (r.isZero())
+            if (r.is_zero())
                 r = Rational(keel::i64{1});
             const int m = 1 + static_cast<int>(nextU64(st) % 3);
             den = den * UPoly(keel::Array<Rational>{Rational(-r),
-                Rational(keel::i64{1})}).powUInt(m);
+                Rational(keel::i64{1})}).pow_u64(m);
         }
         for (int i = 0; i < nQuad; ++i) {
             while (true) {
@@ -231,21 +232,21 @@ TEST(CorpusProperty, RandomRationalTextAllProved)
                 }
             }
         }
-        if (den.isConst() || den.deg() < 3)
+        if (den.is_const() || den.deg() < 3)
             continue;
         const int nn = static_cast<int>(nextU64(st) % den.deg());
         keel::Array<Rational> ncs;
         for (int i = 0; i <= nn; ++i)
             ncs.push_back(rr(5));
         const UPoly num(std::move(ncs));
-        if (num.isZero())
+        if (num.is_zero())
             continue;
 
         keel::cas::Ctx ctx;
         const keel::cas::Expr var = ctx.symbol("x");
-        const std::string text(ctx.toString(ctx.div(
-            keel::cas::toExpr(ctx, num, var),
-            keel::cas::toExpr(ctx, den, var))).as_ref());
+        const std::string text(ctx.to_string(ctx.div(
+            keel::cas::to_expr(ctx, num, var),
+            keel::cas::to_expr(ctx, den, var))).as_ref());
         ++total;
         const TaskOutcome o = runTask(task("p", "x", text.c_str()));
         if (o.status == TaskStatus::Proved)
