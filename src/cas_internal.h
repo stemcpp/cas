@@ -136,41 +136,41 @@ namespace keel::cas::detail {
 
 inline void bigint_div_mod_into(const BigInt& a, const BigInt& b, BigInt& q, BigInt& r) {
     auto res = BigInt::div_mod(a, b);
-    KEEL_CAS_ASSERT(res.is_ok());
+    KEEL_DEBUG_ASSERT(res.is_ok());
     q = keel::move(res.value().q);
     r = keel::move(res.value().r);
 }
 
 inline void upoly_div_mod_into(const UPoly& a, const UPoly& b, UPoly& q, UPoly& r) {
     auto res = UPoly::div_mod(a, b);
-    KEEL_CAS_ASSERT(res.is_ok());
+    KEEL_DEBUG_ASSERT(res.is_ok());
     q = keel::move(res.value().q);
     r = keel::move(res.value().r);
 }
 
 [[nodiscard]] inline UPoly upoly_inv_mod_unwrap(const UPoly& u, const UPoly& m) {
     auto res = UPoly::inv_mod(u, m);
-    KEEL_CAS_ASSERT(res.is_ok());
+    KEEL_DEBUG_ASSERT(res.is_ok());
     return keel::move(res.value());
 }
 
 inline void fppoly_div_mod_into(const FpPoly& a, const FpPoly& b, FpPoly& q, FpPoly& r) {
     auto res = FpPoly::div_mod(a, b);
-    KEEL_CAS_ASSERT(res.is_ok());
+    KEEL_DEBUG_ASSERT(res.is_ok());
     q = keel::move(res.value().q);
     r = keel::move(res.value().r);
 }
 
 inline void fppoly_ext_gcd_into(const FpPoly& a, const FpPoly& b, FpPoly& s, FpPoly& t) {
     auto res = FpPoly::ext_gcd(a, b);
-    KEEL_CAS_ASSERT(res.is_ok());
+    KEEL_DEBUG_ASSERT(res.is_ok());
     s = keel::move(res.value().s);
     t = keel::move(res.value().t);
 }
 
 inline void modcpoly_div_mod_into(const ModCPoly& a, const ModCPoly& b, ModCPoly& q, ModCPoly& r) {
     auto res = ModCPoly::div_mod(a, b);
-    KEEL_CAS_ASSERT(res.is_ok());
+    KEEL_DEBUG_ASSERT(res.is_ok());
     q = keel::move(res.value().q);
     r = keel::move(res.value().r);
 }

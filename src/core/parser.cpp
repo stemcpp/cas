@@ -245,7 +245,7 @@ private:
             }
             res = c_.pow(a, b);
             break;
-        default: KEEL_CAS_ASSERT(false && "not a binary token"); return {};
+        default: KEEL_DEBUG_ASSERT(false && "not a binary token"); return {};
         }
         if (res.is_null()) {
             fail(opPos, "invalid operation");

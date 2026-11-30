@@ -111,12 +111,12 @@ public:
 
     [[nodiscard]] constexpr bool is_null() const noexcept { return m_ctx == nullptr; }
     [[nodiscard]] Ctx& ctx() const noexcept {
-        KEEL_CAS_ASSERT(m_ctx != nullptr);
+        KEEL_DEBUG_ASSERT(m_ctx != nullptr);
         return *m_ctx;
     }
 
     [[nodiscard]] friend bool operator==(const Expr& a, const Expr& b) noexcept {
-        KEEL_CAS_ASSERT((a.m_ctx == b.m_ctx || a.m_ctx == nullptr || b.m_ctx == nullptr) &&
+        KEEL_DEBUG_ASSERT((a.m_ctx == b.m_ctx || a.m_ctx == nullptr || b.m_ctx == nullptr) &&
                         "Expr from different Ctx");
         return a.m_ctx == b.m_ctx && a.m_id == b.m_id;
     }
@@ -214,7 +214,7 @@ public:
     [[nodiscard]] usize node_count() const noexcept { return m_nodes.size(); }
 
     [[nodiscard]] u32 id(Expr e) const noexcept {
-        KEEL_CAS_ASSERT(e.m_ctx == this && !e.is_null());
+        KEEL_DEBUG_ASSERT(e.m_ctx == this && !e.is_null());
         return e.m_id;
     }
 
@@ -235,7 +235,7 @@ private:
     friend class Expr;
 
     [[nodiscard]] const detail::Node& node(Expr e) const {
-        KEEL_CAS_ASSERT(e.m_ctx == this && !e.is_null());
+        KEEL_DEBUG_ASSERT(e.m_ctx == this && !e.is_null());
         return m_nodes[e.m_id - 1];
     }
 

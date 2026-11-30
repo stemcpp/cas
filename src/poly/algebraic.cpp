@@ -44,12 +44,12 @@ Algebraic::Algebraic(Rational r)
 
 Algebraic::Algebraic(UPoly p, RootInterval iv)
 {
-    KEEL_CAS_ASSERT(!p.is_zero() && p.deg() >= 1);
-    KEEL_CAS_ASSERT(UPoly::gcd(p, p.derivative()).is_const() &&
+    KEEL_DEBUG_ASSERT(!p.is_zero() && p.deg() >= 1);
+    KEEL_DEBUG_ASSERT(UPoly::gcd(p, p.derivative()).is_const() &&
            "defining polynomial must be squarefree");
     // Rationals normalize to the canonical linear form.
     if (iv.is_exact()) {
-        KEEL_CAS_ASSERT(p.eval(iv.lo).is_zero());
+        KEEL_DEBUG_ASSERT(p.eval(iv.lo).is_zero());
         m_poly = linearOf(iv.lo);
         m_iv = RootInterval{iv.lo, iv.lo};
         return;
@@ -78,7 +78,7 @@ keel::Array<Algebraic> Algebraic::real_roots(const UPoly &p)
 
 Rational Algebraic::rational_value() const
 {
-    KEEL_CAS_ASSERT(is_rational());
+    KEEL_DEBUG_ASSERT(is_rational());
     return R0() - m_poly.coeff(0);
 }
 

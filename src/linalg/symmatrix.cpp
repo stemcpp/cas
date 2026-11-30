@@ -571,7 +571,7 @@ SymMatrix::SymMatrix(keel::usize rows, keel::usize cols,
                      ArrayRef<Expr> col_major_entries, Allocator* alloc)
     : m_rows(rows), m_cols(cols), m_data(Array<Expr>::from(col_major_entries, alloc))
 {
-    KEEL_CAS_ASSERT(m_data.size() == m_rows * m_cols);
+    KEEL_DEBUG_ASSERT(m_data.size() == m_rows * m_cols);
 }
 
 SymMatrix SymMatrix::from_row_major(
@@ -580,7 +580,7 @@ SymMatrix SymMatrix::from_row_major(
     ArrayRef<Expr> row_major_entries,
     Allocator* alloc
 ) {
-    KEEL_CAS_ASSERT(row_major_entries.size() == rows * cols);
+    KEEL_DEBUG_ASSERT(row_major_entries.size() == rows * cols);
     SymMatrix out(rows, cols, Expr{}, alloc);
     for (keel::usize r = 0; r < rows; ++r) {
         for (keel::usize col = 0; col < cols; ++col) {

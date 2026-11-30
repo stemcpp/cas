@@ -12,7 +12,7 @@ namespace keel::cas {
 
 keel::Array<RealRootSolution> solve_real_roots(const UPoly &p)
 {
-    KEEL_CAS_ASSERT(!p.is_zero() && "solveRealRoots of the zero polynomial");
+    KEEL_DEBUG_ASSERT(!p.is_zero() && "solveRealRoots of the zero polynomial");
     keel::Array<RealRootSolution> out;
     if (p.deg() < 1)
         return out; // non-zero constant: no roots
@@ -56,16 +56,16 @@ keel::Array<RealRootSolution> solve_real_roots(const UPoly &p)
         if (matched) {
             s.is_rational = true;
             s.value = rationals[nextRational];
-            KEEL_CAS_ASSERT(sq.eval(s.value).is_zero() &&
+            KEEL_DEBUG_ASSERT(sq.eval(s.value).is_zero() &&
                    "matched rational is not a root");
             ++nextRational;
         } else {
-            KEEL_CAS_ASSERT(!ivs[k].is_exact() &&
+            KEEL_DEBUG_ASSERT(!ivs[k].is_exact() &&
                    "exact interval without a rational root: inconsistent");
         }
         out.push_back(keel::move(s));
     }
-    KEEL_CAS_ASSERT(nextRational == rationals.size() &&
+    KEEL_DEBUG_ASSERT(nextRational == rationals.size() &&
            "unmatched rational root: isolation inconsistent");
     return out;
 }

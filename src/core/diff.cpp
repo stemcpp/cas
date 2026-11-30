@@ -9,7 +9,7 @@ Expr Ctx::diff(Expr e, Expr var)
 {
     if (e.is_null() || var.is_null())
         return Expr();
-    KEEL_CAS_ASSERT(kind(var) == NodeKind::Symbol && "diff variable must be a Symbol");
+    KEEL_DEBUG_ASSERT(kind(var) == NodeKind::Symbol && "diff variable must be a Symbol");
     keel::HashMap<keel::u32, Expr> memo;
     return diff_rec(e, var, memo);
 }

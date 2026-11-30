@@ -126,14 +126,14 @@ Expr Ctx::root_of(keel::ArrayRef<Rational> poly_in, keel::i32 index)
     keel::Array<Rational> poly = keel::Array<Rational>::from(poly_in, m_alloc);
     while (poly.size() > 1 && poly.back().is_zero())
         poly.pop_back();
-    KEEL_CAS_ASSERT(poly.size() >= 3 && "RootOf needs degree >= 2");
+    KEEL_DEBUG_ASSERT(poly.size() >= 3 && "RootOf needs degree >= 2");
     const Rational lc = poly.back();
-    KEEL_CAS_ASSERT(!(lc == Rational(keel::i64{0})) && "RootOf of zero polynomial");
-    KEEL_CAS_ASSERT(index >= 0);
+    KEEL_DEBUG_ASSERT(!(lc == Rational(keel::i64{0})) && "RootOf of zero polynomial");
+    KEEL_DEBUG_ASSERT(index >= 0);
     if (!(lc == Rational(keel::i64{1})))
         for (Rational &c : poly)
             c = c / lc;
-    KEEL_CAS_ASSERT(index < keel::as<keel::i32>(poly.size()) - 1);
+    KEEL_DEBUG_ASSERT(index < keel::as<keel::i32>(poly.size()) - 1);
 
     keel::u32 hash = mix32(kFnvOffset, keel::as<keel::u32>(NodeKind::RootOf));
     hash = mix32(hash, keel::as<keel::u32>(index));
@@ -156,13 +156,13 @@ Expr Ctx::root_of(keel::ArrayRef<Rational> poly_in, keel::i32 index)
 
 keel::ArrayRef<Rational> Ctx::root_of_poly(Expr e) const
 {
-    KEEL_CAS_ASSERT(kind(e) == NodeKind::RootOf);
+    KEEL_DEBUG_ASSERT(kind(e) == NodeKind::RootOf);
     return m_rootofs[node(e).aux].poly;
 }
 
 keel::i32 Ctx::root_of_index(Expr e) const
 {
-    KEEL_CAS_ASSERT(kind(e) == NodeKind::RootOf);
+    KEEL_DEBUG_ASSERT(kind(e) == NodeKind::RootOf);
     return m_rootofs[node(e).aux].index;
 }
 
@@ -299,9 +299,12 @@ Expr Ctx::make_add(keel::ArrayRef<Expr> children)
     for (const auto &p : acc) {
         if (p.second.is_zero())
             continue;
-        items.push_back(p.second == Rational(keel::i64{1})
-                            ? p.first
-                            : mul({number(p.second), p.first}));
+        const Expr item = (p.second == Rational(keel::i64{1}))
+                              ? p.first
+                              : mul({number(p.second), p.first});
+        if (item.is_null())
+            return Expr();
+        items.push_back(item);
     }
     if (!constSum.is_zero())
         items.push_back(number(constSum));
@@ -313,7 +316,7 @@ Expr Ctx::make_add(keel::ArrayRef<Expr> children)
 #ifndef NDEBUG
     for (keel::usize i = 0; i < items.size(); ++i)
         for (keel::usize j = i + 1; j < items.size(); ++j)
-            KEEL_CAS_ASSERT(items[i] != items[j] && "makeAdd duplicate items");
+            KEEL_DEBUG_ASSERT(items[i] != items[j] && "makeAdd duplicate items");
 #endif
     keel::sort(items,
                [this](Expr a, Expr b) { return compare(a, b) < 0; });
@@ -362,37 +365,72 @@ Expr Ctx::make_mul(keel::ArrayRef<Expr> children)
             absorbBase(c);
         }
     }
-    if (constProd.is_zero())
-        return zero();
+    for (;;) {
+        if (constProd.is_zero())
+            return zero();
 
-    keel::Array<Expr> items;
-    for (const auto &p : acc) {
-        if (p.second.is_zero())
-            continue;
-        if (p.second == Rational(keel::i64{1})) {
-            items.push_back(p.first);
-        } else {
-            const Expr pw = pow(p.first, number(p.second));
-            if (pw.is_null())
-                return Expr();
+        bool folded = false;
+        keel::Array<Expr> items;
+        for (const auto &p : acc) {
+            if (p.second.is_zero())
+                continue;
+            Expr pw;
+            if (p.second == Rational(keel::i64{1})) {
+                pw = p.first;
+                if (kind(pw) == NodeKind::Number || kind(pw) == NodeKind::Mul ||
+                    (kind(pw) == NodeKind::Pow && child_count(pw) == 2 &&
+                     kind(child(pw, 1)) == NodeKind::Number)) {
+                    folded = true;
+                }
+            } else {
+                const Expr expNode = number(p.second);
+                pw = pow(p.first, expNode);
+                if (pw.is_null())
+                    return Expr();
+                if (kind(pw) == NodeKind::Number || kind(pw) == NodeKind::Mul ||
+                    !(kind(pw) == NodeKind::Pow && child_count(pw) == 2 &&
+                      child(pw, 0) == p.first && child(pw, 1) == expNode)) {
+                    folded = true;
+                }
+            }
             items.push_back(pw);
         }
-    }
-    if (!(constProd == Rational(keel::i64{1})))
-        items.push_back(number(constProd));
 
-    if (items.empty())
-        return one();
-    if (items.size() == 1)
-        return items[0];
+        if (!folded) {
+            if (!(constProd == Rational(keel::i64{1})))
+                items.push_back(number(constProd));
+
+            if (items.empty())
+                return one();
+            if (items.size() == 1)
+                return items[0];
 #ifndef NDEBUG
-    for (keel::usize i = 0; i < items.size(); ++i)
-        for (keel::usize j = i + 1; j < items.size(); ++j)
-            KEEL_CAS_ASSERT(items[i] != items[j] && "makeMul duplicate items");
+            for (keel::usize i = 0; i < items.size(); ++i)
+                for (keel::usize j = i + 1; j < items.size(); ++j)
+                    KEEL_DEBUG_ASSERT(items[i] != items[j] && "makeMul duplicate items");
 #endif
-    keel::sort(items,
-               [this](Expr a, Expr b) { return compare(a, b) < 0; });
-    return make_node(NodeKind::Mul, 0, items, Rational(keel::i64{0}));
+            keel::sort(items,
+                       [this](Expr a, Expr b) { return compare(a, b) < 0; });
+            return make_node(NodeKind::Mul, 0, items, Rational(keel::i64{0}));
+        }
+
+        acc.clear();
+        for (Expr it : items) {
+            if (kind(it) == NodeKind::Number) {
+                constProd *= number_value(it);
+            } else if (kind(it) == NodeKind::Mul) {
+                for (keel::usize i = 0; i < child_count(it); ++i) {
+                    const Expr g = child(it, i);
+                    if (kind(g) == NodeKind::Number)
+                        constProd *= number_value(g);
+                    else
+                        absorbBase(g);
+                }
+            } else {
+                absorbBase(it);
+            }
+        }
+    }
 }
 
 Expr Ctx::make_node(NodeKind kind, keel::u32 aux,
@@ -450,20 +488,20 @@ bool Ctx::equal_node(const detail::Node &n, NodeKind kind, keel::u32 aux,
 
 StringRef Ctx::symbol_name(Expr e) const
 {
-    KEEL_CAS_ASSERT(kind(e) == NodeKind::Symbol);
+    KEEL_DEBUG_ASSERT(kind(e) == NodeKind::Symbol);
     return m_symbol_names[node(e).aux].as_ref();
 }
 
 StringRef Ctx::func_name(Expr e) const
 {
-    KEEL_CAS_ASSERT(kind(e) == NodeKind::Func);
+    KEEL_DEBUG_ASSERT(kind(e) == NodeKind::Func);
     return m_func_names[node(e).aux].as_ref();
 }
 
 Expr Ctx::child(Expr e, keel::usize i) const
 {
     const detail::Node &n = node(e);
-    KEEL_CAS_ASSERT(i < n.child_count);
+    KEEL_DEBUG_ASSERT(i < n.child_count);
     return Expr(const_cast<Ctx *>(this), m_child_arena[n.child_off + i]);
 }
 
@@ -483,7 +521,7 @@ keel::i32 Ctx::kind_rank(NodeKind k) noexcept
 
 keel::i32 Ctx::compare(Expr a, Expr b) const
 {
-    KEEL_CAS_ASSERT(!a.is_null() && !b.is_null());
+    KEEL_DEBUG_ASSERT(!a.is_null() && !b.is_null());
     const detail::Node &na = node(a);
     const detail::Node &nb = node(b);
     if (na.kind != nb.kind)
@@ -3785,7 +3823,7 @@ void Ctx::assume(keel::StringRef name, AssumeDomain dom)
 
 void Ctx::assume(Expr sym, AssumeDomain dom)
 {
-    KEEL_CAS_ASSERT(!sym.is_null() && kind(sym) == NodeKind::Symbol);
+    KEEL_DEBUG_ASSERT(!sym.is_null() && kind(sym) == NodeKind::Symbol);
     if (!sym.is_null() && kind(sym) == NodeKind::Symbol)
         assume(symbol_name(sym), dom);
 }
@@ -3799,7 +3837,7 @@ AssumeDomain Ctx::assumption(keel::StringRef name) const
 
 AssumeDomain Ctx::assumption(Expr sym) const
 {
-    KEEL_CAS_ASSERT(!sym.is_null() && kind(sym) == NodeKind::Symbol);
+    KEEL_DEBUG_ASSERT(!sym.is_null() && kind(sym) == NodeKind::Symbol);
     if (sym.is_null() || kind(sym) != NodeKind::Symbol)
         return AssumeDomain::Any;
     return assumption(symbol_name(sym));

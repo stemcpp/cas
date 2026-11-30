@@ -29,7 +29,7 @@ keel::Array<UPoly> sturm_sequence(const UPoly &p)
 
 Rational cauchy_root_bound(const UPoly &p)
 {
-    KEEL_CAS_ASSERT(!p.is_zero());
+    KEEL_DEBUG_ASSERT(!p.is_zero());
     const Rational an = p.lc().abs();
     Rational m(0);
     for (keel::usize i = 0; i + 1 < p.coeffs().size(); ++i)
@@ -66,8 +66,8 @@ keel::usize variations(keel::ArrayRef<UPoly> sturm, const Rational &x)
 keel::usize count_real_roots(keel::ArrayRef<UPoly> sturm,
                            const Rational &a, const Rational &b)
 {
-    KEEL_CAS_ASSERT(!sturm.empty());
-    KEEL_CAS_ASSERT(a < b);
+    KEEL_DEBUG_ASSERT(!sturm.empty());
+    KEEL_DEBUG_ASSERT(a < b);
     const keel::usize va = variations(sturm, a);
     const keel::usize vb = variations(sturm, b);
     return va >= vb ? va - vb : 0;

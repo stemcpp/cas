@@ -39,7 +39,7 @@ void UPoly::trim()
 
 void UPoly::make_monic()
 {
-    KEEL_CAS_ASSERT(!is_zero());
+    KEEL_DEBUG_ASSERT(!is_zero());
     const Rational inv = Rational(keel::i64{1}) / lc();
     for (Rational &c : m_c)
         c *= inv;
@@ -48,7 +48,7 @@ void UPoly::make_monic()
 
 const Rational &UPoly::lc() const
 {
-    KEEL_CAS_ASSERT(!is_zero());
+    KEEL_DEBUG_ASSERT(!is_zero());
     return m_c.back();
 }
 
@@ -142,7 +142,7 @@ Result<UPolyDivMod> UPoly::div_mod(const UPoly &a, const UPoly &b)
 
 UPoly operator%(const UPoly &a, const UPoly &b)
 {
-    KEEL_CAS_ASSERT(!b.is_zero() && "UPoly modulo by zero");
+    KEEL_DEBUG_ASSERT(!b.is_zero() && "UPoly modulo by zero");
     auto dm = UPoly::div_mod(a, b);
     return dm.is_ok() ? keel::move(dm.value().r) : UPoly();
 }
@@ -230,13 +230,13 @@ UPoly UPoly::squarefree_part() const
         return *this;
     UPoly q, r;
     detail::upoly_div_mod_into(*this, g, q, r);
-    KEEL_CAS_ASSERT(r.is_zero());
+    KEEL_DEBUG_ASSERT(r.is_zero());
     return q;
 }
 
 keel::Array<UPoly> UPoly::squarefree_decomposition() const
 {
-    KEEL_CAS_ASSERT(!is_zero() && "squarefreeDecomposition of zero");
+    KEEL_DEBUG_ASSERT(!is_zero() && "squarefreeDecomposition of zero");
     UPoly am = *this;
     am.make_monic();
     const UPoly d = am.derivative();

@@ -19,7 +19,7 @@ void ModCPoly::check_same_ring(const ModCPoly &a, const ModCPoly &b)
 {
     (void)a;
     (void)b;
-    KEEL_CAS_ASSERT((!a.has_ring() || !b.has_ring() || a.m_ring == b.m_ring) &&
+    KEEL_DEBUG_ASSERT((!a.has_ring() || !b.has_ring() || a.m_ring == b.m_ring) &&
            "ModCPoly operands from different rings");
 }
 
@@ -27,7 +27,7 @@ void ModCPoly::check_same_ring(const ModCPoly &a, const ModCPoly &b)
 
 ModCRing::ModCRing(UPoly c)
 {
-    KEEL_CAS_ASSERT(!c.is_zero() && c.deg() >= 1);
+    KEEL_DEBUG_ASSERT(!c.is_zero() && c.deg() >= 1);
     c.make_monic();
     m_c = keel::move(c);
     m_zero = UPoly();
@@ -56,7 +56,7 @@ UPoly ModCRing::mul(const UPoly &a, const UPoly &b) const
         // division-based reduction inside the hot Euclidean loops
         // (thousands of ring multiplications per gcd, each formerly
         // paying a full polynomial division in reduce()).
-        KEEL_CAS_ASSERT(a.deg() < 2 && b.deg() < 2 && "ring element out of normal form");
+        KEEL_DEBUG_ASSERT(a.deg() < 2 && b.deg() < 2 && "ring element out of normal form");
         const Rational &p = m_c.coeff(1);
         const Rational &q = m_c.coeff(0);
         const Rational &a0 = a.coeff(0);
@@ -73,7 +73,7 @@ UPoly ModCRing::mul(const UPoly &a, const UPoly &b) const
         // (same rationale as the quadratic case: the RootOf branch's
         // per-point loops pay thousands of ring multiplications, and
         // reduce() is a division there).
-        KEEL_CAS_ASSERT(a.deg() < 3 && b.deg() < 3 && "ring element out of normal form");
+        KEEL_DEBUG_ASSERT(a.deg() < 3 && b.deg() < 3 && "ring element out of normal form");
         const Rational &k2 = m_c.coeff(2);
         const Rational &k1 = m_c.coeff(1);
         const Rational &k0 = m_c.coeff(0);
@@ -104,7 +104,7 @@ Result<UPoly> ModCRing::inv(const UPoly &a) const
     if (a.is_zero())
         return Error{ErrorCode::Singular};
     if (m_c.deg() == 2) {
-        KEEL_CAS_ASSERT(a.deg() < 2 && "ring element out of normal form");
+        KEEL_DEBUG_ASSERT(a.deg() < 2 && "ring element out of normal form");
         const Rational &p = m_c.coeff(1);
         const Rational &q = m_c.coeff(0);
         const Rational &a0 = a.coeff(0);
@@ -128,7 +128,7 @@ bool ModCRing::is_one(const UPoly &a) const
 
 const ModCRing &ModCPoly::ring() const
 {
-    KEEL_CAS_ASSERT(m_ring != nullptr);
+    KEEL_DEBUG_ASSERT(m_ring != nullptr);
     return *m_ring;
 }
 
@@ -142,7 +142,7 @@ ModCPoly::ModCPoly(const ModCRing &ring, ArrayRef<UPoly> coeffs, Allocator* allo
     : m_ring(&ring), m_c(Array<UPoly>::from(coeffs, alloc))
 {
     for (UPoly &c : m_c) {
-        KEEL_CAS_ASSERT(c.deg() < m_ring->modulus().deg() && "unreduced coefficient");
+        KEEL_DEBUG_ASSERT(c.deg() < m_ring->modulus().deg() && "unreduced coefficient");
         c = m_ring->reduce(c);
     }
     trim();
@@ -152,7 +152,7 @@ ModCPoly::ModCPoly(const ModCRing &ring, keel::Array<UPoly>&& coeffs)
     : m_ring(&ring), m_c(keel::move(coeffs))
 {
     for (UPoly &c : m_c) {
-        KEEL_CAS_ASSERT(c.deg() < m_ring->modulus().deg() && "unreduced coefficient");
+        KEEL_DEBUG_ASSERT(c.deg() < m_ring->modulus().deg() && "unreduced coefficient");
         c = m_ring->reduce(c);
     }
     trim();
@@ -174,7 +174,7 @@ ModCPoly ModCPoly::monomial(const ModCRing &ring, UPoly c0, keel::usize exp)
 
 const UPoly &ModCPoly::lc() const
 {
-    KEEL_CAS_ASSERT(!is_zero());
+    KEEL_DEBUG_ASSERT(!is_zero());
     return m_c.back();
 }
 
@@ -182,7 +182,7 @@ ModCPoly operator+(const ModCPoly &a, const ModCPoly &b)
 {
     ModCPoly::check_same_ring(a, b);
     const ModCRing *rg = a.has_ring() ? a.m_ring : b.m_ring;
-    KEEL_CAS_ASSERT(rg != nullptr);
+    KEEL_DEBUG_ASSERT(rg != nullptr);
     keel::Array<UPoly> cs;
     cs.reserve(keel::max(a.m_c.size(), b.m_c.size()));
     for (keel::usize i = 0; i < keel::max(a.m_c.size(), b.m_c.size()); ++i)
@@ -194,7 +194,7 @@ ModCPoly operator-(const ModCPoly &a, const ModCPoly &b)
 {
     ModCPoly::check_same_ring(a, b);
     const ModCRing *rg = a.has_ring() ? a.m_ring : b.m_ring;
-    KEEL_CAS_ASSERT(rg != nullptr);
+    KEEL_DEBUG_ASSERT(rg != nullptr);
     keel::Array<UPoly> cs;
     cs.reserve(keel::max(a.m_c.size(), b.m_c.size()));
     for (keel::usize i = 0; i < keel::max(a.m_c.size(), b.m_c.size()); ++i)
@@ -257,9 +257,9 @@ Result<ModCPolyDivMod> ModCPoly::div_mod(const ModCPoly &a, const ModCPoly &b)
 
 void ModCPoly::make_monic()
 {
-    KEEL_CAS_ASSERT(!is_zero());
+    KEEL_DEBUG_ASSERT(!is_zero());
     auto inv_res = m_ring->inv(lc());
-    KEEL_CAS_ASSERT(inv_res.is_ok());
+    KEEL_DEBUG_ASSERT(inv_res.is_ok());
     const UPoly k = keel::move(inv_res.value());
     for (UPoly &c : m_c)
         c = m_ring->mul(c, k);

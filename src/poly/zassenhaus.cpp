@@ -146,7 +146,7 @@ void bpNormalize(keel::Array<BigInt> &a)
         for (BigInt &c : a) {
             BigInt q, r;
             detail::bigint_div_mod_into(c, cont, q, r);
-            KEEL_CAS_ASSERT(r.is_zero());
+            KEEL_DEBUG_ASSERT(r.is_zero());
             c = q;
         }
     }
@@ -207,7 +207,7 @@ void henselStep(keel::ArrayRef<BigInt> target,
     for (const BigInt &c : e) {
         BigInt q, r;
         detail::bigint_div_mod_into(c, m, q, r);
-        KEEL_CAS_ASSERT(r.is_zero() && "henselStep: congruence invariant broken");
+        KEEL_DEBUG_ASSERT(r.is_zero() && "henselStep: congruence invariant broken");
         eFpCs.push_back(modP(q, p));
     }
     const FpPoly eFp(p, keel::move(eFpCs));
@@ -308,7 +308,7 @@ factor_primitive_integer(keel::ArrayRef<BigInt> fIn, Budget *budget)
         return {};
     keel::Array<BigInt> f = keel::Array<BigInt>::from(fIn);
     bpTrim(f);
-    KEEL_CAS_ASSERT(!f.empty() && f.size() >= 2 && "need degree >= 1");
+    KEEL_DEBUG_ASSERT(!f.empty() && f.size() >= 2 && "need degree >= 1");
     // Strip the content: the caller gets the factors of the primitive
     // part (a non-unit content is the caller's business).
     bpNormalize(f);

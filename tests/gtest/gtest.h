@@ -96,8 +96,16 @@ private:
     keel::String m_extra{};
 };
 
+struct SkipMessage {
+    template <typename T>
+    const SkipMessage& operator<<(const T&) const noexcept {
+        return *this;
+    }
+};
+
 struct Voidify {
     void operator&(const FailMessage&) const noexcept {}
+    void operator&(const SkipMessage&) const noexcept {}
 };
 
 template <typename A, typename B>
@@ -304,3 +312,6 @@ template <typename A, typename B>
 
 #define FAIL()                                                                            \
     return ::testing::detail::Voidify{} & ::testing::detail::FailMessage(__FILE__, __LINE__, "FAIL()")
+
+#define GTEST_SKIP()                                                                      \
+    return ::testing::detail::Voidify{} & ::testing::detail::SkipMessage{}

@@ -40,7 +40,7 @@ void FpPoly::check_same_field(const FpPoly &a, const FpPoly &b)
 {
     (void)a;
     (void)b;
-    KEEL_CAS_ASSERT((!a.has_p() || !b.has_p() || a.m_p == b.m_p) && "FpPoly field mismatch");
+    KEEL_DEBUG_ASSERT((!a.has_p() || !b.has_p() || a.m_p == b.m_p) && "FpPoly field mismatch");
 }
 
 FpPoly FpPoly::derivative() const
@@ -58,7 +58,7 @@ FpPoly FpPoly::derivative() const
 FpPoly::FpPoly(keel::u64 p, ArrayRef<keel::u64> coeffs, Allocator* alloc)
     : m_p(p), m_c(Array<keel::u64>::from(coeffs, alloc))
 {
-    KEEL_CAS_ASSERT(p >= 3 && p < (keel::u64{1} << 31));
+    KEEL_DEBUG_ASSERT(p >= 3 && p < (keel::u64{1} << 31));
     for (keel::u64 &c : m_c)
         c %= p;
     trim();
@@ -67,7 +67,7 @@ FpPoly::FpPoly(keel::u64 p, ArrayRef<keel::u64> coeffs, Allocator* alloc)
 FpPoly::FpPoly(keel::u64 p, keel::Array<keel::u64>&& coeffs)
     : m_p(p), m_c(keel::move(coeffs))
 {
-    KEEL_CAS_ASSERT(p >= 3 && p < (keel::u64{1} << 31));
+    KEEL_DEBUG_ASSERT(p >= 3 && p < (keel::u64{1} << 31));
     for (keel::u64 &c : m_c)
         c %= p;
     trim();
@@ -98,7 +98,7 @@ FpPoly FpPoly::x(keel::u64 p)
 
 keel::u64 FpPoly::lc() const
 {
-    KEEL_CAS_ASSERT(!is_zero());
+    KEEL_DEBUG_ASSERT(!is_zero());
     return m_c.back();
 }
 
@@ -170,7 +170,7 @@ FpPoly FpPoly::operator*(keel::u64 k) const
 
 keel::u64 FpPoly::inv_mod_p(keel::u64 a, keel::u64 p)
 {
-    KEEL_CAS_ASSERT(a % p != 0);
+    KEEL_DEBUG_ASSERT(a % p != 0);
     keel::i64 t = 0, newt = 1;
     keel::i64 r = keel::as<keel::i64>(p), newr = keel::as<keel::i64>(a % p);
     while (newr != 0) {
@@ -182,7 +182,7 @@ keel::u64 FpPoly::inv_mod_p(keel::u64 a, keel::u64 p)
         r = newr;
         newr = tmp;
     }
-    KEEL_CAS_ASSERT(r == 1 && "inverse of a non-invertible element");
+    KEEL_DEBUG_ASSERT(r == 1 && "inverse of a non-invertible element");
     keel::i64 result = t;
     if (result < 0)
         result += keel::as<keel::i64>(p);
@@ -276,7 +276,7 @@ Result<FpPolyExtGcd> FpPoly::ext_gcd(const FpPoly &a, const FpPoly &b)
 
 FpPoly FpPoly::pow_mod(const BigInt &e, const FpPoly &m) const
 {
-    KEEL_CAS_ASSERT(!m.is_zero() && m.has_p());
+    KEEL_DEBUG_ASSERT(!m.is_zero() && m.has_p());
     FpPoly result = constant(m.m_p, 1);
     FpPoly base = *this;
     base.m_p = m.m_p;
@@ -321,7 +321,7 @@ namespace {
 // g have degree d. Deterministic via the fixed-seed PRNG.
 void edf(const FpPoly &g, keel::i32 d, keel::Array<FpPoly> &out, keel::u64 &rng)
 {
-    KEEL_CAS_ASSERT(!g.is_zero());
+    KEEL_DEBUG_ASSERT(!g.is_zero());
     if (g.deg() < d) {
         out.push_back(g);
         return;
@@ -348,7 +348,7 @@ void edf(const FpPoly &g, keel::i32 d, keel::Array<FpPoly> &out, keel::u64 &rng)
         if (!h.is_zero() && h.deg() > 0 && h.deg() < g.deg()) {
             FpPoly q, r;
             detail::fppoly_div_mod_into(g, h, q, r);
-            KEEL_CAS_ASSERT(r.is_zero());
+            KEEL_DEBUG_ASSERT(r.is_zero());
             edf(h, d, out, rng);
             edf(q, d, out, rng);
             return;
@@ -360,7 +360,7 @@ void edf(const FpPoly &g, keel::i32 d, keel::Array<FpPoly> &out, keel::u64 &rng)
 
 keel::Array<FpPoly> FpPoly::factor(const FpPoly &f)
 {
-    KEEL_CAS_ASSERT(f.has_p() && !f.is_zero());
+    KEEL_DEBUG_ASSERT(f.has_p() && !f.is_zero());
     const keel::u64 p = f.p();
     keel::Array<FpPoly> out;
     if (f.deg() < 1)
@@ -375,7 +375,7 @@ keel::Array<FpPoly> FpPoly::factor(const FpPoly &f)
     } else {
         FpPoly q, r;
         detail::fppoly_div_mod_into(f, g, q, r);
-        KEEL_CAS_ASSERT(r.is_zero());
+        KEEL_DEBUG_ASSERT(r.is_zero());
         sf = keel::move(q);
     }
     if (sf.deg() < 1)
@@ -398,7 +398,7 @@ keel::Array<FpPoly> FpPoly::factor(const FpPoly &f)
                 edf(fac, degd, out, rng);
             FpPoly q, r;
             detail::fppoly_div_mod_into(rest, fac, q, r);
-            KEEL_CAS_ASSERT(r.is_zero());
+            KEEL_DEBUG_ASSERT(r.is_zero());
             rest = keel::move(q);
             h = h % rest;
         }
