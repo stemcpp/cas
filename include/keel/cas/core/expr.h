@@ -17,7 +17,8 @@ namespace detail {
 template <typename T, usize BlockSize = 64>
 class StableBlocks {
 public:
-    explicit StableBlocks(Allocator* alloc = nullptr) noexcept
+    StableBlocks() noexcept : StableBlocks(nullptr) {}
+    explicit StableBlocks(Allocator* alloc) noexcept
         : m_alloc(alloc ? alloc : default_allocator())
         , m_blocks(m_alloc) {}
 
@@ -147,7 +148,8 @@ struct Node {
 // Hash-consed symbolic expression DAG context.
 class Ctx {
 public:
-    explicit Ctx(Allocator* alloc = nullptr);
+    Ctx();
+    explicit Ctx(Allocator* alloc);
 
     [[nodiscard]] Allocator* allocator() const noexcept { return m_alloc; }
 
@@ -162,7 +164,7 @@ public:
     // Algebraic number atom: 0-based root #index (ascending real order) of a monic
     // polynomial of degree >= 2 with ascending rational coefficients.
     [[nodiscard]] Expr root_of(ArrayRef<Rational> poly, i32 index);
-    [[nodiscard]] ArrayRef<Rational> root_of_poly(Expr e) const;
+    [[nodiscard]] ArrayRef<Rational> root_of_poly(Expr e) const KEEL_LIFETIMEBOUND;
     [[nodiscard]] i32 root_of_index(Expr e) const;
 
     [[nodiscard]] Expr add(ArrayRef<Expr> children) { return make_add(children); }
@@ -177,9 +179,9 @@ public:
 
     // Observation
     [[nodiscard]] NodeKind kind(Expr e) const { return node(e).kind; }
-    [[nodiscard]] const Rational& number_value(Expr e) const { return node(e).num; }
-    [[nodiscard]] StringRef symbol_name(Expr e) const;
-    [[nodiscard]] StringRef func_name(Expr e) const;
+    [[nodiscard]] const Rational& number_value(Expr e) const KEEL_LIFETIMEBOUND { return node(e).num; }
+    [[nodiscard]] StringRef symbol_name(Expr e) const KEEL_LIFETIMEBOUND;
+    [[nodiscard]] StringRef func_name(Expr e) const KEEL_LIFETIMEBOUND;
     [[nodiscard]] usize child_count(Expr e) const { return node(e).child_count; }
     [[nodiscard]] Expr child(Expr e, usize i) const;
 

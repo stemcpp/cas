@@ -52,6 +52,8 @@ keel::i32 precOf(NodeKind k, const Rational &num)
 
 } // namespace
 
+Ctx::Ctx() : Ctx(nullptr) {}
+
 Ctx::Ctx(Allocator* alloc)
     : m_alloc(alloc ? alloc : default_allocator())
     , m_nodes(m_alloc)
@@ -95,18 +97,26 @@ Expr Ctx::symbol(keel::StringRef name)
 
 Expr Ctx::func(keel::StringRef name, Expr arg)
 {
+    if (arg.is_null())
+        return Expr();
     const keel::u32 id = intern_name(name, m_func_ids, m_func_names);
     return make_node(NodeKind::Func, id, {arg}, Rational(keel::i64{0}));
 }
 
 Expr Ctx::func(keel::StringRef name, Expr arg0, Expr arg1)
 {
+    if (arg0.is_null() || arg1.is_null())
+        return Expr();
     const keel::u32 id = intern_name(name, m_func_ids, m_func_names);
     return make_node(NodeKind::Func, id, {arg0, arg1}, Rational(keel::i64{0}));
 }
 
 Expr Ctx::func(keel::StringRef name, keel::ArrayRef<Expr> args)
 {
+    for (Expr a : args) {
+        if (a.is_null())
+            return Expr();
+    }
     const keel::u32 id = intern_name(name, m_func_ids, m_func_names);
     return make_node(NodeKind::Func, id, args, Rational(keel::i64{0}));
 }
@@ -158,16 +168,17 @@ keel::i32 Ctx::root_of_index(Expr e) const
 
 Expr Ctx::neg(Expr a)
 {
+    if (a.is_null())
+        return Expr();
     return mul({number(keel::i64{-1}), a});
 }
 
 Expr Ctx::div(Expr a, Expr b)
 {
-    if (kind(b) == NodeKind::Number) {
-        KEEL_CAS_ASSERT(!number_value(b).is_zero() && "division by zero constant");
-        if (number_value(b).is_zero())
-            return Expr(); // null in Release: no 0^-1 garbage nodes
-    }
+    if (a.is_null() || b.is_null())
+        return Expr();
+    if (kind(b) == NodeKind::Number && number_value(b).is_zero())
+        return Expr();
     return mul({a, pow(b, number(keel::i64{-1}))});
 }
 
@@ -182,6 +193,8 @@ bool Ctx::small_integer(const Rational &e, keel::i64 &n) const
 
 Expr Ctx::pow(Expr base, Expr exp)
 {
+    if (base.is_null() || exp.is_null())
+        return Expr();
     if (kind(exp) == NodeKind::Number) {
         const Rational &e = number_value(exp);
         if (e.is_zero())
@@ -202,10 +215,8 @@ Expr Ctx::pow(Expr base, Expr exp)
                            BigInt::pow_u64(b.den(), keel::as<keel::u64>(n)));
                 return number(r);
             }
-            if (b.is_zero()) {
-                KEEL_CAS_ASSERT(!"zero raised to a negative power");
-                return Expr(); // null in Release: no 0^-k garbage nodes
-            }
+            if (b.is_zero())
+                return Expr();
             // b != 0, n < 0: (p/q)^n = q^|n| / p^|n|
             Rational r(BigInt::pow_u64(b.den(), keel::as<keel::u64>(-n)),
                        BigInt::pow_u64(b.num(), keel::as<keel::u64>(-n)));
@@ -221,8 +232,12 @@ Expr Ctx::pow(Expr base, Expr exp)
         // (u*v)^n = u^n * v^n holds for integer n.
         if (kind(base) == NodeKind::Mul && isSmallInt) {
             keel::Array<Expr> parts;
-            for (keel::usize i = 0; i < child_count(base); ++i)
-                parts.push_back(pow(child(base, i), exp));
+            for (keel::usize i = 0; i < child_count(base); ++i) {
+                const Expr part = pow(child(base, i), exp);
+                if (part.is_null())
+                    return Expr();
+                parts.push_back(part);
+            }
             return make_mul(parts);
         }
     }
@@ -262,7 +277,8 @@ Expr Ctx::make_add(keel::ArrayRef<Expr> children)
         acc.push_back({term, coef});
     };
     for (Expr c : children) {
-        KEEL_CAS_ASSERT(!c.is_null());
+        if (c.is_null())
+            return Expr();
         if (kind(c) == NodeKind::Number) {
             constSum += number_value(c);
         } else if (kind(c) == NodeKind::Add) {
@@ -329,7 +345,8 @@ Expr Ctx::make_mul(keel::ArrayRef<Expr> children)
         acc.push_back({base, exp});
     };
     for (Expr c : children) {
-        KEEL_CAS_ASSERT(!c.is_null());
+        if (c.is_null())
+            return Expr();
         if (kind(c) == NodeKind::Number) {
             constProd *= number_value(c);
         } else if (kind(c) == NodeKind::Mul) {
@@ -352,9 +369,14 @@ Expr Ctx::make_mul(keel::ArrayRef<Expr> children)
     for (const auto &p : acc) {
         if (p.second.is_zero())
             continue;
-        items.push_back(p.second == Rational(keel::i64{1})
-                            ? p.first
-                            : pow(p.first, number(p.second)));
+        if (p.second == Rational(keel::i64{1})) {
+            items.push_back(p.first);
+        } else {
+            const Expr pw = pow(p.first, number(p.second));
+            if (pw.is_null())
+                return Expr();
+            items.push_back(pw);
+        }
     }
     if (!(constProd == Rational(keel::i64{1})))
         items.push_back(number(constProd));
@@ -3621,19 +3643,31 @@ Expr Ctx::subs(Expr e, Expr from, Expr to)
         }
         keel::Array<Expr> kids;
         kids.reserve(child_count(e));
-        for (keel::usize i = 0; i < child_count(e); ++i)
-            kids.push_back(subs(child(e, i), from, to));
+        for (keel::usize i = 0; i < child_count(e); ++i) {
+            const Expr sub = subs(child(e, i), from, to);
+            if (sub.is_null())
+                return Expr();
+            kids.push_back(sub);
+        }
         return func(func_name(e), kids);
     }
-    case NodeKind::Pow:
-        return pow(subs(child(e, 0), from, to),
-                   subs(child(e, 1), from, to));
+    case NodeKind::Pow: {
+        const Expr b = subs(child(e, 0), from, to);
+        const Expr p = subs(child(e, 1), from, to);
+        if (b.is_null() || p.is_null())
+            return Expr();
+        return pow(b, p);
+    }
     case NodeKind::Add:
     case NodeKind::Mul: {
         keel::Array<Expr> kids;
         kids.reserve(child_count(e));
-        for (keel::usize i = 0; i < child_count(e); ++i)
-            kids.push_back(subs(child(e, i), from, to));
+        for (keel::usize i = 0; i < child_count(e); ++i) {
+            const Expr sub = subs(child(e, i), from, to);
+            if (sub.is_null())
+                return Expr();
+            kids.push_back(sub);
+        }
         return kind(e) == NodeKind::Add ? add(kids) : mul(kids);
     }
     }

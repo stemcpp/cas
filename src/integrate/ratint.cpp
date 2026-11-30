@@ -1213,14 +1213,12 @@ static RationalIntegral integrateLogRational(Ctx &c, Expr f, Expr var,
     }
     const Expr logVar = c.func("log", var);
     const Expr F = substituteBack(c, r.antideriv, t, logVar);
-    bool ok = true;
     // F has no bare x (r.antideriv is rational in t only), so this forward
     // substitution is exact and must reconstruct the kernel answer.
     if (substituteLogVar(c, F, var, t) != r.antideriv) {
         out.reason.assign("log substitution certificate failed");
         return out;
     }
-    (void)ok;
     out.antideriv = F;
     out.status = CasStatus::Proved;
     return out;

@@ -71,7 +71,7 @@ public:
     [[nodiscard]] bool is_irreducible() const;
 
     [[nodiscard]] usize size() const noexcept { return m_c.size(); }
-    [[nodiscard]] ArrayRef<u64> coeffs() const noexcept { return m_c; }
+    [[nodiscard]] ArrayRef<u64> coeffs() const noexcept KEEL_LIFETIMEBOUND { return m_c; }
 
 private:
     static void check_same_field(const FpPoly& a, const FpPoly& b);

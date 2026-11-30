@@ -48,15 +48,10 @@ public:
     constexpr Budget() noexcept = default;
     constexpr explicit Budget(
         i64 max_steps,
-        usize max_arena_bytes = 0,
-        Allocator* alloc = nullptr
+        usize max_arena_bytes = 0
     ) noexcept
         : m_steps_remaining(max_steps)
-        , m_max_arena_bytes(max_arena_bytes)
-        , m_alloc(alloc) {}
-
-    [[nodiscard]] constexpr Allocator* allocator() const noexcept { return m_alloc; }
-    constexpr void set_allocator(Allocator* alloc) noexcept { m_alloc = alloc; }
+        , m_max_arena_bytes(max_arena_bytes) {}
 
     [[nodiscard]] constexpr i64 steps_remaining() const noexcept { return m_steps_remaining; }
     [[nodiscard]] constexpr usize max_arena_bytes() const noexcept { return m_max_arena_bytes; }
@@ -112,7 +107,6 @@ private:
     usize m_steps_used = 0;
     usize m_arena_bytes_used = 0;
     BudgetStatus m_status = BudgetStatus::Ok;
-    Allocator* m_alloc = nullptr;
 };
 
 } // namespace keel::cas

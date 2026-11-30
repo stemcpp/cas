@@ -30,7 +30,7 @@ public:
     explicit UPoly(ArrayRef<Rational> coeffs, Allocator* alloc = nullptr);
 
     template <typename Arr>
-        requires(IsSame<RemoveCvRef<Arr>, Array<Rational>> && !IsLvalueRef<Arr>)
+        requires(IsSame<RemoveCvRef<Arr>, Array<Rational>> && !IsReference<Arr>)
     explicit UPoly(Arr&& coeffs) : m_c(keel::move(coeffs)) {
         trim();
     }
@@ -43,8 +43,8 @@ public:
     [[nodiscard]] Rational coeff(usize i) const {
         return i < m_c.size() ? m_c[i] : Rational(i64{0});
     }
-    [[nodiscard]] const Rational& lc() const;
-    [[nodiscard]] ArrayRef<Rational> coeffs() const noexcept { return m_c; }
+    [[nodiscard]] const Rational& lc() const KEEL_LIFETIMEBOUND;
+    [[nodiscard]] ArrayRef<Rational> coeffs() const noexcept KEEL_LIFETIMEBOUND { return m_c; }
 
     [[nodiscard]] Rational eval(const Rational& x) const;
 

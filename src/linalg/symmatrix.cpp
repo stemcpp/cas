@@ -3509,6 +3509,11 @@ GeodesicResult geodesic_equations(Ctx &c, const SymMatrix &metric,
     }
 
     const keel::usize n = coords.size();
+    if ((!velocities.empty() && velocities.size() != n) ||
+        (!accelerations.empty() && accelerations.size() != n)) {
+        out.reason.assign("geodesic_equations: velocities/accelerations length must equal coords.size()");
+        return out;
+    }
     keel::Array<Expr> vel(n), acc(n);
     for (keel::usize i = 0; i < n; ++i) {
         vel[i] = (i < velocities.size() && !velocities[i].is_null())

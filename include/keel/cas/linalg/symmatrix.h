@@ -34,7 +34,7 @@ public:
     SymMatrix(usize rows, usize cols, ArrayRef<Expr> col_major_entries, Allocator* alloc = nullptr);
 
     template <typename Arr>
-        requires(IsSame<RemoveCvRef<Arr>, Array<Expr>> && !IsLvalueRef<Arr>)
+        requires(IsSame<RemoveCvRef<Arr>, Array<Expr>> && !IsReference<Arr>)
     SymMatrix(usize rows, usize cols, Arr&& col_major_entries)
         : m_rows(rows), m_cols(cols), m_data(keel::move(col_major_entries)) {
         KEEL_CAS_ASSERT(m_data.size() == m_rows * m_cols);

@@ -572,7 +572,6 @@ Expr Ctx::diff_rec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
         } else if (name == "dF2") {
             result = mul({func("ddF2", u), du});
         } else {
-            KEEL_CAS_ASSERT(!"diff: unsupported function");
             result = Expr();
         }
         break;

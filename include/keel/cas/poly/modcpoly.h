@@ -13,7 +13,7 @@ class ModCRing {
 public:
     explicit ModCRing(UPoly c);
 
-    [[nodiscard]] const UPoly& modulus() const noexcept { return m_c; }
+    [[nodiscard]] const UPoly& modulus() const noexcept KEEL_LIFETIMEBOUND { return m_c; }
     [[nodiscard]] usize dim() const noexcept { return as<usize>(m_c.deg()); }
 
     [[nodiscard]] UPoly reduce(const UPoly& a) const { return a % m_c; }
@@ -26,8 +26,8 @@ public:
 
     [[nodiscard]] bool is_one(const UPoly& a) const;
 
-    [[nodiscard]] const UPoly& zero() const noexcept { return m_zero; }
-    [[nodiscard]] const UPoly& one() const noexcept { return m_one; }
+    [[nodiscard]] const UPoly& zero() const noexcept KEEL_LIFETIMEBOUND { return m_zero; }
+    [[nodiscard]] const UPoly& one() const noexcept KEEL_LIFETIMEBOUND { return m_one; }
 
 private:
     UPoly m_c{};
@@ -65,7 +65,7 @@ public:
     [[nodiscard]] UPoly coeff(usize i) const {
         return i < m_c.size() ? m_c[i] : (m_ring != nullptr ? m_ring->zero() : UPoly());
     }
-    [[nodiscard]] const UPoly& lc() const;
+    [[nodiscard]] const UPoly& lc() const KEEL_LIFETIMEBOUND;
 
     [[nodiscard]] friend ModCPoly operator+(const ModCPoly& a, const ModCPoly& b);
     [[nodiscard]] friend ModCPoly operator-(const ModCPoly& a, const ModCPoly& b);

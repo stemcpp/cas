@@ -245,6 +245,30 @@ void test_hardening_regressions() {
         const RationalIntegral rInt = integrate(c, fRat, x);
         CHECK(rInt.is_proved());
     }
+
+    // 11. Rvalue Array constructors, subs pole propagation, non-differentiable diff, and geodesic bounds.
+    {
+        keel::Array<Rational> rvCoeffs;
+        rvCoeffs.push_back(Rational(keel::i64{1}));
+        rvCoeffs.push_back(Rational(keel::i64{2}));
+        UPoly rvPoly(keel::move(rvCoeffs));
+        CHECK(rvPoly.deg() == 1);
+
+        keel::Array<Expr> rvEntries;
+        rvEntries.push_back(c.one());
+        rvEntries.push_back(x);
+        SymMatrix rvMat(2, 1, keel::move(rvEntries));
+        CHECK(rvMat.rows() == 2 && rvMat.cols() == 1 && rvMat.at(1, 0) == x);
+
+        CHECK(c.subs(mustParse(c, "1 + 1/x"), x, c.zero()).is_null());
+        CHECK(c.subs(mustParse(c, "sin(1/x)"), x, c.zero()).is_null());
+        CHECK(c.subs(mustParse(c, "(x * y)^(-2)"), x, c.zero()).is_null());
+        CHECK(c.diff(mustParse(c, "abs(x)"), x).is_null());
+
+        const SymMatrix g2 = SymMatrix::eye(c, 2);
+        const GeodesicResult badGeo = geodesic_equations(c, g2, {x, y}, {c.symbol("dx")}, {});
+        CHECK(!badGeo.is_proved());
+    }
 }
 
 void dump_reference() {

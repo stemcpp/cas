@@ -16,8 +16,8 @@ public:
 
     [[nodiscard]] bool is_rational() const noexcept { return m_poly.deg() <= 1; }
     [[nodiscard]] Rational rational_value() const;
-    [[nodiscard]] const UPoly& poly() const noexcept { return m_poly; }
-    [[nodiscard]] const RootInterval& interval() const noexcept { return m_iv; }
+    [[nodiscard]] const UPoly& poly() const noexcept KEEL_LIFETIMEBOUND { return m_poly; }
+    [[nodiscard]] const RootInterval& interval() const noexcept KEEL_LIFETIMEBOUND { return m_iv; }
 
     [[nodiscard]] i32 sign() const;
     [[nodiscard]] bool is_zero() const { return sign() == 0; }
