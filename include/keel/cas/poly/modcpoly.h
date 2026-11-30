@@ -67,16 +67,16 @@ public:
     }
     [[nodiscard]] const UPoly& lc() const KEEL_LIFETIMEBOUND;
 
-    [[nodiscard]] friend ModCPoly operator+(const ModCPoly& a, const ModCPoly& b);
-    [[nodiscard]] friend ModCPoly operator-(const ModCPoly& a, const ModCPoly& b);
-    [[nodiscard]] friend ModCPoly operator*(const ModCPoly& a, const ModCPoly& b);
+    friend ModCPoly operator+(const ModCPoly& a, const ModCPoly& b);
+    friend ModCPoly operator-(const ModCPoly& a, const ModCPoly& b);
+    friend ModCPoly operator*(const ModCPoly& a, const ModCPoly& b);
     [[nodiscard]] ModCPoly operator-() const;
 
     [[nodiscard]] static Result<ModCPolyDivMod> div_mod(const ModCPoly& a, const ModCPoly& b);
     [[nodiscard]] static ModCPoly gcd(const ModCPoly& a, const ModCPoly& b);
 
-    [[nodiscard]] friend bool operator==(const ModCPoly& a, const ModCPoly& b);
-    [[nodiscard]] friend bool operator!=(const ModCPoly& a, const ModCPoly& b);
+    friend bool operator==(const ModCPoly& a, const ModCPoly& b);
+    friend bool operator!=(const ModCPoly& a, const ModCPoly& b);
 
     [[nodiscard]] String to_string(Allocator* alloc = nullptr) const;
 
@@ -89,6 +89,12 @@ private:
     const ModCRing* m_ring = nullptr;
     Array<UPoly> m_c;
 };
+
+[[nodiscard]] ModCPoly operator+(const ModCPoly& a, const ModCPoly& b);
+[[nodiscard]] ModCPoly operator-(const ModCPoly& a, const ModCPoly& b);
+[[nodiscard]] ModCPoly operator*(const ModCPoly& a, const ModCPoly& b);
+[[nodiscard]] bool operator==(const ModCPoly& a, const ModCPoly& b);
+[[nodiscard]] bool operator!=(const ModCPoly& a, const ModCPoly& b);
 
 struct ModCPolyDivMod {
     ModCPoly q{};

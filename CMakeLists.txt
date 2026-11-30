@@ -22,7 +22,7 @@ if(NOT TARGET keel::keel)
     FetchContent_Declare(
         keel
         GIT_REPOSITORY https://github.com/keelcpp/keel.git
-        GIT_TAG        88be20a220cc77d29546d46054f70377ac2e0713
+        GIT_TAG        9e165f4b9004d8b46dd15a683b9b7d192bcc7843
     )
     FetchContent_MakeAvailable(keel)
 endif()
@@ -45,7 +45,7 @@ if(NOT TARGET keel::bignum)
     FetchContent_Declare(
         keel_bignum
         GIT_REPOSITORY https://github.com/keelcpp/bignum.git
-        GIT_TAG        c03eec66f76fc4705dbff500b4b55e2187dc370f
+        GIT_TAG        ddc0ccaba4cb50ebf145db690970a20dd0ed9a8c
     )
     FetchContent_MakeAvailable(keel_bignum)
 endif()
@@ -95,7 +95,7 @@ target_include_directories(keel_cas PRIVATE
 )
 
 if(MSVC)
-    target_compile_options(keel_cas PRIVATE /W4 /utf-8 /MP /bigobj)
+    target_compile_options(keel_cas PRIVATE /W4 /utf-8 $<$<CXX_COMPILER_ID:MSVC>:/MP> /bigobj)
     if(KEEL_CAS_NO_EXCEPTIONS_RTTI)
         string(REGEX REPLACE "/EH[a-z]+" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
         string(REGEX REPLACE "/GR" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
@@ -153,7 +153,7 @@ if(KEEL_CAS_BUILD_TESTS)
     add_executable(test_cas tests/test_cas.cpp)
     target_link_libraries(test_cas PRIVATE keel::cas)
     if(MSVC)
-        target_compile_options(test_cas PRIVATE /W4 /utf-8 /MP /bigobj)
+        target_compile_options(test_cas PRIVATE /W4 /utf-8 $<$<CXX_COMPILER_ID:MSVC>:/MP> /bigobj)
     else()
         target_compile_options(test_cas PRIVATE -Wall -Wextra -Wpedantic)
     endif()
@@ -206,7 +206,7 @@ if(KEEL_CAS_BUILD_TESTS)
     )
     target_link_libraries(test_cas_suite PRIVATE keel::cas)
     if(MSVC)
-        target_compile_options(test_cas_suite PRIVATE /utf-8 /MP /bigobj)
+        target_compile_options(test_cas_suite PRIVATE /utf-8 $<$<CXX_COMPILER_ID:MSVC>:/MP> /bigobj)
     endif()
     add_test(NAME test_cas_suite COMMAND test_cas_suite)
 

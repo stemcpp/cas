@@ -48,11 +48,11 @@ public:
 
     [[nodiscard]] Rational eval(const Rational& x) const;
 
-    [[nodiscard]] friend UPoly operator+(const UPoly& a, const UPoly& b);
-    [[nodiscard]] friend UPoly operator-(const UPoly& a, const UPoly& b);
-    [[nodiscard]] friend UPoly operator*(const UPoly& a, const UPoly& b);
-    [[nodiscard]] friend UPoly operator*(const UPoly& a, const Rational& k);
-    [[nodiscard]] friend UPoly operator*(const Rational& k, const UPoly& a);
+    friend UPoly operator+(const UPoly& a, const UPoly& b);
+    friend UPoly operator-(const UPoly& a, const UPoly& b);
+    friend UPoly operator*(const UPoly& a, const UPoly& b);
+    friend UPoly operator*(const UPoly& a, const Rational& k);
+    friend UPoly operator*(const Rational& k, const UPoly& a);
     [[nodiscard]] UPoly operator-() const;
 
     [[nodiscard]] UPoly clone(Allocator* alloc = nullptr) const {
@@ -61,7 +61,7 @@ public:
 
     [[nodiscard]] static Result<UPolyDivMod> div_mod(const UPoly& a, const UPoly& b);
 
-    [[nodiscard]] friend UPoly operator%(const UPoly& a, const UPoly& b);
+    friend UPoly operator%(const UPoly& a, const UPoly& b);
 
     [[nodiscard]] static Result<UPoly> inv_mod(const UPoly& u, const UPoly& m);
 
@@ -75,8 +75,8 @@ public:
     [[nodiscard]] Array<UPoly> squarefree_decomposition() const;
     [[nodiscard]] static Rational resultant(const UPoly& a, const UPoly& b);
 
-    [[nodiscard]] friend bool operator==(const UPoly& a, const UPoly& b);
-    [[nodiscard]] friend bool operator!=(const UPoly& a, const UPoly& b);
+    friend bool operator==(const UPoly& a, const UPoly& b);
+    friend bool operator!=(const UPoly& a, const UPoly& b);
 
     [[nodiscard]] String to_string(StringRef var = "x", Allocator* alloc = nullptr) const;
 
@@ -85,6 +85,15 @@ private:
 
     Array<Rational> m_c;
 };
+
+[[nodiscard]] UPoly operator+(const UPoly& a, const UPoly& b);
+[[nodiscard]] UPoly operator-(const UPoly& a, const UPoly& b);
+[[nodiscard]] UPoly operator*(const UPoly& a, const UPoly& b);
+[[nodiscard]] UPoly operator*(const UPoly& a, const Rational& k);
+[[nodiscard]] UPoly operator*(const Rational& k, const UPoly& a);
+[[nodiscard]] UPoly operator%(const UPoly& a, const UPoly& b);
+[[nodiscard]] bool operator==(const UPoly& a, const UPoly& b);
+[[nodiscard]] bool operator!=(const UPoly& a, const UPoly& b);
 
 struct UPolyDivMod {
     UPoly q{};

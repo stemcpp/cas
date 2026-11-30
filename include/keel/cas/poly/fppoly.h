@@ -48,14 +48,14 @@ public:
     [[nodiscard]] u64 coeff(usize i) const noexcept { return i < m_c.size() ? m_c[i] : 0; }
     [[nodiscard]] u64 lc() const;
 
-    [[nodiscard]] friend FpPoly operator+(const FpPoly& a, const FpPoly& b);
-    [[nodiscard]] friend FpPoly operator-(const FpPoly& a, const FpPoly& b);
-    [[nodiscard]] friend FpPoly operator*(const FpPoly& a, const FpPoly& b);
+    friend FpPoly operator+(const FpPoly& a, const FpPoly& b);
+    friend FpPoly operator-(const FpPoly& a, const FpPoly& b);
+    friend FpPoly operator*(const FpPoly& a, const FpPoly& b);
     [[nodiscard]] FpPoly operator-() const;
     [[nodiscard]] FpPoly operator*(u64 k) const;
 
     [[nodiscard]] static Result<FpPolyDivMod> div_mod(const FpPoly& a, const FpPoly& b);
-    [[nodiscard]] friend FpPoly operator%(const FpPoly& a, const FpPoly& b);
+    friend FpPoly operator%(const FpPoly& a, const FpPoly& b);
 
     [[nodiscard]] static FpPoly gcd(const FpPoly& a, const FpPoly& b);
     [[nodiscard]] static Result<FpPolyExtGcd> ext_gcd(const FpPoly& a, const FpPoly& b);
@@ -64,8 +64,8 @@ public:
     [[nodiscard]] u64 eval(u64 x0) const;
     [[nodiscard]] FpPoly derivative() const;
 
-    [[nodiscard]] friend bool operator==(const FpPoly& a, const FpPoly& b);
-    [[nodiscard]] friend bool operator!=(const FpPoly& a, const FpPoly& b);
+    friend bool operator==(const FpPoly& a, const FpPoly& b);
+    friend bool operator!=(const FpPoly& a, const FpPoly& b);
 
     [[nodiscard]] static Array<FpPoly> factor(const FpPoly& f);
     [[nodiscard]] bool is_irreducible() const;
@@ -81,6 +81,13 @@ private:
     u64 m_p = 0;
     Array<u64> m_c;
 };
+
+[[nodiscard]] FpPoly operator+(const FpPoly& a, const FpPoly& b);
+[[nodiscard]] FpPoly operator-(const FpPoly& a, const FpPoly& b);
+[[nodiscard]] FpPoly operator*(const FpPoly& a, const FpPoly& b);
+[[nodiscard]] FpPoly operator%(const FpPoly& a, const FpPoly& b);
+[[nodiscard]] bool operator==(const FpPoly& a, const FpPoly& b);
+[[nodiscard]] bool operator!=(const FpPoly& a, const FpPoly& b);
 
 struct FpPolyDivMod {
     FpPoly q{};
