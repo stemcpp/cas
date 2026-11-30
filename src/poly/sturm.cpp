@@ -19,7 +19,7 @@ keel::Array<UPoly> sturm_sequence(const UPoly &p)
     s.push_back(cur);
     while (true) {
         UPoly q, r;
-        UPoly::div_mod(s[s.size() - 2], s[s.size() - 1], q, r);
+        detail::upoly_div_mod_into(s[s.size() - 2], s[s.size() - 1], q, r);
         if (r.is_zero())
             break;
         s.push_back(-r);

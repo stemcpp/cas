@@ -2,23 +2,47 @@
 
 #include "keel/cas/core/budget.h"
 #include "keel/cas/core/expr.h"
+#include "keel/result.h"
 #include "keel/string.h"
 
 namespace keel::cas {
 
 struct PdeResult {
-    enum class Status : u8 {
-        Unevaluated = 0,
-        Proved,
-    };
-
-    Status status = Status::Unevaluated;
+    CasStatus status = CasStatus::Unevaluated;
     Expr u{};
     Expr char_invariant{};
     String reason{};
 
-    [[nodiscard]] bool is_proved() const noexcept { return status == Status::Proved; }
-    [[nodiscard]] bool is_ok() const noexcept { return is_proved(); }
+    PdeResult() noexcept = default;
+    explicit PdeResult(Allocator* alloc) noexcept : reason(alloc) {}
+    PdeResult(const PdeResult& o)
+        : status(o.status)
+        , u(o.u)
+        , char_invariant(o.char_invariant)
+        , reason(o.reason.clone()) {}
+    PdeResult& operator=(const PdeResult& o) {
+        if (this != &o) {
+            status = o.status;
+            u = o.u;
+            char_invariant = o.char_invariant;
+            reason = o.reason.clone();
+        }
+        return *this;
+    }
+    PdeResult(PdeResult&&) noexcept = default;
+    PdeResult& operator=(PdeResult&&) noexcept = default;
+
+    [[nodiscard]] constexpr bool is_proved() const noexcept { return status == CasStatus::Proved; }
+    [[nodiscard]] constexpr bool is_divergent() const noexcept { return status == CasStatus::Divergent; }
+    [[nodiscard]] constexpr bool is_unevaluated() const noexcept { return status == CasStatus::Unevaluated; }
+    [[nodiscard]] constexpr bool is_ok() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr bool is_err() const noexcept { return !is_proved(); }
+    [[nodiscard]] explicit constexpr operator bool() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr Error to_error() const noexcept { return cas_status_to_error(status); }
+    [[nodiscard]] Result<Expr> to_result() const noexcept {
+        if (!is_proved()) return to_error();
+        return u;
+    }
 };
 
 enum class PdeBoundaryKind : u8 {

@@ -61,7 +61,7 @@ void bpMod(keel::Array<BigInt> &a, const BigInt &m)
 {
     for (BigInt &c : a) {
         BigInt q, r;
-        BigInt::div_mod(c, m, q, r);
+        detail::bigint_div_mod_into(c, m, q, r);
         if (r.is_negative())
             r = r + m;
         c = r;
@@ -73,7 +73,7 @@ void bpMod(keel::Array<BigInt> &a, const BigInt &m)
 keel::u64 modP(const BigInt &c, keel::u64 p)
 {
     BigInt q, r;
-    BigInt::div_mod(c, BigInt(p), q, r);
+    detail::bigint_div_mod_into(c, BigInt(p), q, r);
     if (r.is_negative())
         r = r + BigInt(p);
     return r.is_zero() ? 0 : keel::as<keel::u64>(r.low_limb());
@@ -118,7 +118,7 @@ bool bpDivExact(keel::ArrayRef<BigInt> a, keel::ArrayRef<BigInt> b,
         if (shift < 0)
             return false;
         BigInt quo, rem;
-        BigInt::div_mod(r[dr], b[db], quo, rem);
+        detail::bigint_div_mod_into(r[dr], b[db], quo, rem);
         if (!rem.is_zero())
             return false;
         q[keel::as<keel::usize>(shift)] = quo;
@@ -145,7 +145,7 @@ void bpNormalize(keel::Array<BigInt> &a)
     if (!cont.is_zero() && !(cont == B1())) {
         for (BigInt &c : a) {
             BigInt q, r;
-            BigInt::div_mod(c, cont, q, r);
+            detail::bigint_div_mod_into(c, cont, q, r);
             KEEL_CAS_ASSERT(r.is_zero());
             c = q;
         }
@@ -206,7 +206,7 @@ void henselStep(keel::ArrayRef<BigInt> target,
     keel::Array<keel::u64> eFpCs;
     for (const BigInt &c : e) {
         BigInt q, r;
-        BigInt::div_mod(c, m, q, r);
+        detail::bigint_div_mod_into(c, m, q, r);
         KEEL_CAS_ASSERT(r.is_zero() && "henselStep: congruence invariant broken");
         eFpCs.push_back(modP(q, p));
     }
@@ -251,7 +251,7 @@ void henselGroup(keel::ArrayRef<BigInt> target,
 
     const FpPoly aFp = toFp(A, p);
     FpPoly sFp, tFp;
-    FpPoly::ext_gcd(aFp, gFp[mid], sFp, tFp);
+    detail::fppoly_ext_gcd_into(aFp, gFp[mid], sFp, tFp);
 
     BigInt m = BigInt(p);
     keel::Array<BigInt> B = g[mid].clone();
@@ -392,13 +392,13 @@ factor_primitive_integer(keel::ArrayRef<BigInt> fIn, Budget *budget)
         // solve lc*lcInv + pk*y = gcd (=1) via the same loop as invModP
         BigInt t0(0), t1(1), r0(pk), r1 = (([&] {
             BigInt q2, r2;
-            BigInt::div_mod(lcF, pk, q2, r2);
+            detail::bigint_div_mod_into(lcF, pk, q2, r2);
             return r2.is_zero() ? BigInt(0) : r2;
         })());
         // r1 = lcF mod pk, guaranteed nonzero
         while (!r1.is_zero()) {
             BigInt q3, r3;
-            BigInt::div_mod(r0, r1, q3, r3);
+            detail::bigint_div_mod_into(r0, r1, q3, r3);
             BigInt t2 = t0 - q3 * t1;
             r0 = r1;
             r1 = r3;
@@ -472,7 +472,7 @@ factor_primitive_integer(keel::ArrayRef<BigInt> fIn, Budget *budget)
                         if (rep0.is_zero() || rep0.abs() > bound)
                             continue;
                         BigInt q0, r0;
-                        BigInt::div_mod(curConst, rep0, q0, r0);
+                        detail::bigint_div_mod_into(curConst, rep0, q0, r0);
                         if (!r0.is_zero())
                             continue;
                     }
@@ -564,7 +564,7 @@ keel::Array<UPoly> factor_over_q(const UPoly &f, Budget *budget)
         keel::Array<BigInt> ip2;
         for (const Rational &c : comp.coeffs()) {
             BigInt q2, r2;
-            BigInt::div_mod(denLcm2, c.den(), q2, r2);
+            detail::bigint_div_mod_into(denLcm2, c.den(), q2, r2);
             ip2.push_back(c.num() * q2);
         }
         for (const keel::Array<BigInt> &g : factor_primitive_integer(ip2, budget)) {

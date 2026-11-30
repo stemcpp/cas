@@ -133,8 +133,8 @@ TEST(ModCRingFixed, PythonOracle)
         const UPoly b = ring.reduce(P(k.b));
         EXPECT_EQ(S(ring.add(a, b)), k.sum) << k.c << " a=" << k.a << " b=" << k.b;
         EXPECT_EQ(S(ring.mul(a, b)), k.prod) << k.c << " a=" << k.a << " b=" << k.b;
-        EXPECT_EQ(S(ring.mul(a, ring.inv(a))), "1") << k.c << " a=" << k.a;
-        EXPECT_EQ(S(ring.inv(a)), S(P(k.inva))) << k.c << " a=" << k.a;
+        EXPECT_EQ(S(ring.mul(a, ring.inv(a).value())), "1") << k.c << " a=" << k.a;
+        EXPECT_EQ(S(ring.inv(a).value()), S(P(k.inva))) << k.c << " a=" << k.a;
     }
 }
 
@@ -144,7 +144,8 @@ TEST(ModCRingBoundary, LinearModulusIsQ)
     const ModCRing ring(P("-3,1"));
     const UPoly a = ring.reduce(P("7,2")); // 7 + 2t = 13
     EXPECT_EQ(a, UPoly(Rational(keel::i64{13})));
-    EXPECT_EQ(ring.mul(a, ring.inv(a)), UPoly(Rational(keel::i64{1})));
+    EXPECT_EQ(ring.mul(a, ring.inv(a).value()), UPoly(Rational(keel::i64{1})));
+    EXPECT_TRUE(ring.inv(ring.zero()).is_err());
     // Reduction of a higher polynomial: t^2 = 3t = 9.
     EXPECT_EQ(ring.reduce(P("0,0,1")), UPoly(Rational(keel::i64{9})));
 }
@@ -166,7 +167,7 @@ TEST(ModCRingProperty, FieldAxioms)
         EXPECT_EQ(ring.add(a, b), ring.add(b, a));
         EXPECT_EQ(ring.mul(a, b), ring.mul(b, a));
         EXPECT_EQ(ring.mul(a, ring.add(b, c)), ring.add(ring.mul(a, b), ring.mul(a, c)));
-        EXPECT_EQ(ring.mul(a, ring.inv(a)), ring.one());
+        EXPECT_EQ(ring.mul(a, ring.inv(a).value()), ring.one());
         EXPECT_EQ(ring.sub(ring.add(a, b), b), a);
         EXPECT_EQ(ring.mul(ring.neg(a), b), ring.neg(ring.mul(a, b)));
         // Frobenius-like sanity for this specific ring: (p+qt)^2 reduces.
@@ -201,13 +202,14 @@ TEST(ModCRingProperty, QuadraticFastPathsMatchGenericReduction)
             // fast mul == generic mul (reduce of the plain product)
             EXPECT_EQ(ring.mul(a, b), ring.reduce(a * b));
             // inverse identity and inv(inv(a)) == a
-            EXPECT_EQ(ring.mul(a, ring.inv(a)), ring.one());
-            EXPECT_EQ(ring.inv(ring.inv(a)), a);
+            const UPoly inv_a = ring.inv(a).value();
+            EXPECT_EQ(ring.mul(a, inv_a), ring.one());
+            EXPECT_EQ(ring.inv(inv_a).value(), a);
             // zero and constant edges through the fast path
             EXPECT_TRUE(ring.mul(a, ring.zero()).is_zero());
             EXPECT_EQ(ring.mul(a, ring.one()), a);
             const UPoly k = ring.reduce(P("3/7"));
-            EXPECT_EQ(ring.mul(k, ring.inv(k)), ring.one());
+            EXPECT_EQ(ring.mul(k, ring.inv(k).value()), ring.one());
         }
     }
 }
@@ -241,23 +243,24 @@ TEST(ModCPolyProperty, RingAndDivision)
         EXPECT_EQ((f + g) - g, f);
         const ModCPoly zero = ModCPoly::constant(ring, ring.zero());
         const ModCPoly monicF =
-            f * ModCPoly::constant(ring, ring.inv(f.lc()));
+            f * ModCPoly::constant(ring, ring.inv(f.lc()).value());
         EXPECT_EQ(ModCPoly::gcd(f, zero), monicF);
 
         const ModCPoly gg = ModCPoly::gcd(f, g);
         if (!gg.is_zero()) {
-            ModCPoly q, r;
-            ModCPoly::div_mod(f, gg, q, r);
-            ASSERT_TRUE(r.is_zero()) << "gcd does not divide f";
-            ModCPoly::div_mod(g, gg, q, r);
-            ASSERT_TRUE(r.is_zero()) << "gcd does not divide g";
+            const auto dmf = ModCPoly::div_mod(f, gg);
+            ASSERT_TRUE(dmf.is_ok());
+            ASSERT_TRUE(dmf.value().r.is_zero()) << "gcd does not divide f";
+            const auto dmg = ModCPoly::div_mod(g, gg);
+            ASSERT_TRUE(dmg.is_ok());
+            ASSERT_TRUE(dmg.value().r.is_zero()) << "gcd does not divide g";
         }
-        ModCPoly q, r;
         const ModCPoly d = g + ModCPoly::constant(ring, ring.one()); // avoid zero divisor
         if (!d.is_zero()) {
-            ModCPoly::div_mod(f, d, q, r);
-            ASSERT_EQ(q * d + r, f) << "divMod invariant";
-            ASSERT_TRUE(r.is_zero() || r.deg() < d.deg());
+            const auto dm = ModCPoly::div_mod(f, d);
+            ASSERT_TRUE(dm.is_ok());
+            ASSERT_EQ(dm.value().q * d + dm.value().r, f) << "divMod invariant";
+            ASSERT_TRUE(dm.value().r.is_zero() || dm.value().r.deg() < d.deg());
         }
     }
 }

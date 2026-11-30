@@ -31,10 +31,10 @@ void test_parser_and_diff() {
     const keel::cas::Expr expected = mustParse(c, "3*x^2 + 2");
     CHECK(keel::cas::simplify(c, c.add({de, c.neg(expected)})) == c.zero());
 
-    // Malformed input returns ParseError cleanly without throwing.
+    // Malformed input returns CasParseError cleanly without throwing.
     auto bad = keel::cas::parse_expr(c, "x + * 2");
     CHECK(bad.is_err());
-    CHECK(bad.error().pos == 4);
+    CHECK(bad.error().offset == 4);
     CHECK(!bad.error().message.empty());
 }
 
@@ -432,7 +432,10 @@ void dump_reference() {
     emitExpr("SYM_GB_1", gb.basis[1]);
 
     // --- 6. Symbolic matrices ---
-    SymMatrix A(2, 2, {c.number(keel::i64{2}), x, c.number(keel::i64{1}), c.number(keel::i64{3})});
+    SymMatrix A = SymMatrix::from_row_major(
+        2, 2, {c.number(keel::i64{2}), x, c.number(keel::i64{1}), c.number(keel::i64{3})});
+    CHECK(A.view().extent(0) == 2 && A.view().extent(1) == 2);
+    CHECK(A.view()(0, 1) == x && A.view()(1, 0) == c.one());
     const auto detA = det(c, A);
     CHECK(detA.is_ok());
     emitExpr("SYM_MAT_DET", simplify(c, detA.value()));
@@ -445,7 +448,8 @@ void dump_reference() {
     CHECK(cpA.is_ok());
     emitExpr("SYM_MAT_CHARPOLY", simplify(c, cpA.value()));
 
-    SymMatrix J(2, 2, {c.zero(), c.one(), c.number(keel::i64{-1}), c.zero()});
+    SymMatrix J = SymMatrix::from_row_major(
+        2, 2, {c.zero(), c.one(), c.number(keel::i64{-1}), c.zero()});
     const auto expJ_res = matrix_exp(c, J, t);
     CHECK(expJ_res.is_ok());
     const SymMatrix& expJ = expJ_res.value();

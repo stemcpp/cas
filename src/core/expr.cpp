@@ -77,7 +77,7 @@ Expr Ctx::number(Rational v)
 
 keel::u32 Ctx::intern_name(keel::StringRef name,
                               keel::HashMap<keel::String, keel::u32> &ids,
-                              StableBlocks<keel::String> &names)
+                              detail::StableBlocks<keel::String> &names)
 {
     if (const keel::u32 *hit = ids.get(name))
         return *hit;
@@ -388,14 +388,14 @@ Expr Ctx::make_node(NodeKind kind, keel::u32 aux,
 
     if (const keel::u32 *head = m_intern_head.get(hash)) {
         for (keel::u32 nid = *head; nid != 0; nid = m_intern_next[nid - 1]) {
-            const Node &n = m_nodes[nid - 1];
+            const detail::Node &n = m_nodes[nid - 1];
             if (n.hash == hash &&
                 equal_node(n, kind, aux, children, num))
                 return Expr(this, nid);
         }
     }
 
-    Node n;
+    detail::Node n;
     n.kind = kind;
     n.aux = aux;
     n.child_off = keel::as<keel::u32>(m_child_arena.size());
@@ -413,7 +413,7 @@ Expr Ctx::make_node(NodeKind kind, keel::u32 aux,
     return Expr(this, id);
 }
 
-bool Ctx::equal_node(const Node &n, NodeKind kind, keel::u32 aux,
+bool Ctx::equal_node(const detail::Node &n, NodeKind kind, keel::u32 aux,
                     keel::ArrayRef<Expr> children, const Rational &num) const
 {
     if (n.kind != kind || n.aux != aux || n.child_count != children.size())
@@ -440,7 +440,7 @@ StringRef Ctx::func_name(Expr e) const
 
 Expr Ctx::child(Expr e, keel::usize i) const
 {
-    const Node &n = node(e);
+    const detail::Node &n = node(e);
     KEEL_CAS_ASSERT(i < n.child_count);
     return Expr(const_cast<Ctx *>(this), m_child_arena[n.child_off + i]);
 }
@@ -462,8 +462,8 @@ keel::i32 Ctx::kind_rank(NodeKind k) noexcept
 keel::i32 Ctx::compare(Expr a, Expr b) const
 {
     KEEL_CAS_ASSERT(!a.is_null() && !b.is_null());
-    const Node &na = node(a);
-    const Node &nb = node(b);
+    const detail::Node &na = node(a);
+    const detail::Node &nb = node(b);
     if (na.kind != nb.kind)
         return kind_rank(na.kind) < kind_rank(nb.kind) ? -1 : 1;
 
@@ -522,7 +522,7 @@ keel::i32 Ctx::compare(Expr a, Expr b) const
 
 void Ctx::print_prec(Expr e, keel::String &out, keel::i32 parentPrec) const
 {
-    const Node &n = node(e);
+    const detail::Node &n = node(e);
     const keel::i32 prec = precOf(n.kind, n.num);
 
     switch (n.kind) {

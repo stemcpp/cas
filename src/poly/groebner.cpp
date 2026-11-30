@@ -463,7 +463,7 @@ GroebnerResult groebner_basis(Ctx &c, keel::ArrayRef<Expr> polys,
 
     if (G.empty()) {
         out.basis = {c.zero()};
-        out.status = GroebnerResult::Status::ProvedSymbolic;
+        out.status = CasStatus::Proved;
         return out;
     }
 
@@ -604,7 +604,7 @@ GroebnerResult groebner_basis(Ctx &c, keel::ArrayRef<Expr> polys,
     out.basis.reserve(minimal.size());
     for (const MPoly &g : minimal)
         out.basis.push_back(mpolyToExpr(c, g, vars));
-    out.status = GroebnerResult::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     return out;
 }
 
@@ -1295,10 +1295,10 @@ void factorPrimitiveSquarefreeMPoly(const MPoly &S, keel::usize kVars,
 
             if (UPoly::gcd(g0, h0).deg() != 0)
                 continue;
-            const UPoly B = UPoly::inv_mod(h0, g0);
+            const UPoly B = detail::upoly_inv_mod_unwrap(h0, g0);
             UPoly A;
             UPoly remBezout;
-            UPoly::div_mod(UPoly(Rational(keel::i64{1})) - B * h0, g0, A,
+            detail::upoly_div_mod_into(UPoly(Rational(keel::i64{1})) - B * h0, g0, A,
                           remBezout);
 
             MPoly gLift = upolyToMPolyInVar(g0, mainVar, kVars, order);
@@ -1355,7 +1355,7 @@ void factorPrimitiveSquarefreeMPoly(const MPoly &S, keel::usize kVars,
                         continue;
                     UPoly qAlpha;
                     UPoly rAlpha;
-                    UPoly::div_mod(B * eAlpha, g0, qAlpha, rAlpha);
+                    detail::upoly_div_mod_into(B * eAlpha, g0, qAlpha, rAlpha);
                     const UPoly dhAlpha = A * eAlpha + qAlpha * h0;
 
                     if (!rAlpha.is_zero()) {
@@ -1569,14 +1569,14 @@ FactorMultiResult factor_multi(Ctx &c, Expr f, keel::ArrayRef<Expr> vars,
     }
 
     if (mf.is_zero()) {
-        out.status = FactorMultiResult::Status::ProvedSymbolic;
+        out.status = CasStatus::Proved;
         out.content = Rational(keel::i64{0});
         out.expr = c.zero();
         return out;
     }
 
     if (mpolyIsConstant(mf)) {
-        out.status = FactorMultiResult::Status::ProvedSymbolic;
+        out.status = CasStatus::Proved;
         out.content = mf.lt().coeff;
         out.expr = c.number(out.content);
         return out;
@@ -1638,7 +1638,7 @@ FactorMultiResult factor_multi(Ctx &c, Expr f, keel::ArrayRef<Expr> vars,
         return out;
     }
 
-    out.status = FactorMultiResult::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     out.content = contentScalar;
     out.factors = keel::move(merged);
     out.expr = reconExpr;

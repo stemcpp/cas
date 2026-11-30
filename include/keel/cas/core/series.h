@@ -36,18 +36,13 @@ namespace keel::cas {
 );
 
 struct LimitResult {
-    enum class Status : u8 {
-        Unevaluated = 0,
-        Proved,
-        Divergent,
-    };
-
-    Status status = Status::Unevaluated;
+    CasStatus status = CasStatus::Unevaluated;
     Expr value{};
     i32 pole_order = 0;
     String reason{};
 
     LimitResult() noexcept = default;
+    explicit LimitResult(Allocator* alloc) noexcept : reason(alloc) {}
     LimitResult(const LimitResult& o)
         : status(o.status), value(o.value), pole_order(o.pole_order), reason(o.reason.clone()) {}
     LimitResult& operator=(const LimitResult& o) {
@@ -62,8 +57,17 @@ struct LimitResult {
     LimitResult(LimitResult&&) noexcept = default;
     LimitResult& operator=(LimitResult&&) noexcept = default;
 
-    [[nodiscard]] bool is_proved() const noexcept { return status == Status::Proved; }
-    [[nodiscard]] bool is_ok() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr bool is_proved() const noexcept { return status == CasStatus::Proved; }
+    [[nodiscard]] constexpr bool is_divergent() const noexcept { return status == CasStatus::Divergent; }
+    [[nodiscard]] constexpr bool is_unevaluated() const noexcept { return status == CasStatus::Unevaluated; }
+    [[nodiscard]] constexpr bool is_ok() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr bool is_err() const noexcept { return !is_proved(); }
+    [[nodiscard]] explicit constexpr operator bool() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr Error to_error() const noexcept { return cas_status_to_error(status); }
+    [[nodiscard]] Result<Expr> to_result() const noexcept {
+        if (!is_proved()) return to_error();
+        return value;
+    }
 };
 
 [[nodiscard]] LimitResult limit(
@@ -92,18 +96,13 @@ struct LimitResult {
 );
 
 struct SymSumResult {
-    enum class Status : u8 {
-        Unevaluated = 0,
-        ProvedSymbolic,
-        Divergent,
-    };
-
-    Status status = Status::Unevaluated;
+    CasStatus status = CasStatus::Unevaluated;
     Expr value{};
     Expr antidiff{};
     String reason{};
 
     SymSumResult() noexcept = default;
+    explicit SymSumResult(Allocator* alloc) noexcept : reason(alloc) {}
     SymSumResult(const SymSumResult& o)
         : status(o.status), value(o.value), antidiff(o.antidiff), reason(o.reason.clone()) {}
     SymSumResult& operator=(const SymSumResult& o) {
@@ -118,8 +117,17 @@ struct SymSumResult {
     SymSumResult(SymSumResult&&) noexcept = default;
     SymSumResult& operator=(SymSumResult&&) noexcept = default;
 
-    [[nodiscard]] bool is_proved() const noexcept { return status == Status::ProvedSymbolic; }
-    [[nodiscard]] bool is_ok() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr bool is_proved() const noexcept { return status == CasStatus::Proved; }
+    [[nodiscard]] constexpr bool is_divergent() const noexcept { return status == CasStatus::Divergent; }
+    [[nodiscard]] constexpr bool is_unevaluated() const noexcept { return status == CasStatus::Unevaluated; }
+    [[nodiscard]] constexpr bool is_ok() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr bool is_err() const noexcept { return !is_proved(); }
+    [[nodiscard]] explicit constexpr operator bool() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr Error to_error() const noexcept { return cas_status_to_error(status); }
+    [[nodiscard]] Result<Expr> to_result() const noexcept {
+        if (!is_proved()) return to_error();
+        return value;
+    }
 };
 
 [[nodiscard]] SymSumResult symsum(
@@ -132,18 +140,14 @@ struct SymSumResult {
 );
 
 struct PadeResult {
-    enum class Status : u8 {
-        Unevaluated = 0,
-        ProvedSymbolic,
-    };
-
-    Status status = Status::Unevaluated;
+    CasStatus status = CasStatus::Unevaluated;
     Expr value{};
     Expr numerator{};
     Expr denominator{};
     String reason{};
 
     PadeResult() noexcept = default;
+    explicit PadeResult(Allocator* alloc) noexcept : reason(alloc) {}
     PadeResult(const PadeResult& o)
         : status(o.status)
         , value(o.value)
@@ -163,8 +167,17 @@ struct PadeResult {
     PadeResult(PadeResult&&) noexcept = default;
     PadeResult& operator=(PadeResult&&) noexcept = default;
 
-    [[nodiscard]] bool is_proved() const noexcept { return status == Status::ProvedSymbolic; }
-    [[nodiscard]] bool is_ok() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr bool is_proved() const noexcept { return status == CasStatus::Proved; }
+    [[nodiscard]] constexpr bool is_divergent() const noexcept { return status == CasStatus::Divergent; }
+    [[nodiscard]] constexpr bool is_unevaluated() const noexcept { return status == CasStatus::Unevaluated; }
+    [[nodiscard]] constexpr bool is_ok() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr bool is_err() const noexcept { return !is_proved(); }
+    [[nodiscard]] explicit constexpr operator bool() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr Error to_error() const noexcept { return cas_status_to_error(status); }
+    [[nodiscard]] Result<Expr> to_result() const noexcept {
+        if (!is_proved()) return to_error();
+        return value;
+    }
 };
 
 [[nodiscard]] PadeResult pade(

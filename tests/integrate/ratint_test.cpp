@@ -288,11 +288,10 @@ TEST_F(RatIntTest, ResultantTEvaluationAndResidues)
 
         UPoly A;
         for (keel::usize i = 0; i < roots.size(); ++i) {
-            UPoly q, r2;
-            UPoly::div_mod(S, UPoly(keel::Array<Rational>{Rational(-roots[i]),
-                                                Rational(keel::i64{1})}),
-                          q, r2);
-            A = A + res[i] * q;
+            const auto dm = UPoly::div_mod(
+                S, UPoly(keel::Array<Rational>{Rational(-roots[i]), Rational(keel::i64{1})}));
+            ASSERT_TRUE(dm.is_ok());
+            A = A + res[i] * dm.value().q;
         }
         // Proper fraction (deg A < deg S by construction).
 
@@ -1477,7 +1476,7 @@ TEST_F(RatIntTest, DefiniteIntegrateDivergentAndHonestFailures)
         const Expr b = keel::cas::parseExpr(c, tc.b);
         const keel::cas::DefiniteIntegral r =
             keel::cas::definite_integrate(c, f, x, a, b);
-        EXPECT_EQ(r.status, keel::cas::DefiniteIntegral::Status::Divergent)
+        EXPECT_EQ(r.status, keel::cas::CasStatus::Divergent)
             << "expected Divergent for " << tc.f << " on [" << tc.a << ", "
             << tc.b << "], got status=" << static_cast<int>(r.status)
             << " reason=" << r.reason.c_str();
@@ -1729,7 +1728,7 @@ TEST_F(RatIntTest, ContourDefiniteIntegralsUnitCircleAndJordan)
     const auto divUc = keel::cas::definite_integrate(
         c, keel::cas::parseExpr(c, "1/(1 + cos(x))"), x, c.zero(),
         keel::cas::parseExpr(c, "2*pi"));
-    EXPECT_EQ(divUc.status, keel::cas::DefiniteIntegral::Status::Divergent);
+    EXPECT_EQ(divUc.status, keel::cas::CasStatus::Divergent);
 }
 
 TEST_F(RatIntTest, DilogarithmIdentitiesIndefiniteAndDefinite)
@@ -2299,7 +2298,7 @@ TEST_F(RatIntTest, SurfaceIntegralsAndGreenStokesGaussTheorems)
             DefiniteBound{x, c.number(-1), c.one()}};
         const auto greenDisk = keel::cas::verify_green_theorem(
             c, fieldDisk, {x, y}, circle, t, c.zero(), twoPi, diskBounds);
-        ASSERT_TRUE(greenDisk.is_proved) << greenDisk.reason.c_str();
+        ASSERT_TRUE(greenDisk.is_proved()) << greenDisk.reason.c_str();
         EXPECT_EQ(greenDisk.lhs,
                   c.simplify(keel::cas::parseExpr(c, "3/2*pi")));
         EXPECT_EQ(greenDisk.rhs, greenDisk.lhs);
@@ -2317,7 +2316,7 @@ TEST_F(RatIntTest, SurfaceIntegralsAndGreenStokesGaussTheorems)
             DefiniteBound{x, c.zero(), c.number(2)}};
         const auto greenRect = keel::cas::verify_green_theorem(
             c, fieldRect, {x, y}, rectBnd, rectBounds);
-        ASSERT_TRUE(greenRect.is_proved) << greenRect.reason.c_str();
+        ASSERT_TRUE(greenRect.is_proved()) << greenRect.reason.c_str();
         EXPECT_EQ(greenRect.lhs, c.number(10));
         EXPECT_EQ(greenRect.rhs, c.number(10));
     }
@@ -2341,7 +2340,7 @@ TEST_F(RatIntTest, SurfaceIntegralsAndGreenStokesGaussTheorems)
             c, field, {x, y, z}, bndCircle, t, c.zero(), twoPi, cap,
             DefiniteBound{u, c.zero(), c.one()},
             DefiniteBound{v, c.zero(), twoPi});
-        ASSERT_TRUE(stokesRes.is_proved) << stokesRes.reason.c_str();
+        ASSERT_TRUE(stokesRes.is_proved()) << stokesRes.reason.c_str();
         EXPECT_EQ(stokesRes.lhs, twoPi);
         EXPECT_EQ(stokesRes.rhs, twoPi);
     }
@@ -2372,7 +2371,7 @@ TEST_F(RatIntTest, SurfaceIntegralsAndGreenStokesGaussTheorems)
             c, fieldSphere, {x, y, z}, sphereSurf,
             DefiniteBound{u, c.zero(), pi}, DefiniteBound{v, c.zero(), twoPi},
             sphericalVolMap, sphericalVolBounds);
-        ASSERT_TRUE(gaussSphere.is_proved) << gaussSphere.reason.c_str();
+        ASSERT_TRUE(gaussSphere.is_proved()) << gaussSphere.reason.c_str();
         EXPECT_EQ(gaussSphere.lhs,
                   c.simplify(keel::cas::parseExpr(c, "12/5*pi*R^5")));
         EXPECT_EQ(gaussSphere.rhs, gaussSphere.lhs);
@@ -2403,7 +2402,7 @@ TEST_F(RatIntTest, SurfaceIntegralsAndGreenStokesGaussTheorems)
             DefiniteBound{x, c.zero(), c.one()}};
         const auto gaussCube = keel::cas::verify_gauss_divergence_theorem(
             c, fieldCube, {x, y, z}, cubeFaces, cubeBounds);
-        ASSERT_TRUE(gaussCube.is_proved) << gaussCube.reason.c_str();
+        ASSERT_TRUE(gaussCube.is_proved()) << gaussCube.reason.c_str();
         EXPECT_EQ(gaussCube.lhs, keel::cas::parseExpr(c, "3/2"));
         EXPECT_EQ(gaussCube.rhs, keel::cas::parseExpr(c, "3/2"));
     }

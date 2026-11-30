@@ -41,7 +41,7 @@ SymMatrix parseMat(Ctx &c, keel::usize rows, keel::usize cols,
     data.reserve(src.size());
     for (const char *s : src)
         data.push_back(parseExpr(c, s));
-    return SymMatrix(rows, cols, std::move(data));
+    return SymMatrix::from_row_major(rows, cols, data);
 }
 
 // ============================================================================
@@ -54,13 +54,22 @@ TEST(SymMatrixTest, BasicMatrixAlgebra)
     const SymMatrix A = parseMat(c, 2, 2, {"x", "1", "2", "x + 1"});
     const SymMatrix B = parseMat(c, 2, 2, {"1", "-1", "0", "x"});
 
-    const SymMatrix sum = A.add(c, B);
+    // Column-major view check: A.data() == [x, 2, 1, x+1]
+    ASSERT_EQ(A.data().size(), 4u);
+    EXPECT_EQ(A.data()[0], A.at(0, 0));
+    EXPECT_EQ(A.data()[1], A.at(1, 0));
+    EXPECT_EQ(A.data()[2], A.at(0, 1));
+    EXPECT_EQ(A.data()[3], A.at(1, 1));
+    EXPECT_EQ(A.view()(1, 0), c.number(2));
+    EXPECT_EQ(A.view()(0, 1), c.one());
+
+    const SymMatrix sum = A.add(c, B).value();
     EXPECT_TRUE(matEq(c, sum, parseMat(c, 2, 2, {"x + 1", "0", "2", "2*x + 1"})));
 
-    const SymMatrix diff = A.sub(c, B);
+    const SymMatrix diff = A.sub(c, B).value();
     EXPECT_TRUE(matEq(c, diff, parseMat(c, 2, 2, {"x - 1", "2", "2", "1"})));
 
-    const SymMatrix prod = A.mul(c, B);
+    const SymMatrix prod = A.mul(c, B).value();
     EXPECT_TRUE(matEq(c, prod,
                       parseMat(c, 2, 2, {"x", "0", "2", "x^2 + x - 2"})));
 
@@ -163,7 +172,7 @@ TEST(SymMatrixTest, CharpolyInverseAndLinsolveSymbolic)
 
     const SymMatrix invA2 = keel::cas::detail::mat_or_empty(inv(c, A2));
     ASSERT_FALSE(invA2.empty());
-    EXPECT_TRUE(matEq(c, A2.mul(c, invA2), SymMatrix::eye(c, 2)));
+    EXPECT_TRUE(matEq(c, A2.mul(c, invA2).value(), SymMatrix::eye(c, 2)));
 
     // Parametric 2x2 system: [x, 1; 1, x] * [u; v] = [x + 1; x + 1] => [1; 1]
     const SymMatrix M = parseMat(c, 2, 2, {"x", "1", "1", "x"});
@@ -182,8 +191,8 @@ TEST(SymMatrixTest, CharpolyInverseAndLinsolveSymbolic)
     });
     const SymMatrix invA3 = keel::cas::detail::mat_or_empty(inv(c, A3));
     ASSERT_FALSE(invA3.empty());
-    EXPECT_TRUE(matEq(c, A3.mul(c, invA3), SymMatrix::eye(c, 3)))
-        << "A3 * invA3 = " << A3.mul(c, invA3).to_string(c).c_str();
+    EXPECT_TRUE(matEq(c, A3.mul(c, invA3).value(), SymMatrix::eye(c, 3)))
+        << "A3 * invA3 = " << A3.mul(c, invA3).value().to_string(c).c_str();
 
     // Consistent overdetermined 3x2 system
     const SymMatrix Aover = parseMat(c, 3, 2, {
@@ -245,12 +254,12 @@ TEST(SymMatrixTest, PropertyCayleyHamiltonAndAdjugate)
 
         // 1. A * adj(A) == keel::cas::detail::expr_or_null(det(A)) * I_3 and adj(A) * A == keel::cas::detail::expr_or_null(det(A)) * I_3
         const SymMatrix dI = I3.scale(c, d);
-        EXPECT_TRUE(matEq(c, A.mul(c, adj), dI)) << "iter " << iter;
-        EXPECT_TRUE(matEq(c, adj.mul(c, A), dI)) << "iter " << iter;
+        EXPECT_TRUE(matEq(c, A.mul(c, adj).value(), dI)) << "iter " << iter;
+        EXPECT_TRUE(matEq(c, adj.mul(c, A).value(), dI)) << "iter " << iter;
 
         // 2. Jacobi's formula: d/dx(keel::cas::detail::expr_or_null(det(A(x)))) == trace(adj(A(x)) * dA/dx)
         const Expr dDet = simplify_rational_expr(c, c.diff(d, x));
-        const Expr trAdjDiff = keel::cas::detail::expr_or_null(adj.mul(c, A.diff(c, x)).trace(c));
+        const Expr trAdjDiff = keel::cas::detail::expr_or_null(adj.mul(c, A.diff(c, x)).value().trace(c));
         EXPECT_TRUE(exprEq(c, dDet, trAdjDiff)) << "iter " << iter;
 
         // 3. Cayley-Hamilton: p(A) = A^3 + c2*A^2 + c1*A + c0*I == 0
@@ -264,11 +273,11 @@ TEST(SymMatrixTest, PropertyCayleyHamiltonAndAdjugate)
             c, c.mul({c.number(Rational(keel::i64{1}, BigInt(2))),
                       c.subs(dcp2, lam, c.zero())}));
 
-        const SymMatrix A2 = A.mul(c, A);
-        const SymMatrix A3 = A2.mul(c, A);
-        const SymMatrix pA = A3.add(c, A2.scale(c, c2))
-                                 .add(c, A.scale(c, c1))
-                                 .add(c, I3.scale(c, c0));
+        const SymMatrix A2 = A.mul(c, A).value();
+        const SymMatrix A3 = A2.mul(c, A).value();
+        const SymMatrix pA = A3.add(c, A2.scale(c, c2)).value()
+                                 .add(c, A.scale(c, c1)).value()
+                                 .add(c, I3.scale(c, c0)).value();
         EXPECT_TRUE(matEq(c, pA, Z3)) << "iter " << iter;
     }
 }
@@ -291,15 +300,15 @@ TEST(SymMatrixTest, PropertyLinsolveAndInverseRoundTrip)
         // 1. Inverse identity A * A^(-1) == I_3
         const SymMatrix invA = keel::cas::detail::mat_or_empty(inv(c, A));
         ASSERT_FALSE(invA.empty());
-        EXPECT_TRUE(matEq(c, A.mul(c, invA), I3));
+        EXPECT_TRUE(matEq(c, A.mul(c, invA).value(), I3));
 
         // 2. Linear solver round-trip: solve A * X = B where B = A * X_true
         const SymMatrix Xtrue = randomPolyMatrix(c, x, 3, 2, rng);
-        const SymMatrix B = A.mul(c, Xtrue);
+        const SymMatrix B = A.mul(c, Xtrue).value();
         const SymMatrix X = keel::cas::detail::mat_or_empty(linsolve(c, A, B));
         ASSERT_FALSE(X.empty());
         EXPECT_TRUE(matEq(c, X, Xtrue));
-        EXPECT_TRUE(matEq(c, A.mul(c, X), B));
+        EXPECT_TRUE(matEq(c, A.mul(c, X).value(), B));
     }
     EXPECT_EQ(tested, 50);
 }
@@ -330,8 +339,9 @@ TEST(SymMatrixTest, BoundaryAndSingularCases)
     EXPECT_TRUE(keel::cas::detail::expr_or_null(R23.trace(c)).is_null());
     EXPECT_TRUE(keel::cas::detail::expr_or_null(det(c, R23)).is_null());
     EXPECT_TRUE(keel::cas::detail::mat_or_empty(inv(c, R23)).empty());
-    EXPECT_TRUE(R23.add(c, A1).empty());
-    EXPECT_TRUE(R23.mul(c, R23).empty());
+    EXPECT_TRUE(R23.add(c, A1).is_err());
+    EXPECT_TRUE(R23.sub(c, A1).is_err());
+    EXPECT_TRUE(R23.mul(c, R23).is_err());
 
     // Budget exhaustion
     Budget tiny(1);
@@ -411,7 +421,7 @@ TEST(SymMatrixTest, NullspaceEigenvaluesAndEigenvectors)
         for (const auto &ep : pairs) {
             ASSERT_EQ(ep.vectors.size(), 1u);
             const SymMatrix res =
-                A.sub(c, I2.scale(c, ep.lambda)).mul(c, ep.vectors[0]);
+                A.sub(c, I2.scale(c, ep.lambda)).value().mul(c, ep.vectors[0]).value();
             EXPECT_EQ(c.simplify(res.at(0, 0)), c.zero());
             EXPECT_EQ(c.simplify(res.at(1, 0)), c.zero());
         }
@@ -426,7 +436,7 @@ TEST(SymMatrixTest, NullspaceEigenvaluesAndEigenvectors)
         for (const auto &ep : pairs) {
             ASSERT_EQ(ep.vectors.size(), 1u);
             const SymMatrix res =
-                A.sub(c, I2.scale(c, ep.lambda)).mul(c, ep.vectors[0]);
+                A.sub(c, I2.scale(c, ep.lambda)).value().mul(c, ep.vectors[0]).value();
             EXPECT_EQ(c.simplify(res.at(0, 0)), c.zero());
             EXPECT_EQ(c.simplify(res.at(1, 0)), c.zero());
         }
@@ -440,7 +450,7 @@ TEST(SymMatrixTest, NullspaceEigenvaluesAndEigenvectors)
         ASSERT_EQ(ns.size(), 2u);
         const SymMatrix Z21 = SymMatrix::zeros(c, 2, 1);
         for (const auto &v : ns) {
-            EXPECT_TRUE(matEq(c, M.mul(c, v), Z21));
+            EXPECT_TRUE(matEq(c, M.mul(c, v).value(), Z21));
         }
     }
 }
@@ -514,7 +524,7 @@ TEST(SymMatrixTest, RrefRankAndLUDecomposition)
              "2", "3", "1"});
         const LuDecomposition d = lu(c, A);
         ASSERT_TRUE(d.is_proved()) << d.reason.c_str();
-        EXPECT_TRUE(matEq(c, d.p.mul(c, A), d.l.mul(c, d.u)));
+        EXPECT_TRUE(matEq(c, d.p.mul(c, A).value(), d.l.mul(c, d.u).value()));
         // keel::cas::detail::expr_or_null(det(A)) = sign * U(0,0) * U(1,1) * U(2,2)
         const Expr detFromLU = c.mul(
             {c.number(d.sign), d.u.at(0, 0), d.u.at(1, 1), d.u.at(2, 2)});
@@ -526,7 +536,7 @@ TEST(SymMatrixTest, RrefRankAndLUDecomposition)
         const SymMatrix A = parseMat(c, 2, 2, {"a", "b", "c", "d"});
         const LuDecomposition d = lu(c, A);
         ASSERT_TRUE(d.is_proved()) << d.reason.c_str();
-        EXPECT_TRUE(matEq(c, d.p.mul(c, A), d.l.mul(c, d.u)));
+        EXPECT_TRUE(matEq(c, d.p.mul(c, A).value(), d.l.mul(c, d.u).value()));
     }
 
     // 4. Property: 50 random 3x4 and 4x3 integer matrices satisfy P * A == L * U
@@ -541,7 +551,7 @@ TEST(SymMatrixTest, RrefRankAndLUDecomposition)
                 M.at(r, j) = c.number(entryDist(rng));
         const LuDecomposition d = lu(c, M);
         ASSERT_TRUE(d.is_proved()) << "iter " << iter << ": " << d.reason.c_str();
-        EXPECT_TRUE(matEq(c, d.p.mul(c, M), d.l.mul(c, d.u)));
+        EXPECT_TRUE(matEq(c, d.p.mul(c, M).value(), d.l.mul(c, d.u).value()));
     }
 }
 
@@ -559,8 +569,8 @@ TEST(SymMatrixTest, GramSchmidtAndQRDecomposition)
              "-4", "24", "-41"});
         const QrDecomposition d = qr(c, A);
         ASSERT_TRUE(d.is_proved()) << d.reason.c_str();
-        EXPECT_TRUE(matEq(c, d.q.mul(c, d.r), A));
-        EXPECT_TRUE(matEq(c, d.q.transpose().mul(c, d.q), SymMatrix::eye(c, 3)));
+        EXPECT_TRUE(matEq(c, d.q.mul(c, d.r).value(), A));
+        EXPECT_TRUE(matEq(c, d.q.transpose().mul(c, d.q).value(), SymMatrix::eye(c, 3)));
         EXPECT_EQ(d.r.at(0, 0), c.number(14));
         EXPECT_EQ(d.r.at(1, 1), c.number(175));
         EXPECT_EQ(d.r.at(2, 2), c.number(35));
@@ -578,11 +588,11 @@ TEST(SymMatrixTest, GramSchmidtAndQRDecomposition)
         for (keel::usize r = 0; r < 3; ++r) {
             for (keel::usize j = 0; j < 2; ++j) {
                 const Expr diffEntry =
-                    c.add({d.q.mul(c, d.r).at(r, j), c.neg(A.at(r, j))});
+                    c.add({d.q.mul(c, d.r).value().at(r, j), c.neg(A.at(r, j))});
                 EXPECT_EQ(c.simplify(diffEntry), c.zero());
             }
         }
-        const SymMatrix QtQ = d.q.transpose().mul(c, d.q);
+        const SymMatrix QtQ = d.q.transpose().mul(c, d.q).value();
         for (keel::usize i = 0; i < 2; ++i) {
             for (keel::usize j = 0; j < 2; ++j) {
                 const Expr want = (i == j) ? c.one() : c.zero();
@@ -600,7 +610,7 @@ TEST(SymMatrixTest, GramSchmidtAndQRDecomposition)
         const keel::Array<SymMatrix> ortho =
             gram_schmidt(c, {v1, v2, v3}, false);
         ASSERT_EQ(ortho.size(), 2u);
-        const SymMatrix ip = ortho[0].transpose().mul(c, ortho[1]);
+        const SymMatrix ip = ortho[0].transpose().mul(c, ortho[1]).value();
         EXPECT_EQ(c.simplify(ip.at(0, 0)), c.zero());
     }
 }
@@ -614,8 +624,8 @@ TEST(SymMatrixTest, JordanCanonicalForm)
         const SymMatrix A = parseMat(c, 2, 2, {"4", "1", "2", "3"});
         const JordanDecomposition jd = jordan_form(c, A);
         ASSERT_TRUE(jd.is_proved()) << jd.reason.c_str();
-        EXPECT_TRUE(matEq(c, A.mul(c, jd.p), jd.p.mul(c, jd.j)));
-        EXPECT_TRUE(matEq(c, jd.p.mul(c, jd.p_inv), SymMatrix::eye(c, 2)));
+        EXPECT_TRUE(matEq(c, A.mul(c, jd.p).value(), jd.p.mul(c, jd.j).value()));
+        EXPECT_TRUE(matEq(c, jd.p.mul(c, jd.p_inv).value(), SymMatrix::eye(c, 2)));
         EXPECT_EQ(jd.j.at(0, 0), c.number(2));
         EXPECT_EQ(jd.j.at(1, 1), c.number(5));
         EXPECT_EQ(jd.j.at(0, 1), c.zero());
@@ -626,8 +636,8 @@ TEST(SymMatrixTest, JordanCanonicalForm)
         const SymMatrix A = parseMat(c, 2, 2, {"3", "1", "-1", "1"});
         const JordanDecomposition jd = jordan_form(c, A);
         ASSERT_TRUE(jd.is_proved()) << jd.reason.c_str();
-        EXPECT_TRUE(matEq(c, A.mul(c, jd.p), jd.p.mul(c, jd.j)));
-        EXPECT_TRUE(matEq(c, jd.p.mul(c, jd.p_inv), SymMatrix::eye(c, 2)));
+        EXPECT_TRUE(matEq(c, A.mul(c, jd.p).value(), jd.p.mul(c, jd.j).value()));
+        EXPECT_TRUE(matEq(c, jd.p.mul(c, jd.p_inv).value(), SymMatrix::eye(c, 2)));
         EXPECT_EQ(jd.j.at(0, 0), c.number(2));
         EXPECT_EQ(jd.j.at(0, 1), c.one());
         EXPECT_EQ(jd.j.at(1, 0), c.zero());
@@ -647,11 +657,11 @@ TEST(SymMatrixTest, JordanCanonicalForm)
             {"2", "1", "0",
              "0", "2", "1",
              "0", "0", "2"});
-        const SymMatrix A = P0.mul(c, J0).mul(c, keel::cas::detail::mat_or_empty(inv(c, P0)));
+        const SymMatrix A = P0.mul(c, J0).value().mul(c, keel::cas::detail::mat_or_empty(inv(c, P0))).value();
         const JordanDecomposition jd = jordan_form(c, A);
         ASSERT_TRUE(jd.is_proved()) << jd.reason.c_str();
         EXPECT_TRUE(matEq(c, jd.j, J0));
-        EXPECT_TRUE(matEq(c, A.mul(c, jd.p), jd.p.mul(c, jd.j)));
+        EXPECT_TRUE(matEq(c, A.mul(c, jd.p).value(), jd.p.mul(c, jd.j).value()));
     }
 
     // 4. Defective 3x3 matrix with mixed (2 + 1) Jordan blocks at the SAME eigenvalue lambda = 3:
@@ -667,11 +677,11 @@ TEST(SymMatrixTest, JordanCanonicalForm)
             {"3", "1", "0",
              "0", "3", "0",
              "0", "0", "3"});
-        const SymMatrix A = P0.mul(c, J0).mul(c, keel::cas::detail::mat_or_empty(inv(c, P0)));
+        const SymMatrix A = P0.mul(c, J0).value().mul(c, keel::cas::detail::mat_or_empty(inv(c, P0))).value();
         const JordanDecomposition jd = jordan_form(c, A);
         ASSERT_TRUE(jd.is_proved()) << jd.reason.c_str();
         EXPECT_TRUE(matEq(c, jd.j, J0));
-        EXPECT_TRUE(matEq(c, A.mul(c, jd.p), jd.p.mul(c, jd.j)));
+        EXPECT_TRUE(matEq(c, A.mul(c, jd.p).value(), jd.p.mul(c, jd.j).value()));
     }
 
     // 5. Defective 4x4 matrix with two 2x2 Jordan blocks at the SAME eigenvalue lambda = -1:
@@ -689,11 +699,11 @@ TEST(SymMatrixTest, JordanCanonicalForm)
              "0", "-1", "0", "0",
              "0", "0", "-1", "1",
              "0", "0", "0", "-1"});
-        const SymMatrix A = P0.mul(c, J0).mul(c, keel::cas::detail::mat_or_empty(inv(c, P0)));
+        const SymMatrix A = P0.mul(c, J0).value().mul(c, keel::cas::detail::mat_or_empty(inv(c, P0))).value();
         const JordanDecomposition jd = jordan_form(c, A);
         ASSERT_TRUE(jd.is_proved()) << jd.reason.c_str();
         EXPECT_TRUE(matEq(c, jd.j, J0));
-        EXPECT_TRUE(matEq(c, A.mul(c, jd.p), jd.p.mul(c, jd.j)));
+        EXPECT_TRUE(matEq(c, A.mul(c, jd.p).value(), jd.p.mul(c, jd.j).value()));
     }
 }
 
@@ -805,7 +815,6 @@ TEST(SymMatrixTest, LagrangeExtremaUnconstrainedAndConstrained)
         const Expr f = parseExpr(c, "x^3 - 3*x + y^2 - 4*y");
         const LagrangeExtremaResult res = lagrange_extrema(c, f, {x, y});
         ASSERT_TRUE(res.is_proved()) << res.reason.c_str();
-        EXPECT_TRUE(res.certified);
         ASSERT_EQ(res.points.size(), 2u);
 
         EXPECT_EQ(res.points[0].point[0], c.number(-1));
@@ -829,7 +838,6 @@ TEST(SymMatrixTest, LagrangeExtremaUnconstrainedAndConstrained)
         const Expr g = parseExpr(c, "x + y - 2");
         const LagrangeExtremaResult res = lagrange_extrema(c, f, {x, y}, {g});
         ASSERT_TRUE(res.is_proved()) << res.reason.c_str();
-        EXPECT_TRUE(res.certified);
         ASSERT_EQ(res.points.size(), 1u);
         EXPECT_EQ(res.points[0].point[0], c.one());
         EXPECT_EQ(res.points[0].point[1], c.one());
@@ -848,7 +856,6 @@ TEST(SymMatrixTest, LagrangeExtremaUnconstrainedAndConstrained)
         const Expr g = parseExpr(c, "x^2 + y^2 - 1");
         const LagrangeExtremaResult res = lagrange_extrema(c, f, {x, y}, {g});
         ASSERT_TRUE(res.is_proved()) << res.reason.c_str();
-        EXPECT_TRUE(res.certified);
         ASSERT_EQ(res.points.size(), 2u);
         const Expr sqrt2 = parseExpr(c, "2^(1/2)");
         EXPECT_EQ(c.simplify(c.add({res.points[0].value, sqrt2})), c.zero());
@@ -871,7 +878,6 @@ TEST(SymMatrixTest, LagrangeExtremaUnconstrainedAndConstrained)
         const LagrangeExtremaResult res =
             lagrange_extrema(c, f, {x, y, z}, {g1, g2});
         ASSERT_TRUE(res.is_proved()) << res.reason.c_str();
-        EXPECT_TRUE(res.certified);
         ASSERT_EQ(res.points.size(), 1u);
         EXPECT_EQ(res.points[0].point[0], c.one());
         EXPECT_EQ(res.points[0].point[1], c.one());
@@ -992,7 +998,7 @@ TEST(SymMatrixTest, EulerLagrangePoissonBracketAndHamiltonEquations)
             c, "1/2*m*(dx^2 + dy^2) + 1/2*B*(x*dy - y*dx) - 1/2*k*(x^2 + y^2)");
         const HamiltonEquationsResult ham =
             legendre_transform(c, L, {x, y}, {dx, dy}, {px, py});
-        ASSERT_TRUE(ham.certified) << ham.reason.c_str();
+        ASSERT_TRUE(ham.is_proved()) << ham.reason.c_str();
         const Expr expectedH = parseExpr(
             c, "1/2*m^(-1)*((px + 1/2*B*y)^2 + (py - 1/2*B*x)^2) + 1/2*k*(x^2 + y^2)");
         EXPECT_EQ(c.simplify(c.expand(c.add({ham.hamiltonian, c.neg(expectedH)}))),
@@ -1022,7 +1028,7 @@ TEST(SymMatrixTest, DifferentialAndRiemannianGeometry)
             c, {parseExpr(c, "3*cos(t)"), parseExpr(c, "3*sin(t)"),
                 parseExpr(c, "4*t")},
             t);
-        ASSERT_TRUE(fs.certified) << fs.reason.c_str();
+        ASSERT_TRUE(fs.is_proved()) << fs.reason.c_str();
         EXPECT_EQ(fs.speed, c.number(5));
         EXPECT_EQ(fs.curvature, c.number(Rational(3, BigInt(25))));
         EXPECT_EQ(fs.torsion, c.number(Rational(4, BigInt(25))));
@@ -1040,11 +1046,13 @@ TEST(SymMatrixTest, DifferentialAndRiemannianGeometry)
             {parseExpr(c, "R*sin(u)*cos(v)"), parseExpr(c, "R*sin(u)*sin(v)"),
              parseExpr(c, "R*cos(u)")},
             u, v);
-        ASSERT_TRUE(sc.certified) << sc.reason.c_str();
+        ASSERT_TRUE(sc.is_proved()) << sc.reason.c_str();
         EXPECT_EQ(sc.gaussian_curvature, parseExpr(c, "R^(-2)"));
 
         // Gauss's Theorema Egregium: intrinsic scalar curvature of firstForm == 2*K
-        const Expr Rscalar = scalar_curvature(c, sc.first_form, {u, v});
+        const auto Rscalar_res = scalar_curvature(c, sc.first_form, {u, v});
+        ASSERT_TRUE(Rscalar_res.is_ok());
+        const Expr Rscalar = Rscalar_res.value();
         EXPECT_EQ(c.simplify(c.add({Rscalar,
                                     c.neg(c.mul({c.number(2), sc.gaussian_curvature}))})),
                   c.zero());
@@ -1058,7 +1066,7 @@ TEST(SymMatrixTest, DifferentialAndRiemannianGeometry)
             {parseExpr(c, "u*cos(v)"), parseExpr(c, "u*sin(v)"),
              parseExpr(c, "b*v")},
             u, v);
-        ASSERT_TRUE(hel.certified) << hel.reason.c_str();
+        ASSERT_TRUE(hel.is_proved()) << hel.reason.c_str();
         EXPECT_EQ(hel.mean_curvature, c.zero());
         EXPECT_EQ(c.simplify(c.add({hel.gaussian_curvature,
                                     parseExpr(c, "b^2*(u^2 + b^2)^(-2)")})),
@@ -1072,10 +1080,10 @@ TEST(SymMatrixTest, DifferentialAndRiemannianGeometry)
         const Expr x = c.symbol("x");
         const Expr y = c.symbol("y");
         const Expr yInv2 = parseExpr(c, "y^(-2)");
-        const SymMatrix poincare(2, 2, {yInv2, c.zero(), c.zero(), yInv2});
+        const SymMatrix poincare = SymMatrix::from_row_major(2, 2, {yInv2, c.zero(), c.zero(), yInv2});
         const RiemannCurvatureResult riem =
             riemann_tensor(c, poincare, {x, y});
-        ASSERT_TRUE(riem.certified) << riem.reason.c_str();
+        ASSERT_TRUE(riem.is_proved()) << riem.reason.c_str();
         EXPECT_EQ(riem.scalar_curvature, c.number(-2));
         EXPECT_EQ(riem.einstein.at(0, 0), c.zero());
         EXPECT_EQ(riem.einstein.at(1, 1), c.zero());
@@ -1083,7 +1091,7 @@ TEST(SymMatrixTest, DifferentialAndRiemannianGeometry)
         // Geodesic equations on Poincare half-plane:
         //   ddx - 2/y * dx * dy = 0,   ddy + 1/y * (dx^2 - dy^2) = 0
         const GeodesicResult geo = geodesic_equations(c, poincare, {x, y});
-        ASSERT_TRUE(geo.certified) << geo.reason.c_str();
+        ASSERT_TRUE(geo.is_proved()) << geo.reason.c_str();
         EXPECT_EQ(c.simplify(c.add({
                       geo.equations[0],
                       c.neg(parseExpr(c, "ddx - 2*y^(-1)*dx*dy"))})),

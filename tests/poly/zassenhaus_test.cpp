@@ -94,9 +94,8 @@ void verifyReconstruction(keel::ArrayRef<BigInt> f,
     if (!cont.is_zero() && !(cont == BigInt(1))) {
         keel::Array<BigInt> red;
         for (const BigInt &c : fn) {
-            BigInt q, r;
-            BigInt::div_mod(c, cont, q, r);
-            red.push_back(q);
+            const auto dm = BigInt::div_mod(c, cont);
+            red.push_back(dm.value().q);
         }
         fn = std::move(red);
     }
@@ -242,19 +241,17 @@ TEST(ZassenhausProperty, AssembleFromKnownFactors)
                 if (hasRoot)
                     continue;
             }
-            UPoly q, r;
-            UPoly::div_mod(pf, UPoly(pf.lc()), q, r); // monic associate
-            UPoly monic = q;
-            UPoly::div_mod(f, monic, q, r);
-            ASSERT_TRUE(r.is_zero()) << "planted factor does not divide f";
+            const UPoly monic = UPoly::div_mod(pf, UPoly(pf.lc())).value().q;
+            const auto dm = UPoly::div_mod(f, monic);
+            ASSERT_TRUE(dm.is_ok());
+            ASSERT_TRUE(dm.value().r.is_zero()) << "planted factor does not divide f";
             keel::usize planted = 0;
             for (const auto &other : parts) {
                 keel::Array<Rational> ocs;
                 for (keel::i64 c : other)
                     ocs.push_back(Rational(c));
                 const UPoly of_(std::move(ocs));
-                UPoly oq, orr;
-                UPoly::div_mod(of_, UPoly(of_.lc()), oq, orr);
+                const UPoly oq = UPoly::div_mod(of_, UPoly(of_.lc())).value().q;
                 if (oq == monic)
                     ++planted;
             }

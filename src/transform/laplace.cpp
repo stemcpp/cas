@@ -403,7 +403,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
     }
 
     if (c.is_zero(f)) {
-        out.status = LaplaceResult::Status::ProvedSymbolic;
+        out.status = CasStatus::Proved;
         out.expr = c.zero();
         return out;
     }
@@ -417,7 +417,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
         LaplaceResult rhsR = laplaceRec(c, c.child(f, 1), t, s, budget, depth + 1);
         if (!rhsR.is_proved())
             return rhsR;
-        out.status = LaplaceResult::Status::ProvedSymbolic;
+        out.status = CasStatus::Proved;
         out.expr = c.func("__eq", lhsR.expr, rhsR.expr);
         return out;
     }
@@ -459,7 +459,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
                     const Expr sFactor = (sPow == 0) ? c.one() : c.pow(s, c.number(sPow));
                     terms.push_back(c.neg(c.mul({sFactor, icVal})));
                 }
-                out.status = LaplaceResult::Status::ProvedSymbolic;
+                out.status = CasStatus::Proved;
                 out.expr = c.add(terms);
                 return out;
             }
@@ -468,7 +468,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
 
     // 1. Constant (free of t): L{C}(s) = C / s.
     if (!mentionsSymbol(c, f, t)) {
-        out.status = LaplaceResult::Status::ProvedSymbolic;
+        out.status = CasStatus::Proved;
         out.expr = c.div(f, s);
         return out;
     }
@@ -484,14 +484,14 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
                 return ri;
             parts.push_back(ri.expr);
         }
-        out.status = LaplaceResult::Status::ProvedSymbolic;
+        out.status = CasStatus::Proved;
         out.expr = c.add(parts);
         return out;
     }
 
     // 3. Direct variable t: L{t}(s) = 1 / s^2.
     if (f == t) {
-        out.status = LaplaceResult::Status::ProvedSymbolic;
+        out.status = CasStatus::Proved;
         out.expr = c.pow(s, c.number(keel::i64{-2}));
         return out;
     }
@@ -503,7 +503,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
         keel::i64 n = 0;
         if (re.den() == BigInt(1) && detail::fits_i64_into(re.num(), n) && n >= 0 &&
             n <= 64) {
-            out.status = LaplaceResult::Status::ProvedSymbolic;
+            out.status = CasStatus::Proved;
             out.expr = c.mul({c.number(Rational(factorialBigInt(n), BigInt(1))),
                            c.pow(s, c.number(-(n + 1)))});
             return out;
@@ -516,7 +516,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
             const Rational coeff = halfIntGammaCoeff(k);
             const Expr sqrtPi = c.pow(
                 c.symbol("pi"), c.number(Rational(keel::i64{1}, BigInt(2))));
-            out.status = LaplaceResult::Status::ProvedSymbolic;
+            out.status = CasStatus::Proved;
             out.expr = c.mul({c.number(coeff), sqrtPi,
                            c.pow(s, c.number(Rational(-(2 * k + 1), BigInt(2))))});
             return out;
@@ -541,7 +541,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
                 const Expr shiftDen = c.add({s, c.neg(w)});
                 const Expr pref =
                     c.is_zero(phi) ? c.one() : c.func("exp", phi);
-                out.status = LaplaceResult::Status::ProvedSymbolic;
+                out.status = CasStatus::Proved;
                 out.expr = c.div(pref, shiftDen);
                 return out;
             }
@@ -552,7 +552,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
                         ? w
                         : c.add({c.mul({c.func("sin", phi), s}),
                                  c.mul({c.func("cos", phi), w})});
-                out.status = LaplaceResult::Status::ProvedSymbolic;
+                out.status = CasStatus::Proved;
                 out.expr = c.div(num, den);
                 return out;
             }
@@ -563,7 +563,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
                         ? s
                         : c.add({c.mul({c.func("cos", phi), s}),
                                  c.neg(c.mul({c.func("sin", phi), w}))});
-                out.status = LaplaceResult::Status::ProvedSymbolic;
+                out.status = CasStatus::Proved;
                 out.expr = c.div(num, den);
                 return out;
             }
@@ -574,7 +574,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
                         ? w
                         : c.add({c.mul({c.func("sinh", phi), s}),
                                  c.mul({c.func("cosh", phi), w})});
-                out.status = LaplaceResult::Status::ProvedSymbolic;
+                out.status = CasStatus::Proved;
                 out.expr = c.div(num, den);
                 return out;
             }
@@ -585,7 +585,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
                         ? s
                         : c.add({c.mul({c.func("cosh", phi), s}),
                                  c.mul({c.func("sinh", phi), w})});
-                out.status = LaplaceResult::Status::ProvedSymbolic;
+                out.status = CasStatus::Proved;
                 out.expr = c.div(num, den);
                 return out;
             }
@@ -601,7 +601,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
                     bool aNeg = (c.kind(a) == NodeKind::Number &&
                                  c.number_value(a).signum() < 0);
                     if (fn == "heaviside") {
-                        out.status = LaplaceResult::Status::ProvedSymbolic;
+                        out.status = CasStatus::Proved;
                         if (aNeg || c.is_zero(a)) {
                             out.expr = c.div(c.one(), s);
                         } else {
@@ -611,7 +611,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
                     }
                     // dirac(w*(t - a)) = (1/w)*dirac(t - a)
                     if (!aNeg) {
-                        out.status = LaplaceResult::Status::ProvedSymbolic;
+                        out.status = CasStatus::Proved;
                         const Expr expPart = c.is_zero(a)
                                                  ? c.one()
                                                  : c.func("exp", c.neg(c.mul({a, s})));
@@ -631,7 +631,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
                 fname == "erf" || fname == "erfc" || fname == "erfi" || fname == "gamma" || fname == "heaviside" ||
                 fname == "dirac" || fname == "zeta" || fname == "Ei" || fname == "laplace" || fname == "ilaplace";
             if (!isKnownBuiltin) {
-                out.status = LaplaceResult::Status::ProvedSymbolic;
+                out.status = CasStatus::Proved;
                 out.expr = c.func("laplace", {f, t, s});
                 return out;
             }
@@ -677,7 +677,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
                 const Expr gShift = c.simplify(c.subs(g, t, c.add({t, a})));
                 const LaplaceResult sub = laplaceRec(c, gShift, t, s, budget, depth + 1);
                 if (sub.is_proved()) {
-                    out.status = LaplaceResult::Status::ProvedSymbolic;
+                    out.status = CasStatus::Proved;
                     out.expr = c.mul({c.func("exp", c.neg(c.mul({a, s}))), sub.expr});
                     return out;
                 }
@@ -686,7 +686,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
                 const Expr expPart = c.is_zero(a)
                                          ? c.one()
                                          : c.func("exp", c.neg(c.mul({a, s})));
-                out.status = LaplaceResult::Status::ProvedSymbolic;
+                out.status = CasStatus::Proved;
                 out.expr = c.div(c.mul({ga, expPart}), w);
                 return out;
             }
@@ -762,7 +762,7 @@ LaplaceResult laplaceRec(Ctx &c, Expr f, Expr t, Expr s, Budget *budget,
                     constFactors.push_back(G);
                     G = c.mul(constFactors);
                 }
-                out.status = LaplaceResult::Status::ProvedSymbolic;
+                out.status = CasStatus::Proved;
                 out.expr = G;
                 return out;
             }
@@ -959,13 +959,13 @@ bool tryRationalIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
             break;
         }
         UPoly Q, rDiv;
-        UPoly::div_mod(remDen, PiM, Q, rDiv);
+        detail::upoly_div_mod_into(remDen, PiM, Q, rDiv);
         // v * Q == 1 (mod PiM) since gcd(PiM, Q) = 1
-        const UPoly v = UPoly::inv_mod(Q, PiM);
+        const UPoly v = detail::upoly_inv_mod_unwrap(Q, PiM);
         const UPoly Ai = (remNum * v) % PiM;
         numerators[i] = Ai;
         UPoly nextNum, remZero;
-        UPoly::div_mod(remNum - Ai * Q, PiM, nextNum, remZero);
+        detail::upoly_div_mod_into(remNum - Ai * Q, PiM, nextNum, remZero);
         remNum = nextNum;
         remDen = Q;
     }
@@ -978,7 +978,7 @@ bool tryRationalIlaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget,
         UPoly cur = numerators[i];
         for (keel::i32 j = m; j >= 1; --j) {
             UPoly q, rem;
-            UPoly::div_mod(cur, P, q, rem);
+            detail::upoly_div_mod_into(cur, P, q, rem);
             if (!rem.is_zero()) {
                 Expr piece;
                 if (!invertPartialFractionTerm(c, rem, P, j, t, piece)) {
@@ -1357,7 +1357,7 @@ LaplaceResult ilaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget)
     keel::String ratReason;
     if (tryRationalIlaplace(c, F, s, t, budget, cand, ratReason)) {
         if (verifyIlaplaceRoundTrip(c, cand, F, s, t, budget)) {
-            out.status = LaplaceResult::Status::ProvedSymbolic;
+            out.status = CasStatus::Proved;
             out.expr = c.simplify(cand);
             return out;
         }
@@ -1370,7 +1370,7 @@ LaplaceResult ilaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget)
     for (Expr form : {F, c.simplify(F), simplify_rational_expr(c, F)}) {
         if (tryParametricIlaplace(c, form, s, t, budget, cand)) {
             if (verifyIlaplaceRoundTrip(c, cand, F, s, t, budget)) {
-                out.status = LaplaceResult::Status::ProvedSymbolic;
+                out.status = CasStatus::Proved;
                 out.expr = c.simplify(cand);
                 return out;
             }
@@ -1380,7 +1380,7 @@ LaplaceResult ilaplace(Ctx &c, Expr F, Expr s, Expr t, Budget *budget)
     // 3. Time-shift exponential factors: exp(-a*s) * G(s) -> heaviside(t - a) * g(t - a).
     for (Expr form : {F, c.expand(F), c.simplify(F)}) {
         if (tryTimeShiftIlaplace(c, form, s, t, budget, cand, 0)) {
-            out.status = LaplaceResult::Status::ProvedSymbolic;
+            out.status = CasStatus::Proved;
             out.expr = c.simplify(cand);
             return out;
         }

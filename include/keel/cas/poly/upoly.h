@@ -4,9 +4,12 @@
 #include "keel/cas/core/budget.h"
 #include "keel/core.h"
 #include "keel/error.h"
+#include "keel/result.h"
 #include "keel/string.h"
 
 namespace keel::cas {
+
+struct UPolyDivMod;
 
 // Dense ascending univariate polynomial over Q (exact arithmetic).
 class UPoly {
@@ -52,12 +55,15 @@ public:
     [[nodiscard]] friend UPoly operator*(const Rational& k, const UPoly& a);
     [[nodiscard]] UPoly operator-() const;
 
-    static void div_mod(const UPoly& a, const UPoly& b, UPoly& q, UPoly& r);
-    [[nodiscard]] static Error checked_div_mod(const UPoly& a, const UPoly& b, UPoly& q, UPoly& r);
+    [[nodiscard]] UPoly clone(Allocator* alloc = nullptr) const {
+        return UPoly(m_c.as_ref(), alloc);
+    }
+
+    [[nodiscard]] static Result<UPolyDivMod> div_mod(const UPoly& a, const UPoly& b);
 
     [[nodiscard]] friend UPoly operator%(const UPoly& a, const UPoly& b);
 
-    [[nodiscard]] static UPoly inv_mod(const UPoly& u, const UPoly& m);
+    [[nodiscard]] static Result<UPoly> inv_mod(const UPoly& u, const UPoly& m);
 
     [[nodiscard]] UPoly derivative() const;
     [[nodiscard]] UPoly pow_u64(u64 n) const;
@@ -78,6 +84,11 @@ private:
     void trim();
 
     Array<Rational> m_c;
+};
+
+struct UPolyDivMod {
+    UPoly q{};
+    UPoly r{};
 };
 
 } // namespace keel::cas

@@ -106,7 +106,7 @@ UPoly interpolateRational(const keel::Array<Rational> &xs,
 UPoly pmod(const UPoly &a, const UPoly &b)
 {
     UPoly q, r;
-    UPoly::div_mod(a, b, q, r);
+    detail::upoly_div_mod_into(a, b, q, r);
     return r;
 }
 
@@ -125,11 +125,11 @@ keel::Array<UPoly> partialFractions(const UPoly &N,
         UPoly prod(R1());
         for (keel::usize j = idx + 1; j < Ps.size(); ++j)
             prod = prod * Ps[j];
-        const UPoly inv = UPoly::inv_mod(prod % Ps[idx], Ps[idx]);
+        const UPoly inv = detail::upoly_inv_mod_unwrap(prod % Ps[idx], Ps[idx]);
         const UPoly bi = pmod(rem * inv, Ps[idx]);
         Bs.push_back(bi);
         UPoly q, r;
-        UPoly::div_mod(rem - bi * prod, Ps[idx], q, r);
+        detail::upoly_div_mod_into(rem - bi * prod, Ps[idx], q, r);
         KEEL_CAS_ASSERT(r.is_zero());
         rem = q;
     }
@@ -143,9 +143,9 @@ void fracAdd(UPoly &n1, UPoly &d1, const UPoly &n2, const UPoly &d2)
     const UPoly g = UPoly::gcd(n1, d1);
     if (!g.is_const()) {
         UPoly q, r;
-        UPoly::div_mod(n1, g, q, r);
+        detail::upoly_div_mod_into(n1, g, q, r);
         n1 = q;
-        UPoly::div_mod(d1, g, q, r);
+        detail::upoly_div_mod_into(d1, g, q, r);
         d1 = q;
     }
 }
@@ -170,7 +170,7 @@ bool smallDivisors(const BigInt &n, keel::Array<BigInt> &out)
         keel::i32 e = 0;
         while (true) {
             BigInt q, r;
-            BigInt::div_mod(m, p, q, r);
+            detail::bigint_div_mod_into(m, p, q, r);
             if (r.is_zero()) {
                 m = q;
                 ++e;
@@ -211,7 +211,7 @@ bool findOneRationalRoot(const UPoly &F, Rational &root, bool &ok)
     keel::Array<BigInt> ic;
     for (const Rational &c : F.coeffs()) {
         BigInt q, r;
-        BigInt::div_mod(L, c.den(), q, r);
+        detail::bigint_div_mod_into(L, c.den(), q, r);
         ic.push_back(c.num() * q);
     }
     keel::Array<BigInt> ps, qs;
@@ -268,7 +268,7 @@ bool integrateSplitting(const UPoly &A, const UPoly &F,
         }
         roots.push_back(rt);
         UPoly q, r;
-        UPoly::div_mod(rest, UPoly(keel::Array<Rational>{Rational(-rt), R1()}), q, r);
+        detail::upoly_div_mod_into(rest, UPoly(keel::Array<Rational>{Rational(-rt), R1()}), q, r);
         KEEL_CAS_ASSERT(r.is_zero());
         rest = q;
     }
@@ -451,10 +451,10 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
         const UPoly g = UPoly::gcd(leftN, leftD);
         if (!g.is_const()) {
             UPoly q, r;
-            UPoly::div_mod(leftN, g, q, r);
+            detail::upoly_div_mod_into(leftN, g, q, r);
             KEEL_CAS_ASSERT(r.is_zero());
             leftN = q;
-            UPoly::div_mod(leftD, g, q, r);
+            detail::upoly_div_mod_into(leftD, g, q, r);
             KEEL_CAS_ASSERT(r.is_zero());
             leftD = q;
         }
@@ -632,7 +632,9 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
                             keel::as<keel::i64>(k) * pw / x0r))));
                     pw = pw * x0r;
                 }
-                const UPoly q3 = ring.mul(tEl, ring.mul(du, ring.inv(u)));
+                auto inv_u = ring.inv(u);
+                if (inv_u.is_err()) continue;
+                const UPoly q3 = ring.mul(tEl, ring.mul(du, inv_u.value()));
                 const Rational tTrace = fieldTrace(q3, s);
                 xs.push_back(x0r);
                 qs.push_back(qv);
@@ -723,8 +725,13 @@ bool integrateSquarefree(Ctx &c, Expr var, const UPoly &A, const UPoly &F,
                 const UPoly s1({Rational(-cp), Rational(keel::i64{-1})});
                 const UPoly tEl2 = ring.reduce(
                     UPoly(keel::Array<Rational>{R0(), R1()}));
+                auto inv_tEl2 = ring.inv(tEl2);
+                if (inv_tEl2.is_err()) {
+                    reason.assign("degree 3 factor: singular rho");
+                    return false;
+                }
                 const UPoly s2 = ring.mul(UPoly(Rational(-cs)),
-                                           ring.inv(tEl2));
+                                           inv_tEl2.value());
                 const UPoly half(Rational(keel::i64{1}, BigInt(2)));
                 const UPoly quarter(Rational(keel::i64{1}, BigInt(4)));
                 const UPoly four(Rational(keel::i64{4}));
@@ -975,7 +982,7 @@ HermiteResult hermite_reduce(const UPoly &N0, const UPoly &D0)
 
     // Polynomial part: its antiderivative joins the rational part.
     UPoly pq, pr;
-    UPoly::div_mod(N0, D0, pq, pr);
+    detail::upoly_div_mod_into(N0, D0, pq, pr);
     out.rn = polyIntegral(pq);
     if (pr.is_zero()) {
         out.gn = UPoly();
@@ -1004,7 +1011,7 @@ HermiteResult hermite_reduce(const UPoly &N0, const UPoly &D0)
         UPoly B = Bs[idx];
         for (keel::i32 j = mult; j >= 1; --j) {
             UPoly q, r;
-            UPoly::div_mod(B, F, q, r);
+            detail::upoly_div_mod_into(B, F, q, r);
             A[keel::as<keel::usize>(j)] = r;
             B = q;
         }
@@ -1014,7 +1021,7 @@ HermiteResult hermite_reduce(const UPoly &N0, const UPoly &D0)
             // C = -A[j] * inv((j-1) * F' mod F) mod F.
             const UPoly coef = dF * Rational(keel::as<keel::i64>(j - 1));
             const UPoly C = pmod(A[keel::as<keel::usize>(j)] * Rational(keel::i64{-1}) *
-                                     UPoly::inv_mod(coef % F, F),
+                                     detail::upoly_inv_mod_unwrap(coef % F, F),
                                  F);
 
             const UPoly Fjm1 = F.pow_u64(keel::as<keel::u64>(j - 1));
@@ -1025,14 +1032,14 @@ HermiteResult hermite_reduce(const UPoly &N0, const UPoly &D0)
                               (C.derivative() * F -
                                Rational(keel::as<keel::i64>(j - 1)) * C * dF);
             UPoly q, r;
-            UPoly::div_mod(rhs, F, q, r);
+            detail::upoly_div_mod_into(rhs, F, q, r);
             KEEL_CAS_ASSERT(r.is_zero());
             A[keel::as<keel::usize>(j - 1)] = A[keel::as<keel::usize>(j - 1)] + q;
         }
 
         // g += A[1] * (S / F).
         UPoly q, r;
-        UPoly::div_mod(out.s, F, q, r);
+        detail::upoly_div_mod_into(out.s, F, q, r);
         out.gn = out.gn + A[1] * q;
     }
     return out;
@@ -1215,7 +1222,7 @@ static RationalIntegral integrateLogRational(Ctx &c, Expr f, Expr var,
     }
     (void)ok;
     out.antideriv = F;
-    out.status = RationalIntegral::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     return out;
 }
 
@@ -1265,7 +1272,7 @@ static RationalIntegral integrateExpRational(Ctx &c, Expr f, Expr var,
         }
     }
     out.antideriv = F;
-    out.status = RationalIntegral::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     return out;
 }
 
@@ -1490,7 +1497,7 @@ static RationalIntegral integrateRadicalRational(Ctx &c, Expr f, Expr var,
         return out;
     }
     out.antideriv = F;
-    out.status = RationalIntegral::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     return out;
 }
 
@@ -1535,7 +1542,7 @@ static RationalIntegral integrateTanRational(Ctx &c, Expr f, Expr var,
         }
     }
     out.antideriv = F;
-    out.status = RationalIntegral::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     return out;
 }
 
@@ -1580,7 +1587,7 @@ RationalIntegral integrate_rational(Ctx &c, Expr f, Expr var, Budget *budget)
         return out;
     }
     if (N.is_zero()) {
-        out.status = RationalIntegral::Status::ProvedSymbolic;
+        out.status = CasStatus::Proved;
         out.antideriv = c.zero();
         return out;
     }
@@ -1656,12 +1663,12 @@ RationalIntegral integrate_rational(Ctx &c, Expr f, Expr var, Budget *budget)
     // carry their own gates).
     if (tier2a_form_check(c, out.antideriv, f, var) == Tier2aStatus::Mismatch) {
         out.antideriv = Expr();
-        out.status = RationalIntegral::Status::Unevaluated;
+        out.status = CasStatus::Unevaluated;
         out.reason.assign("internal interval form check failed");
         return out;
     }
 
-    out.status = RationalIntegral::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     out.reason.clear();
     return out;
 }
@@ -2041,7 +2048,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                 const Expr F = c.add({elemPart, erfPart});
                 if (certifySpecialIntegral(c, F, f, var)) {
                     out.antideriv = F;
-                    out.status = RationalIntegral::Status::ProvedSymbolic;
+                    out.status = CasStatus::Proved;
                     return out;
                 }
             }
@@ -2135,7 +2142,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                             if (certifySpecialIntegral(c, F, f, var)) {
                                 out.antideriv = F;
                                 out.status =
-                                    RationalIntegral::Status::ProvedSymbolic;
+                                    CasStatus::Proved;
                                 return out;
                             }
                         }
@@ -2187,7 +2194,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                         if (certifySpecialIntegral(c, F, f, var)) {
                             out.antideriv = F;
                             out.status =
-                                RationalIntegral::Status::ProvedSymbolic;
+                                CasStatus::Proved;
                             return out;
                         }
                     }
@@ -2222,7 +2229,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                      c.func("li", logArg)});
                 if (certifySpecialIntegral(c, F, f, var)) {
                     out.antideriv = F;
-                    out.status = RationalIntegral::Status::ProvedSymbolic;
+                    out.status = CasStatus::Proved;
                     return out;
                 }
             }
@@ -2252,7 +2259,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                 const Expr F = pieces.empty() ? c.zero() : c.add(pieces);
                 if (certifySpecialIntegral(c, F, f, var)) {
                     out.antideriv = F;
-                    out.status = RationalIntegral::Status::ProvedSymbolic;
+                    out.status = CasStatus::Proved;
                     return out;
                 }
             }
@@ -2390,7 +2397,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                             if (certifySpecialIntegral(c, F, f, var)) {
                                 out.antideriv = c.simplify(F);
                                 out.status =
-                                    RationalIntegral::Status::ProvedSymbolic;
+                                    CasStatus::Proved;
                                 return out;
                             }
                         }
@@ -2493,7 +2500,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                                       c.mul({cPoly[0], intCosQ})});
                 if (certifySpecialIntegral(c, F, f, var)) {
                     out.antideriv = F;
-                    out.status = RationalIntegral::Status::ProvedSymbolic;
+                    out.status = CasStatus::Proved;
                     return out;
                 }
             }
@@ -2530,7 +2537,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                             c.simplify(c.neg(c.mul({q, c.func("dilog", uCand)})));
                         if (certifySpecialIntegral(c, F, f, var)) {
                             out.antideriv = F;
-                            out.status = RationalIntegral::Status::ProvedSymbolic;
+                            out.status = CasStatus::Proved;
                             return out;
                         }
                     }
@@ -2576,7 +2583,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                             poleK, numExpr, var, budget, F) &&
                         certifySpecialIntegral(c, F, f, var)) {
                         out.antideriv = c.simplify(F);
-                        out.status = RationalIntegral::Status::ProvedSymbolic;
+                        out.status = CasStatus::Proved;
                         return out;
                     }
                 }
@@ -2589,8 +2596,8 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                     const UPoly gnd = UPoly::gcd(N, D);
                     if (gnd.deg() >= 1) {
                         UPoly qN, rN, qD, rD;
-                        UPoly::div_mod(N, gnd, qN, rN);
-                        UPoly::div_mod(D, gnd, qD, rD);
+                        detail::upoly_div_mod_into(N, gnd, qN, rN);
+                        detail::upoly_div_mod_into(D, gnd, qD, rD);
                         N = qN;
                         D = qD;
                     }
@@ -2599,7 +2606,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                     dMonic.make_monic();
                     N = N * UPoly({Rational(keel::i64{1}) / dLc});
                     UPoly qPoly, rPoly;
-                    UPoly::div_mod(N, dMonic, qPoly, rPoly);
+                    detail::upoly_div_mod_into(N, dMonic, qPoly, rPoly);
 
                     keel::Array<UPoly> irreds = factor_over_q(dMonic, budget);
                     struct LinFactor
@@ -2646,7 +2653,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                                 if (i != j)
                                     mj = mj * lfs[i].linPow;
                             }
-                            const UPoly invMj = UPoly::inv_mod(
+                            const UPoly invMj = detail::upoly_inv_mod_unwrap(
                                 mj % lfs[j].linPow, lfs[j].linPow);
                             const UPoly pj = (rPoly * invMj) % lfs[j].linPow;
                             if (pj.is_zero())
@@ -2672,7 +2679,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                             if (certifySpecialIntegral(c, F, f, var)) {
                                 out.antideriv = c.simplify(F);
                                 out.status =
-                                    RationalIntegral::Status::ProvedSymbolic;
+                                    CasStatus::Proved;
                                 return out;
                             }
                         }
@@ -2754,7 +2761,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                         const Expr F = c.add({f1, f0});
                         if (certifySpecialIntegral(c, F, f, var)) {
                             out.antideriv = F;
-                            out.status = RationalIntegral::Status::ProvedSymbolic;
+                            out.status = CasStatus::Proved;
                             return out;
                         }
                     }
@@ -2823,7 +2830,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                         const Expr F = c.mul({cPart, core});
                         if (certifySpecialIntegral(c, F, f, var)) {
                             out.antideriv = F;
-                            out.status = RationalIntegral::Status::ProvedSymbolic;
+                            out.status = CasStatus::Proved;
                             return out;
                         }
                     } else if (c.is_zero(diffDown)) {
@@ -2840,7 +2847,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                         const Expr F = c.mul({cPart, core});
                         if (certifySpecialIntegral(c, F, f, var)) {
                             out.antideriv = F;
-                            out.status = RationalIntegral::Status::ProvedSymbolic;
+                            out.status = CasStatus::Proved;
                             return out;
                         }
                     }
@@ -2976,7 +2983,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                         if (certifySpecialIntegral(c, F, f, var) ||
                             certifySpecialIntegral(c, F, fCanon, var)) {
                             out.antideriv = F;
-                            out.status = RationalIntegral::Status::ProvedSymbolic;
+                            out.status = CasStatus::Proved;
                             return out;
                         }
                     }
@@ -3018,7 +3025,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                         c.simplify(c.mul({q, c.func("polylog", sNext, uArg)}));
                     if (certifySpecialIntegral(c, F, f, var)) {
                         out.antideriv = F;
-                        out.status = RationalIntegral::Status::ProvedSymbolic;
+                        out.status = CasStatus::Proved;
                         return out;
                     }
                 }
@@ -3050,7 +3057,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                                      c.mul({uCoeffs[1], nP1}));
                 if (certifySpecialIntegral(c, F, f, var)) {
                     out.antideriv = F;
-                    out.status = RationalIntegral::Status::ProvedSymbolic;
+                    out.status = CasStatus::Proved;
                     return out;
                 }
             }
@@ -3102,7 +3109,7 @@ RationalIntegral integrateSpecialFunctions(Ctx &c, Expr f, Expr var,
                           denom);
                 if (certifySpecialIntegral(c, F, f, var)) {
                     out.antideriv = F;
-                    out.status = RationalIntegral::Status::ProvedSymbolic;
+                    out.status = CasStatus::Proved;
                     return out;
                 }
             }
@@ -3122,16 +3129,16 @@ RationalIntegral integrate(Ctx &c, Expr f, Expr var, Budget *budget)
 
     if (!f.is_null() && !var.is_null() && !mentionsVar(c, f, var)) {
         out.antideriv = c.mul({f, var});
-        out.status = RationalIntegral::Status::ProvedSymbolic;
+        out.status = CasStatus::Proved;
         return out;
     }
 
     // 1. AOT Rubi rule engine fast-path (`rubiApply`).
     const Expr F_rubi =
-        detail::expr_or_null(rubi::rubi_apply(rubi::slice_tables(), c, f, var, budget));
+        detail::expr_or_null(rubi::rubi_apply(c, rubi::slice_tables(), f, var, budget));
     if (!F_rubi.is_null()) {
         out.antideriv = F_rubi;
-        out.status = RationalIntegral::Status::ProvedSymbolic;
+        out.status = CasStatus::Proved;
         return out;
     }
     if (budget && !budget->is_ok()) {
@@ -3165,7 +3172,7 @@ RationalIntegral integrate(Ctx &c, Expr f, Expr var, Budget *budget)
             if (!inner.is_proved())
                 return inner;
             out.antideriv = c.mul({c.mul(constFactors), inner.antideriv});
-            out.status = RationalIntegral::Status::ProvedSymbolic;
+            out.status = CasStatus::Proved;
             return out;
         }
     }
@@ -3189,7 +3196,7 @@ RationalIntegral integrate(Ctx &c, Expr f, Expr var, Budget *budget)
             pieces.push_back(part.antideriv);
         }
         out.antideriv = c.add(pieces);
-        out.status = RationalIntegral::Status::ProvedSymbolic;
+        out.status = CasStatus::Proved;
         return out;
     }
 
@@ -3611,8 +3618,8 @@ bool contourFourierTerm(Ctx &c, Expr f, Expr var, Budget *budget, Expr &valOut)
         const UPoly gnd = UPoly::gcd(N, D);
         if (gnd.deg() >= 1) {
             UPoly qN, rN, qD, rD;
-            UPoly::div_mod(N, gnd, qN, rN);
-            UPoly::div_mod(D, gnd, qD, rD);
+            detail::upoly_div_mod_into(N, gnd, qN, rN);
+            detail::upoly_div_mod_into(D, gnd, qD, rD);
             N = qN;
             D = qD;
         }
@@ -3627,7 +3634,7 @@ bool contourFourierTerm(Ctx &c, Expr f, Expr var, Budget *budget, Expr &valOut)
         if (isSin && D.coeff(0).is_zero()) {
             const UPoly xPoly({Rational(keel::i64{0}), Rational(keel::i64{1})});
             UPoly dTilde, rX;
-            UPoly::div_mod(D, xPoly, dTilde, rX);
+            detail::upoly_div_mod_into(D, xPoly, dTilde, rX);
             if (dTilde.coeff(0).is_zero())
                 return false; // double pole at 0: sin(wx)/x^2 diverges
             const Rational c0 = N.coeff(0) / dTilde.coeff(0);
@@ -3637,7 +3644,7 @@ bool contourFourierTerm(Ctx &c, Expr f, Expr var, Budget *budget, Expr &valOut)
                  c.symbol("pi")}));
             const UPoly remNum = N - (dTilde * UPoly({c0}));
             UPoly nNext, rNext;
-            UPoly::div_mod(remNum, xPoly, nNext, rNext);
+            detail::upoly_div_mod_into(remNum, xPoly, nNext, rNext);
             N = nNext;
             D = dTilde;
         }
@@ -3695,7 +3702,7 @@ bool contourFourierTerm(Ctx &c, Expr f, Expr var, Budget *budget, Expr &valOut)
                 if (i != j)
                     mj = mj * qfs[i].qPow;
             }
-            const UPoly invMj = UPoly::inv_mod(mj % qfs[j].qPow, qfs[j].qPow);
+            const UPoly invMj = detail::upoly_inv_mod_unwrap(mj % qfs[j].qPow, qfs[j].qPow);
             UPoly pj = (N * invMj) % qfs[j].qPow;
 
             const Rational bCoeff = qfs[j].q.coeff(1);
@@ -3712,7 +3719,7 @@ bool contourFourierTerm(Ctx &c, Expr f, Expr var, Budget *budget, Expr &valOut)
             UPoly cur = pj;
             for (keel::i32 k = qfs[j].mult; k >= 1 && !cur.is_zero(); --k) {
                 UPoly quot, rem;
-                UPoly::div_mod(cur, qfs[j].q, quot, rem);
+                detail::upoly_div_mod_into(cur, qfs[j].q, quot, rem);
                 cur = quot;
                 if (rem.is_zero())
                     continue;
@@ -4708,7 +4715,7 @@ bool tryEulerGammaBetaDefiniteIntegral(Ctx &c, Expr f, Expr var, Expr a, Expr b,
     if (tryEllipticDefiniteTerm(c, f, var, intervalKind, ellDirect)) {
         out.value = c.simplify(
             orientSign > 0 ? ellDirect : c.neg(ellDirect));
-        out.status = DefiniteIntegral::Status::ProvedSymbolic;
+        out.status = CasStatus::Proved;
         return true;
     }
 
@@ -4730,7 +4737,7 @@ bool tryEulerGammaBetaDefiniteIntegral(Ctx &c, Expr f, Expr var, Expr a, Expr b,
         if (!tryEulerGammaBetaTerm(c, t, var, intervalKind, val, isDiv) &&
             !tryEllipticDefiniteTerm(c, t, var, intervalKind, val)) {
             if (isDiv && terms.size() == 1) {
-                out.status = DefiniteIntegral::Status::Divergent;
+                out.status = CasStatus::Divergent;
                 out.reason.assign("divergent Euler Gamma/Beta integral");
                 return true;
             }
@@ -4742,7 +4749,7 @@ bool tryEulerGammaBetaDefiniteIntegral(Ctx &c, Expr f, Expr var, Expr a, Expr b,
         pieceVals.size() == 1 ? pieceVals[0] : c.add(pieceVals);
     out.value = c.simplify(
         orientSign > 0 ? total : c.neg(total));
-    out.status = DefiniteIntegral::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     return true;
 }
 
@@ -4763,7 +4770,7 @@ DefiniteIntegral definite_integrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
     const bool aIsInf = isInfBound(c, a, aInfDir);
     const bool bIsInf = isInfBound(c, b, bInfDir);
     if (!aIsInf && !bIsInf && a == b) {
-        out.status = DefiniteIntegral::Status::ProvedSymbolic;
+        out.status = CasStatus::Proved;
         out.value = c.zero();
         return out;
     }
@@ -4809,7 +4816,7 @@ DefiniteIntegral definite_integrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
                         if (limPole.is_proved())
                             continue; // removable singularity
                     }
-                    out.status = DefiniteIntegral::Status::Divergent;
+                    out.status = CasStatus::Divergent;
                     out.reason.assign("divergent interior pole on integration interval");
                     return out;
                 }
@@ -4847,8 +4854,8 @@ DefiniteIntegral definite_integrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
                 if (okTan) {
                     const LimitResult limPi =
                         limit_one_sided(c, f, var, c.symbol("pi"), -1, budget);
-                    if (limPi.status == LimitResult::Status::Divergent) {
-                        out.status = DefiniteIntegral::Status::Divergent;
+                    if (limPi.status == CasStatus::Divergent) {
+                        out.status = CasStatus::Divergent;
                         out.reason.assign("divergent trigonometric pole at pi");
                         return out;
                     }
@@ -4860,7 +4867,7 @@ DefiniteIntegral definite_integrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
                     const Expr loT = isFullPeriods ? c.neg(infSym) : c.zero();
                     const DefiniteIntegral sub =
                         definite_integrate(c, gJac, tSym, loT, infSym, budget);
-                    if (sub.status == DefiniteIntegral::Status::Divergent)
+                    if (sub.status == CasStatus::Divergent)
                         return sub;
                     if (sub.is_proved()) {
                         const keel::i64 factor =
@@ -4870,7 +4877,7 @@ DefiniteIntegral definite_integrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
                         out.antideriv = indef.antideriv;
                         out.value = c.simplify(
                             c.mul({c.number(factor), sub.value}));
-                        out.status = DefiniteIntegral::Status::ProvedSymbolic;
+                        out.status = CasStatus::Proved;
                         return out;
                     }
                 }
@@ -4911,7 +4918,7 @@ DefiniteIntegral definite_integrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
                             : Rational(keel::as<keel::i64>(orientSign),
                                        BigInt(2));
                     out.value = c.simplify(c.mul({c.number(scale), val}));
-                    out.status = DefiniteIntegral::Status::ProvedSymbolic;
+                    out.status = CasStatus::Proved;
                     return out;
                 }
             }
@@ -4935,14 +4942,14 @@ DefiniteIntegral definite_integrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
             return limit_at_infinity(c, indef.antideriv, var, infDir, budget);
         const Expr fReal = realizeLogAbsAtEndpoint(c, indef.antideriv, var, bound);
         LimitResult lim1 = limit_one_sided(c, fReal, var, bound, approachDir, budget);
-        if (lim1.status != LimitResult::Status::Unevaluated)
+        if (lim1.status != CasStatus::Unevaluated)
             return lim1;
         return limit(c, fReal, var, bound, budget);
     };
 
     const LimitResult limB = evalEndpoint(b, bIsInf, bInfDir, dirB);
-    if (limB.status == LimitResult::Status::Divergent) {
-        out.status = DefiniteIntegral::Status::Divergent;
+    if (limB.status == CasStatus::Divergent) {
+        out.status = CasStatus::Divergent;
         out.reason.assign("divergent at upper integration bound");
         return out;
     }
@@ -4958,8 +4965,8 @@ DefiniteIntegral definite_integrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
     }
 
     const LimitResult limA = evalEndpoint(a, aIsInf, aInfDir, dirA);
-    if (limA.status == LimitResult::Status::Divergent) {
-        out.status = DefiniteIntegral::Status::Divergent;
+    if (limA.status == CasStatus::Divergent) {
+        out.status = CasStatus::Divergent;
         out.reason.assign("divergent at lower integration bound");
         return out;
     }
@@ -5012,7 +5019,7 @@ DefiniteIntegral definite_integrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
     }
 
     out.value = c.simplify(c.add(jumpTerms));
-    out.status = DefiniteIntegral::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     return out;
 }
 
@@ -5067,7 +5074,7 @@ RationalIntegral integrate_multi(Ctx &c, Expr f, keel::ArrayRef<Expr> vars,
     }
 
     out.antideriv = cur;
-    out.status = RationalIntegral::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     return out;
 }
 
@@ -5106,7 +5113,7 @@ DefiniteIntegral definite_integrate_multi(
 
     out.value = cur;
     out.antideriv = lastF;
-    out.status = DefiniteIntegral::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     return out;
 }
 
@@ -5307,7 +5314,7 @@ DefiniteIntegral line_integral_vector(Ctx &c, keel::ArrayRef<Expr> field,
     const DefiniteIntegral direct =
         definite_integrate(c, integrand, t, a, b, budget);
     if (direct.is_proved() ||
-        direct.status == DefiniteIntegral::Status::Divergent) {
+        direct.status == CasStatus::Divergent) {
         return direct;
     }
 
@@ -5321,7 +5328,7 @@ DefiniteIntegral line_integral_vector(Ctx &c, keel::ArrayRef<Expr> field,
         if (limB.is_proved() && limA.is_proved()) {
             out.antideriv = phiT;
             out.value = c.simplify(c.add({limB.value, c.neg(limA.value)}));
-            out.status = DefiniteIntegral::Status::ProvedSymbolic;
+            out.status = CasStatus::Proved;
             return out;
         }
     }
@@ -5620,8 +5627,9 @@ IntegralTheoremResult verify_green_theorem(
         return out;
     }
     out.rhs = c.simplify(rhsInt.value);
-    out.is_proved = exprEqualSymbolic(c, out.lhs, out.rhs);
-    if (!out.is_proved)
+    const bool eq = exprEqualSymbolic(c, out.lhs, out.rhs);
+    out.status = eq ? CasStatus::Proved : CasStatus::Unevaluated;
+    if (!eq)
         out.reason.assign("Green's theorem boundary and area integrals do not match");
     return out;
 }
@@ -5670,8 +5678,9 @@ IntegralTheoremResult verify_stokes_theorem(
         return out;
     }
     out.rhs = c.simplify(rhsInt.value);
-    out.is_proved = exprEqualSymbolic(c, out.lhs, out.rhs);
-    if (!out.is_proved)
+    const bool eq = exprEqualSymbolic(c, out.lhs, out.rhs);
+    out.status = eq ? CasStatus::Proved : CasStatus::Unevaluated;
+    if (!eq)
         out.reason.assign("Stokes' theorem circulation and curl-flux integrals do not match");
     return out;
 }
@@ -5750,8 +5759,9 @@ IntegralTheoremResult verify_gauss_divergence_theorem(
         return out;
     }
     out.rhs = c.simplify(rhsInt.value);
-    out.is_proved = exprEqualSymbolic(c, out.lhs, out.rhs);
-    if (!out.is_proved)
+    const bool eq = exprEqualSymbolic(c, out.lhs, out.rhs);
+    out.status = eq ? CasStatus::Proved : CasStatus::Unevaluated;
+    if (!eq)
         out.reason.assign("Gauss's theorem boundary flux and volume divergence integrals do not match");
     return out;
 }

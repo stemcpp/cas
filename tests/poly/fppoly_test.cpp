@@ -42,14 +42,12 @@ void verifyFactorization(const FpPoly &f, keel::ArrayRef<FpPoly> factors)
         FpPoly s = f;
         const FpPoly g = FpPoly::gcd(f, f.derivative());
         if (!g.is_one() && !g.is_zero()) {
-            FpPoly q, r;
-            FpPoly::div_mod(f, g, q, r);
-            s = q;
+            const auto dm = FpPoly::div_mod(f, g);
+            s = dm.value().q;
         }
         // factor() output is monic: compare against the monic associate.
-        FpPoly q, r;
-        FpPoly::div_mod(s, FpPoly::constant(f.p(), s.lc()), q, r);
-        return q;
+        const auto dm = FpPoly::div_mod(s, FpPoly::constant(f.p(), s.lc()));
+        return dm.value().q;
     }();
     ASSERT_EQ(prod, sf);
 }
@@ -75,10 +73,13 @@ TEST(FpPolyBasics, Arithmetic)
 TEST(FpPolyBasics, DivisionAndGcd)
 {
     const keel::u64 p = 101;
-    FpPoly q, r;
-    FpPoly::div_mod(P(p, {1, 2, 3}), P(p, {5, 1}), q, r);
+    const auto dm = FpPoly::div_mod(P(p, {1, 2, 3}), P(p, {5, 1}));
+    ASSERT_TRUE(dm.is_ok());
+    const FpPoly &q = dm.value().q;
+    const FpPoly &r = dm.value().r;
     EXPECT_EQ(q * P(p, {5, 1}) + r, P(p, {1, 2, 3}));
     EXPECT_TRUE(r.is_zero() || r.deg() < 1);
+    EXPECT_TRUE(FpPoly::div_mod(P(p, {1, 2, 3}), FpPoly()).is_err());
     // gcd(2+x, 4+2x) = 1 + x/... monic gcd of (x+2) and 2(x+2) is (x+2).
     EXPECT_EQ(FpPoly::gcd(P(p, {2, 1}), P(p, {4, 2})), P(p, {2, 1}));
 }
@@ -98,9 +99,9 @@ TEST(FpPolyFixed, ExtGcdIdentity)
         const FpPoly a(p, std::move(ca)), b(p, std::move(cb));
         if (FpPoly::gcd(a, b).deg() != 0)
             continue; // need coprime
-        FpPoly s, t;
-        FpPoly::ext_gcd(a, b, s, t);
-        ASSERT_TRUE((s * a + t * b).is_one()) << "extGcd identity broken";
+        const auto eg = FpPoly::ext_gcd(a, b);
+        ASSERT_TRUE(eg.is_ok());
+        ASSERT_TRUE((eg.value().s * a + eg.value().t * b).is_one()) << "extGcd identity broken";
     }
 }
 

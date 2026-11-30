@@ -864,7 +864,7 @@ OdeResult dsolve1(Ctx &c, Expr rhs, Expr x, Expr y, Budget *budget)
         if (r.is_proved()) {
             const Expr cand = c.simplify(c.add({r.antideriv, C1}));
             if (verifyOde1(c, cand, rhs, x, y)) {
-                out.status = OdeResult::Status::Proved;
+                out.status = CasStatus::Proved;
                 out.y = cand;
                 return out;
             }
@@ -876,7 +876,7 @@ OdeResult dsolve1(Ctx &c, Expr rhs, Expr x, Expr y, Budget *budget)
         Expr cand;
         if (tryLinearOde1(c, rhs, x, y, C1, budget, cand) &&
             verifyOde1(c, cand, rhs, x, y)) {
-            out.status = OdeResult::Status::Proved;
+            out.status = CasStatus::Proved;
             out.y = cand;
             return out;
         }
@@ -887,7 +887,7 @@ OdeResult dsolve1(Ctx &c, Expr rhs, Expr x, Expr y, Budget *budget)
         Expr cand;
         if (trySeparableOde1(c, rhs, x, y, C1, budget, cand) &&
             verifyOde1(c, cand, rhs, x, y)) {
-            out.status = OdeResult::Status::Proved;
+            out.status = CasStatus::Proved;
             out.y = cand;
             return out;
         }
@@ -898,7 +898,7 @@ OdeResult dsolve1(Ctx &c, Expr rhs, Expr x, Expr y, Budget *budget)
         Expr cand;
         if (tryBernoulliOde1(c, rhs, x, y, C1, budget, cand) &&
             verifyOde1(c, cand, rhs, x, y)) {
-            out.status = OdeResult::Status::Proved;
+            out.status = CasStatus::Proved;
             out.y = cand;
             return out;
         }
@@ -909,7 +909,7 @@ OdeResult dsolve1(Ctx &c, Expr rhs, Expr x, Expr y, Budget *budget)
         Expr cand;
         if (tryHomogeneousOde1(c, rhs, x, y, C1, budget, cand) &&
             verifyOde1(c, cand, rhs, x, y)) {
-            out.status = OdeResult::Status::Proved;
+            out.status = CasStatus::Proved;
             out.y = cand;
             return out;
         }
@@ -920,7 +920,7 @@ OdeResult dsolve1(Ctx &c, Expr rhs, Expr x, Expr y, Budget *budget)
         Expr cand;
         if (tryExactOde1(c, rhs, x, y, C1, budget, cand) &&
             verifyOde1(c, cand, rhs, x, y)) {
-            out.status = OdeResult::Status::Proved;
+            out.status = CasStatus::Proved;
             out.y = cand;
             return out;
         }
@@ -931,7 +931,7 @@ OdeResult dsolve1(Ctx &c, Expr rhs, Expr x, Expr y, Budget *budget)
         Expr cand;
         if (tryRiccatiOde1(c, rhs, x, y, C1, budget, cand) &&
             verifyOde1(c, cand, rhs, x, y)) {
-            out.status = OdeResult::Status::Proved;
+            out.status = CasStatus::Proved;
             out.y = cand;
             return out;
         }
@@ -963,7 +963,7 @@ OdeResult dsolve1_riccati(Ctx &c, Expr rhs, Expr x, Expr y, Expr yPart,
     if (!yPart.is_null()) {
         if (solveRiccatiWithParticular(c, rhs, q1, q2, yPart, x, y, C1, budget,
                                        cand)) {
-            out.status = OdeResult::Status::Proved;
+            out.status = CasStatus::Proved;
             out.y = cand;
             return out;
         }
@@ -971,7 +971,7 @@ OdeResult dsolve1_riccati(Ctx &c, Expr rhs, Expr x, Expr y, Expr yPart,
         return out;
     }
     if (tryRiccatiOde1(c, rhs, x, y, C1, budget, cand)) {
-        out.status = OdeResult::Status::Proved;
+        out.status = CasStatus::Proved;
         out.y = cand;
         return out;
     }
@@ -1016,7 +1016,7 @@ ClairautResult dsolve1_clairaut(Ctx &c, Expr gOfP, Expr x, Expr p,
         return out;
     }
     out.general = yGen;
-    out.status = ClairautResult::Status::Proved;
+    out.status = CasStatus::Proved;
 
     // Singular envelope solution: x + g'(p) = 0
     const Expr dg = c.diff(gOfP, p);
@@ -1058,7 +1058,7 @@ OdeResult dsolve1_ivp(Ctx &c, Expr rhs, Expr x, Expr y, Expr x0, Expr y0,
                 c.simplify(c.add({c.subs(yPart, x, x0), c.neg(y0)}));
             if (c.is_zero(checkIC) && verifyOde1(c, yPart, rhs, x, y)) {
                 OdeResult out;
-                out.status = OdeResult::Status::Proved;
+                out.status = CasStatus::Proved;
                 out.y = yPart;
                 return out;
             }
@@ -1142,7 +1142,7 @@ OdeResult dsolve2_linear(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
     const Expr yh = c.simplify(c.add({c.mul({C1, y1}), c.mul({C2, y2})}));
     if (isZeroSimp(c, f)) {
         if (verifyOde2(c, yh, a, b, d, f, x)) {
-            out.status = OdeResult::Status::Proved;
+            out.status = CasStatus::Proved;
             out.y = yh;
             return out;
         }
@@ -1182,7 +1182,7 @@ OdeResult dsolve2_linear(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
 
     const Expr yTotal = c.simplify(c.add({yh, yp}));
     if (verifyOde2(c, yTotal, a, b, d, f, x)) {
-        out.status = OdeResult::Status::Proved;
+        out.status = CasStatus::Proved;
         out.y = yTotal;
         return out;
     }
@@ -1218,7 +1218,7 @@ OdeResult dsolve2_linear_ivp(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
     const Expr const1 =
         c.simplify(c.subs(c.subs(dyAt0, C1, c.zero()), C2, c.zero()));
 
-    const SymMatrix M(2, 2, {m00, m01, m10, m11});
+    const SymMatrix M = SymMatrix::from_row_major(2, 2, {m00, m01, m10, m11});
     const SymMatrix rhs(2, 1,
                         {c.simplify(c.add({y0, c.neg(const0)})),
                          c.simplify(c.add({dy0, c.neg(const1)}))});
@@ -1236,7 +1236,7 @@ OdeResult dsolve2_linear_ivp(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
         isZeroSimp(c, c.add({c.subs(yIVP, x, x0), c.neg(y0)})) &&
         isZeroSimp(c, c.add({c.subs(dyIVP, x, x0), c.neg(dy0)}))) {
         OdeResult out;
-        out.status = OdeResult::Status::Proved;
+        out.status = CasStatus::Proved;
         out.y = yIVP;
         return out;
     }
@@ -1342,7 +1342,7 @@ OdeResult dsolve2_euler_cauchy(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
     const Expr yh = c.simplify(c.add({c.mul({C1, y1}), c.mul({C2, y2})}));
     if (isZeroSimp(c, f)) {
         if (verifyOde2EulerCauchy(c, yh, a, b, d, f, x)) {
-            out.status = OdeResult::Status::Proved;
+            out.status = CasStatus::Proved;
             out.y = yh;
             return out;
         }
@@ -1394,7 +1394,7 @@ OdeResult dsolve2_euler_cauchy(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
 
     const Expr yTotal = c.simplify(c.add({yh, yp}));
     if (verifyOde2EulerCauchy(c, yTotal, a, b, d, f, x)) {
-        out.status = OdeResult::Status::Proved;
+        out.status = CasStatus::Proved;
         out.y = yTotal;
         return out;
     }
@@ -1433,7 +1433,7 @@ OdeResult dsolve2_euler_cauchy_ivp(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr 
     const Expr const1 =
         c.simplify(c.subs(c.subs(dyAt0, C1, c.zero()), C2, c.zero()));
 
-    const SymMatrix M(2, 2, {m00, m01, m10, m11});
+    const SymMatrix M = SymMatrix::from_row_major(2, 2, {m00, m01, m10, m11});
     const SymMatrix rhs(2, 1,
                         {c.simplify(c.add({y0, c.neg(const0)})),
                          c.simplify(c.add({dy0, c.neg(const1)}))});
@@ -1451,7 +1451,7 @@ OdeResult dsolve2_euler_cauchy_ivp(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr 
         isZeroSimp(c, c.add({c.subs(yIVP, x, x0), c.neg(y0)})) &&
         isZeroSimp(c, c.add({c.subs(dyIVP, x, x0), c.neg(dy0)}))) {
         OdeResult out;
-        out.status = OdeResult::Status::Proved;
+        out.status = CasStatus::Proved;
         out.y = yIVP;
         return out;
     }
@@ -1833,7 +1833,7 @@ OdeResult dsolve_n_linear(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr f,
 
         if (isZeroSimp(c, f)) {
             if (verifyOdeN(c, yh, coeffs, f, x)) {
-                out.status = OdeResult::Status::Proved;
+                out.status = CasStatus::Proved;
                 out.y = yh;
                 return out;
             }
@@ -1868,7 +1868,7 @@ OdeResult dsolve_n_linear(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr f,
             if (foundYp) {
                 const Expr yTotal = c.simplify(c.add({yh, yp}));
                 if (verifyOdeN(c, yTotal, coeffs, f, x)) {
-                    out.status = OdeResult::Status::Proved;
+                    out.status = CasStatus::Proved;
                     out.y = yTotal;
                     return out;
                 }
@@ -1885,7 +1885,7 @@ OdeResult dsolve_n_linear(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr f,
             dsolve_system1_linear(c, A, fVec, x, budget);
         if (sysRes.is_proved() && !sysRes.y.empty() &&
             verifyOdeN(c, sysRes.y[0], coeffs, f, x)) {
-            out.status = OdeResult::Status::Proved;
+            out.status = CasStatus::Proved;
             out.y = sysRes.y[0];
             return out;
         }
@@ -1965,7 +1965,7 @@ OdeResult dsolve_n_linear_ivp(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr f,
         }
     }
 
-    out.status = OdeResult::Status::Proved;
+    out.status = CasStatus::Proved;
     out.y = yIVP;
     return out;
 }
@@ -2039,7 +2039,7 @@ OdeSystemResult dsolve_system1_linear(Ctx &c, const SymMatrix &A,
     for (keel::usize i = 0; i < n; ++i)
         cVec[i] = c.symbol(keel::format("C{}", i + 1));
 
-    const SymMatrix yHomMat = Phi.mul(c, SymMatrix::column(cVec));
+    const SymMatrix yHomMat = detail::mat_or_empty(Phi.mul(c, SymMatrix::column(cVec)));
     keel::Array<Expr> ySol(n, c.zero());
     for (keel::usize i = 0; i < n; ++i)
         ySol[i] = simplify(c, yHomMat.at(i, 0), budget);
@@ -2058,7 +2058,8 @@ OdeSystemResult dsolve_system1_linear(Ctx &c, const SymMatrix &A,
         // Variation of Parameters with Phi(x)^(-1) = exp(-A*x) = Phi(-x):
         // y_p(x) = Phi(x) * int Phi(-x) * f(x) dx
         const SymMatrix PhiInv = Phi.subs(c, x, c.neg(x));
-        const SymMatrix integrandMat = PhiInv.mul(c, SymMatrix::column(f));
+        const SymMatrix integrandMat =
+            detail::mat_or_empty(PhiInv.mul(c, SymMatrix::column(f)));
         SymMatrix intVec(n, 1, c.zero());
         for (keel::usize i = 0; i < n; ++i) {
             const Expr term = simplify(c, integrandMat.at(i, 0), budget);
@@ -2071,7 +2072,7 @@ OdeSystemResult dsolve_system1_linear(Ctx &c, const SymMatrix &A,
             }
             intVec.at(i, 0) = ant.antideriv;
         }
-        const SymMatrix ypMat = Phi.mul(c, intVec);
+        const SymMatrix ypMat = detail::mat_or_empty(Phi.mul(c, intVec));
         for (keel::usize i = 0; i < n; ++i) {
             ySol[i] = simplify(c, c.add({ySol[i], ypMat.at(i, 0)}), budget);
         }
@@ -2082,7 +2083,7 @@ OdeSystemResult dsolve_system1_linear(Ctx &c, const SymMatrix &A,
         return out;
     }
 
-    out.status = OdeSystemResult::Status::Proved;
+    out.status = CasStatus::Proved;
     out.y = keel::move(ySol);
     out.fundamental = Phi;
     return out;
@@ -2137,7 +2138,7 @@ OdeSystemResult dsolve_system1_linear_ivp(Ctx &c, const SymMatrix &A,
 
     const Expr shiftedX = c.add({x, c.neg(x0)});
     const SymMatrix PhiShifted = gen.fundamental.subs(c, x, shiftedX);
-    const SymMatrix yHomIVP = PhiShifted.mul(c, delta0);
+    const SymMatrix yHomIVP = detail::mat_or_empty(PhiShifted.mul(c, delta0));
 
     keel::Array<Expr> yIVP(n);
     for (keel::usize i = 0; i < n; ++i) {
@@ -2156,7 +2157,7 @@ OdeSystemResult dsolve_system1_linear_ivp(Ctx &c, const SymMatrix &A,
         }
     }
 
-    out.status = OdeSystemResult::Status::Proved;
+    out.status = CasStatus::Proved;
     out.y = keel::move(yIVP);
     out.fundamental = keel::move(gen.fundamental);
     return out;
@@ -2219,7 +2220,7 @@ OdeResult dsolve2_nonlinear(Ctx &c, Expr rhs, Expr x, Expr y, Expr dy,
             if (intP.is_proved()) {
                 const Expr yCand = c.simplify(c.add({intP.antideriv, C2}));
                 if (verifyOde2Nonlinear(c, yCand, rhs, x, y, dy)) {
-                    out.status = OdeResult::Status::Proved;
+                    out.status = CasStatus::Proved;
                     out.y = yCand;
                     return out;
                 }
@@ -2246,7 +2247,7 @@ OdeResult dsolve2_nonlinear(Ctx &c, Expr rhs, Expr x, Expr y, Expr dy,
                 for (const Expr &cand : ySols) {
                     const Expr simpCand = c.simplify(cand);
                     if (verifyOde2Nonlinear(c, simpCand, rhs, x, y, dy)) {
-                        out.status = OdeResult::Status::Proved;
+                        out.status = CasStatus::Proved;
                         out.y = simpCand;
                         return out;
                     }
@@ -2299,7 +2300,7 @@ OdeResult dsolve2_nonlinear_ivp(Ctx &c, Expr rhs, Expr x, Expr y, Expr dy,
                     const Expr yCand =
                         c.simplify(c.add({y0, intP.antideriv, c.neg(F0)}));
                     if (verifyIVP2(yCand)) {
-                        out.status = OdeResult::Status::Proved;
+                        out.status = CasStatus::Proved;
                         out.y = yCand;
                         return out;
                     }
@@ -2315,7 +2316,7 @@ OdeResult dsolve2_nonlinear_ivp(Ctx &c, Expr rhs, Expr x, Expr y, Expr dy,
             isZeroSimp(c, c.subs(c.subs(rhs, y, y0), dy, dy0))) {
             // Equilibrium solution y(x) == y0
             if (verifyIVP2(y0)) {
-                out.status = OdeResult::Status::Proved;
+                out.status = CasStatus::Proved;
                 out.y = y0;
                 return out;
             }
@@ -2326,7 +2327,7 @@ OdeResult dsolve2_nonlinear_ivp(Ctx &c, Expr rhs, Expr x, Expr y, Expr dy,
             const OdeResult yIVP =
                 dsolve1_ivp(c, pIVP.y, x, y, x0, y0, budget);
             if (yIVP.is_proved() && verifyIVP2(yIVP.y)) {
-                out.status = OdeResult::Status::Proved;
+                out.status = CasStatus::Proved;
                 out.y = yIVP.y;
                 return out;
             }
@@ -2347,7 +2348,7 @@ OdeResult dsolve2_nonlinear_ivp(Ctx &c, Expr rhs, Expr x, Expr y, Expr dy,
                 Expr yCand = c.subs(gen.y, C1, pr.first);
                 yCand = c.simplify(c.subs(yCand, C2, pr.second));
                 if (verifyIVP2(yCand)) {
-                    out.status = OdeResult::Status::Proved;
+                    out.status = CasStatus::Proved;
                     out.y = yCand;
                     return out;
                 }
@@ -2512,7 +2513,7 @@ bool attachParticularAndCertify(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
                         : c.simplify(c.add({c.mul({C1, y1}), c.mul({C2, y2})}));
     if (isZeroSimp(c, f)) {
         if (verifyOde2(c, yh, a, b, d, c.zero(), x)) {
-            out.status = OdeResult::Status::Proved;
+            out.status = CasStatus::Proved;
             out.y = yh;
             return true;
         }
@@ -2545,7 +2546,7 @@ bool attachParticularAndCertify(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
 
     const Expr yTotal = c.simplify(c.add({yh, yp}));
     if (verifyOde2(c, yTotal, a, b, d, f, x)) {
-        out.status = OdeResult::Status::Proved;
+        out.status = CasStatus::Proved;
         out.y = yTotal;
         return true;
     }
@@ -3042,7 +3043,7 @@ OdeResult dsolve2_special_ivp(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
                 isZeroSimp(c, c.add({c.subs(yIVP, x, x0), c.neg(y0)})) &&
                 isZeroSimp(c, c.add({c.subs(dyIVP, x, x0), c.neg(dy0)}))) {
                 OdeResult out;
-                out.status = OdeResult::Status::Proved;
+                out.status = CasStatus::Proved;
                 out.y = yIVP;
                 return out;
             }
@@ -3062,7 +3063,7 @@ OdeResult dsolve2_special_ivp(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
     const Expr const1 =
         c.simplify(c.subs(c.subs(dyAt0, C1, c.zero()), C2, c.zero()));
 
-    const SymMatrix M(2, 2, {m00, m01, m10, m11});
+    const SymMatrix M = SymMatrix::from_row_major(2, 2, {m00, m01, m10, m11});
     const SymMatrix rhs(2, 1,
                         {c.simplify(c.add({y0, c.neg(const0)})),
                          c.simplify(c.add({dy0, c.neg(const1)}))});
@@ -3080,7 +3081,7 @@ OdeResult dsolve2_special_ivp(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
         isZeroSimp(c, c.add({c.subs(yIVP, x, x0), c.neg(y0)})) &&
         isZeroSimp(c, c.add({c.subs(dyIVP, x, x0), c.neg(dy0)}))) {
         OdeResult out;
-        out.status = OdeResult::Status::Proved;
+        out.status = CasStatus::Proved;
         out.y = yIVP;
         return out;
     }
@@ -3266,7 +3267,7 @@ OdeResult dsolve_series_ivp(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x,
     if (!resJet.is_null() && isZeroSimp(c, resJet) &&
         isZeroSimp(c, c.add({c.subs(yPoly, x, x0), c.neg(y0)})) &&
         isZeroSimp(c, c.add({c.subs(dyPoly, x, x0), c.neg(dy0)}))) {
-        out.status = OdeResult::Status::Proved;
+        out.status = CasStatus::Proved;
         out.y = yPoly;
         return out;
     }
@@ -3413,7 +3414,7 @@ OdeResult dsolve_series(Ctx &c, Expr a, Expr b, Expr d, Expr f, Expr x, Expr x0,
         return out;
     }
 
-    out.status = OdeResult::Status::Proved;
+    out.status = CasStatus::Proved;
     if (branches.size() == 1) {
         out.y = c.mul({C1, branches[0]});
     } else {
@@ -3562,7 +3563,7 @@ PdeResult pdsolve1_quasilinear(Ctx &c, Expr a, Expr b, Expr rhs,
                 const Expr uCand =
                     c.simplify(c.subs(odeY.y, C1, c.func("F", charInv)));
                 if (verifyPde1(c, uCand, a, b, rhs, x, y, uVar)) {
-                    out.status = PdeResult::Status::Proved;
+                    out.status = CasStatus::Proved;
                     out.u = uCand;
                     out.char_invariant = charInv;
                     return out;
@@ -3577,7 +3578,7 @@ PdeResult pdsolve1_quasilinear(Ctx &c, Expr a, Expr b, Expr rhs,
                 const Expr uCand =
                     c.simplify(c.subs(odeX.y, C1, c.func("F", charInv)));
                 if (verifyPde1(c, uCand, a, b, rhs, x, y, uVar)) {
-                    out.status = PdeResult::Status::Proved;
+                    out.status = CasStatus::Proved;
                     out.u = uCand;
                     out.char_invariant = charInv;
                     return out;
@@ -3671,7 +3672,7 @@ PdeResult pdsolve1_quasilinear(Ctx &c, Expr a, Expr b, Expr rhs,
                 if (isZeroSimp(c, rhs)) {
                     const Expr uCand = c.func("F", cc.inv);
                     if (verifyPde1(c, uCand, a, b, rhs, x, y, uVar)) {
-                        out.status = PdeResult::Status::Proved;
+                        out.status = CasStatus::Proved;
                         out.u = uCand;
                         out.char_invariant = cc.inv;
                         return out;
@@ -3687,7 +3688,7 @@ PdeResult pdsolve1_quasilinear(Ctx &c, Expr a, Expr b, Expr rhs,
                         const Expr uCand =
                             c.simplify(c.subs(withF, xiSym, cc.inv));
                         if (verifyPde1(c, uCand, a, b, rhs, x, y, uVar)) {
-                            out.status = PdeResult::Status::Proved;
+                            out.status = CasStatus::Proved;
                             out.u = uCand;
                             out.char_invariant = cc.inv;
                             return out;
@@ -3704,7 +3705,7 @@ PdeResult pdsolve1_quasilinear(Ctx &c, Expr a, Expr b, Expr rhs,
                         const Expr uCand =
                             c.simplify(c.subs(withF, xiSym, cc.inv));
                         if (verifyPde1(c, uCand, a, b, rhs, x, y, uVar)) {
-                            out.status = PdeResult::Status::Proved;
+                            out.status = CasStatus::Proved;
                             out.u = uCand;
                             out.char_invariant = cc.inv;
                             return out;
@@ -3745,7 +3746,7 @@ PdeResult pdsolve1_cauchy(Ctx &c, Expr a, Expr b, Expr rhs,
             c.simplify(c.subs(c.subs(uCand, x, x0S), y, y0S));
         if (!isZeroSimp(c, c.add({onCurve, c.neg(u0S)})))
             return false;
-        out.status = PdeResult::Status::Proved;
+        out.status = CasStatus::Proved;
         out.u = uCand;
         out.char_invariant = invCand;
         return true;
@@ -3899,7 +3900,7 @@ PdeResult pdsolve_wave_dalembert(Ctx &c, Expr cWave, Expr x, Expr t,
         const Expr utt = c.diff(c.diff(uGen, t), t);
         const Expr uxx = c.diff(c.diff(uGen, x), x);
         if (isZeroSimp(c, c.add({utt, c.neg(c.mul({c2, uxx}))}))) {
-            out.status = PdeResult::Status::Proved;
+            out.status = CasStatus::Proved;
             out.u = uGen;
             out.char_invariant = xMinusCt;
             return out;
@@ -3969,7 +3970,7 @@ PdeResult pdsolve_wave_dalembert(Ctx &c, Expr cWave, Expr x, Expr t,
     const Expr ic1Res = c.add({c.subs(ut, t, c.zero()), c.neg(psiExpr)});
 
     if (isZeroSimp(c, pdeRes) && isZeroSimp(c, ic0Res) && isZeroSimp(c, ic1Res)) {
-        out.status = PdeResult::Status::Proved;
+        out.status = CasStatus::Proved;
         out.u = uCand;
         out.char_invariant = xMinusCt;
         return out;
@@ -4050,7 +4051,7 @@ PdeResult pdsolve_heat_1d(Ctx &c, Expr alpha, Expr L, Expr initU,
                isZeroSimp(c, c.subs(ux, x, L)));
 
     if (isZeroSimp(c, pdeRes) && bcOk) {
-        out.status = PdeResult::Status::Proved;
+        out.status = CasStatus::Proved;
         out.u = uCand;
         return out;
     }
@@ -4168,7 +4169,7 @@ PdeResult pdsolve_wave_1d(Ctx &c, Expr cWave, Expr L, Expr initU, Expr initUt,
                isZeroSimp(c, c.subs(ux, x, L)));
 
     if (isZeroSimp(c, pdeRes) && bcOk) {
-        out.status = PdeResult::Status::Proved;
+        out.status = CasStatus::Proved;
         out.u = uCand;
         return out;
     }
@@ -4228,7 +4229,7 @@ PdeResult pdsolve_laplace_2d_rect(Ctx &c, Expr a, Expr b, Expr topProfile,
         isZeroSimp(c, c.subs(uCand, x, c.zero())) &&
         isZeroSimp(c, c.subs(uCand, x, a)) &&
         isZeroSimp(c, c.subs(uCand, y, c.zero()))) {
-        out.status = PdeResult::Status::Proved;
+        out.status = CasStatus::Proved;
         out.u = uCand;
         return out;
     }

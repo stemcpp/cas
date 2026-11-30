@@ -337,7 +337,7 @@ bool matchStep(const RuleTables &t, Ctx &c, Expr var, keel::i32 node,
 
 } // namespace
 
-Result<RubiMatch> match_first(const RuleTables &t, Ctx &c, Expr e)
+Result<RubiMatch> match_first(Ctx &c, const RuleTables &t, Expr e)
 {
     RubiMatch out{};
     keel::Array<Expr> work{e};
@@ -357,7 +357,7 @@ Result<RubiMatch> match_first(const RuleTables &t, Ctx &c, Expr e)
 RuleTables slice_tables() noexcept
 {
     RuleTables t;
-    t.strings = ArrayRef<const char*>(kStrings);
+    t.strings = ArrayRef<StringRef>(kStrings);
     t.nodes = ArrayRef<i32>(kNodes);
     t.edges = ArrayRef<i32>(kEdges);
     t.rep_terms = ArrayRef<i32>(kRepTerms);
@@ -436,7 +436,7 @@ bool nthRootExact(const BigInt &m, keel::u64 n, BigInt &root)
     }
     while (lo <= hi) {
         BigInt mid, rem;
-        BigInt::div_mod(lo + hi, BigInt(2), mid, rem);
+        detail::bigint_div_mod_into(lo + hi, BigInt(2), mid, rem);
         const BigInt p = BigInt::pow_u64(mid, n);
         if (p == m) {
             root = mid;
@@ -517,7 +517,7 @@ Expr expandPolyTimesBinomialPow(Ctx &c, const UPoly &P, const UPoly &B,
     keel::Array<Expr> sumTerms;
     while (!cur.is_zero()) {
         UPoly Q, R;
-        UPoly::div_mod(cur, B, Q, R);
+        detail::upoly_div_mod_into(cur, B, Q, R);
         if (!R.is_zero()) {
             const keel::usize rDeg = keel::as<keel::usize>(R.deg());
             for (keel::usize i = 0; i <= rDeg; ++i) {
@@ -640,7 +640,7 @@ Expr expandIntegrandExpr(Ctx &c, Expr u, Expr var)
                 totalDen = totalDen * di;
             }
             UPoly quot, rem;
-            UPoly::div_mod(polyProd, totalDen, quot, rem);
+            detail::upoly_div_mod_into(polyProd, totalDen, quot, rem);
             keel::Array<Expr> pieces;
             if (!quot.is_zero())
                 pieces.push_back(c.expand(to_expr(c, quot, var)));
@@ -650,17 +650,17 @@ Expr expandIntegrandExpr(Ctx &c, Expr u, Expr var)
             for (keel::usize i = 0; i < nonPoly.size(); ++i) {
                 const UPoly &Di = denFactors[i];
                 UPoly otherDen, dummyRem;
-                UPoly::div_mod(curDen, Di, otherDen, dummyRem);
+                detail::upoly_div_mod_into(curDen, Di, otherDen, dummyRem);
                 UPoly numI;
                 if (i + 1 == nonPoly.size()) {
                     numI = curNum;
                 } else {
                     if (UPoly::gcd(otherDen, Di).deg() != 0)
                         return Expr(); // not coprime
-                    const UPoly invOther = UPoly::inv_mod(otherDen, Di);
+                    const UPoly invOther = detail::upoly_inv_mod_unwrap(otherDen, Di);
                     numI = (curNum * invOther) % Di;
                     UPoly nextNum, checkRem;
-                    UPoly::div_mod(curNum - numI * otherDen, Di, nextNum,
+                    detail::upoly_div_mod_into(curNum - numI * otherDen, Di, nextNum,
                                   checkRem);
                     curNum = nextNum;
                     curDen = otherDen;
@@ -798,7 +798,7 @@ Expr buildReplacement(const RuleTables &t, keel::ArrayRef<keel::i32> terms, Ctx 
                 return Expr();
             const Rational &v = c.number_value(arg);
             BigInt q, r;
-            BigInt::div_mod(v.num(), v.den(), q, r);
+            detail::bigint_div_mod_into(v.num(), v.den(), q, r);
             if (head == "IntPart")
                 return c.number(Rational(q, BigInt(1)));
             return c.number(Rational(r, v.den()));
@@ -1032,7 +1032,7 @@ Expr buildReplacement(const RuleTables &t, keel::ArrayRef<keel::i32> terms, Ctx 
             const UPoly Pu = Nu * UPoly(Rational(keel::i64{1}) / Du.coeff(0));
             const UPoly Pv = Nv * UPoly(Rational(keel::i64{1}) / Dv.coeff(0));
             UPoly Q, R;
-            UPoly::div_mod(Pu, Pv, Q, R);
+            detail::upoly_div_mod_into(Pu, Pv, Q, R);
             if (head == "PolynomialDivide") {
                 const Expr qExpr = c.expand(to_expr(c, Q, var));
                 if (R.is_zero())
@@ -1411,7 +1411,7 @@ bool evalCondition(const RuleTables &t, keel::ArrayRef<keel::i32> terms, Ctx &c,
             !(c.number_value(a).den() == BigInt(1)))
             return false;
         BigInt q, r;
-        BigInt::div_mod(c.number_value(a).num(), BigInt(2), q, r);
+        detail::bigint_div_mod_into(c.number_value(a).num(), BigInt(2), q, r);
         return pred == "OddQ" ? !r.is_zero() : r.is_zero();
     }
     if ((pred == "PerfectSquareQ" || pred == "NiceSqrtQ") && nkids == 1) {
@@ -2363,7 +2363,7 @@ Expr rubiApplyDepth(const RuleTables &t, Ctx &c, Expr e, Expr var, keel::i32 dep
 
 } // namespace
 
-Result<Expr> rubi_apply(const RuleTables &t, Ctx &c, Expr e, Expr var, Budget *budget)
+Result<Expr> rubi_apply(Ctx &c, const RuleTables &t, Expr e, Expr var, Budget *budget)
 {
     const Expr out = rubiApplyDepth(t, c, e, var, 0, budget);
     if (out.is_null()) {

@@ -16,16 +16,12 @@ enum class MonomialOrder : u8 {
 };
 
 struct GroebnerResult {
-    enum class Status : u8 {
-        Unevaluated = 0,
-        ProvedSymbolic,
-    };
-
-    Status status = Status::Unevaluated;
+    CasStatus status = CasStatus::Unevaluated;
     Array<Expr> basis{};
     String reason{};
 
     GroebnerResult() noexcept = default;
+    explicit GroebnerResult(Allocator* alloc) noexcept : basis(alloc), reason(alloc) {}
     GroebnerResult(const GroebnerResult& o)
         : status(o.status), basis(o.basis.clone()), reason(o.reason.clone()) {}
     GroebnerResult& operator=(const GroebnerResult& o) {
@@ -39,8 +35,13 @@ struct GroebnerResult {
     GroebnerResult(GroebnerResult&&) noexcept = default;
     GroebnerResult& operator=(GroebnerResult&&) noexcept = default;
 
-    [[nodiscard]] bool is_proved() const noexcept { return status == Status::ProvedSymbolic; }
-    [[nodiscard]] bool is_ok() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr bool is_proved() const noexcept { return status == CasStatus::Proved; }
+    [[nodiscard]] constexpr bool is_divergent() const noexcept { return status == CasStatus::Divergent; }
+    [[nodiscard]] constexpr bool is_unevaluated() const noexcept { return status == CasStatus::Unevaluated; }
+    [[nodiscard]] constexpr bool is_ok() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr bool is_err() const noexcept { return !is_proved(); }
+    [[nodiscard]] explicit constexpr operator bool() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr Error to_error() const noexcept { return cas_status_to_error(status); }
 };
 
 [[nodiscard]] GroebnerResult groebner_basis(
@@ -82,18 +83,14 @@ struct FactorMultiItem {
 };
 
 struct FactorMultiResult {
-    enum class Status : u8 {
-        Unevaluated = 0,
-        ProvedSymbolic,
-    };
-
-    Status status = Status::Unevaluated;
+    CasStatus status = CasStatus::Unevaluated;
     Rational content{i64{1}};
     Array<FactorMultiItem> factors{};
     Expr expr{};
     String reason{};
 
     FactorMultiResult() noexcept = default;
+    explicit FactorMultiResult(Allocator* alloc) noexcept : factors(alloc), reason(alloc) {}
     FactorMultiResult(const FactorMultiResult& o)
         : status(o.status)
         , content(o.content)
@@ -113,8 +110,17 @@ struct FactorMultiResult {
     FactorMultiResult(FactorMultiResult&&) noexcept = default;
     FactorMultiResult& operator=(FactorMultiResult&&) noexcept = default;
 
-    [[nodiscard]] bool is_proved() const noexcept { return status == Status::ProvedSymbolic; }
-    [[nodiscard]] bool is_ok() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr bool is_proved() const noexcept { return status == CasStatus::Proved; }
+    [[nodiscard]] constexpr bool is_divergent() const noexcept { return status == CasStatus::Divergent; }
+    [[nodiscard]] constexpr bool is_unevaluated() const noexcept { return status == CasStatus::Unevaluated; }
+    [[nodiscard]] constexpr bool is_ok() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr bool is_err() const noexcept { return !is_proved(); }
+    [[nodiscard]] explicit constexpr operator bool() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr Error to_error() const noexcept { return cas_status_to_error(status); }
+    [[nodiscard]] Result<Expr> to_result() const noexcept {
+        if (!is_proved()) return to_error();
+        return expr;
+    }
 };
 
 [[nodiscard]] FactorMultiResult factor_multi(

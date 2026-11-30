@@ -3,6 +3,8 @@
 #include "keel/array.h"
 #include "keel/cas/poly/upoly.h"
 #include "keel/core.h"
+#include "keel/error.h"
+#include "keel/result.h"
 #include "keel/string.h"
 
 namespace keel::cas {
@@ -19,8 +21,8 @@ public:
     [[nodiscard]] UPoly sub(const UPoly& a, const UPoly& b) const;
     [[nodiscard]] UPoly neg(const UPoly& a) const;
     [[nodiscard]] UPoly mul(const UPoly& a, const UPoly& b) const;
-    [[nodiscard]] UPoly div(const UPoly& a, const UPoly& b) const;
-    [[nodiscard]] UPoly inv(const UPoly& a) const;
+    [[nodiscard]] Result<UPoly> div(const UPoly& a, const UPoly& b) const;
+    [[nodiscard]] Result<UPoly> inv(const UPoly& a) const;
 
     [[nodiscard]] bool is_one(const UPoly& a) const;
 
@@ -33,9 +35,12 @@ private:
     UPoly m_one{};
 };
 
+struct ModCPolyDivMod;
+
 class ModCPoly {
 public:
     ModCPoly() noexcept = default;
+    explicit ModCPoly(Allocator* alloc) noexcept : m_c(alloc) {}
     ModCPoly(const ModCPoly& o) : m_ring(o.m_ring), m_c(o.m_c.clone()) {}
     ModCPoly& operator=(const ModCPoly& o) {
         if (this != &o) {
@@ -47,7 +52,7 @@ public:
     ModCPoly(ModCPoly&&) noexcept = default;
     ModCPoly& operator=(ModCPoly&&) noexcept = default;
 
-    ModCPoly(const ModCRing& ring, ArrayRef<UPoly> coeffs);
+    ModCPoly(const ModCRing& ring, ArrayRef<UPoly> coeffs, Allocator* alloc = nullptr);
     ModCPoly(const ModCRing& ring, Array<UPoly>&& coeffs);
 
     [[nodiscard]] static ModCPoly constant(const ModCRing& ring, UPoly c0);
@@ -67,7 +72,7 @@ public:
     [[nodiscard]] friend ModCPoly operator*(const ModCPoly& a, const ModCPoly& b);
     [[nodiscard]] ModCPoly operator-() const;
 
-    static void div_mod(const ModCPoly& a, const ModCPoly& b, ModCPoly& q, ModCPoly& r);
+    [[nodiscard]] static Result<ModCPolyDivMod> div_mod(const ModCPoly& a, const ModCPoly& b);
     [[nodiscard]] static ModCPoly gcd(const ModCPoly& a, const ModCPoly& b);
 
     [[nodiscard]] friend bool operator==(const ModCPoly& a, const ModCPoly& b);
@@ -83,6 +88,11 @@ private:
 
     const ModCRing* m_ring = nullptr;
     Array<UPoly> m_c;
+};
+
+struct ModCPolyDivMod {
+    ModCPoly q{};
+    ModCPoly r{};
 };
 
 } // namespace keel::cas

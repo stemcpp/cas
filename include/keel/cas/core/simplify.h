@@ -22,6 +22,8 @@ struct PolyCoeffsResult {
     Array<Expr> dense{};
 
     PolyCoeffsResult() noexcept = default;
+    explicit PolyCoeffsResult(Allocator* alloc) noexcept
+        : coefficients(alloc), terms(alloc), dense(alloc) {}
     PolyCoeffsResult(const PolyCoeffsResult& o)
         : coefficients(o.coefficients.clone())
         , terms(o.terms.clone())

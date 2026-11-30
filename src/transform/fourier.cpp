@@ -747,7 +747,7 @@ bool fourierRealTerm(Ctx &c, Expr term, Expr u, Expr v, keel::i32 expSign,
         if (detail::to_rational_into(c, core, u, N, D) && !D.is_const() &&
             N.deg() >= D.deg()) {
             UPoly Q, R;
-            UPoly::div_mod(N, D, Q, R);
+            detail::upoly_div_mod_into(N, D, Q, R);
             if (Q.deg() <= 0) {
                 const Expr decomp = c.add(
                     {to_expr(c, Q, u),
@@ -1003,7 +1003,7 @@ FourierResult fourier(Ctx &c, Expr f, Expr t, Expr w, Budget *budget)
     } else {
         out.expr = c.simplify(c.add({re, c.mul({c.symbol("I"), im})}));
     }
-    out.status = FourierResult::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     return out;
 }
 
@@ -1067,7 +1067,7 @@ FourierResult ifourier(Ctx &c, Expr F, Expr w, Expr t, Budget *budget)
                      c.func("heaviside", t)}));
                 if (certifyInverseFourier(c, fCand, F, w, t, budget)) {
                     out.expr = fCand;
-                    out.status = FourierResult::Status::ProvedSymbolic;
+                    out.status = CasStatus::Proved;
                     return out;
                 }
             }
@@ -1095,7 +1095,7 @@ FourierResult ifourier(Ctx &c, Expr F, Expr w, Expr t, Budget *budget)
         return out;
     }
     out.expr = fCand;
-    out.status = FourierResult::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     return out;
 }
 

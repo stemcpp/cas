@@ -11,6 +11,8 @@
 
 namespace keel::cas {
 
+namespace detail {
+
 // Pointer-stable append-only chunked storage for DAG nodes and interned names.
 template <typename T, usize BlockSize = 64>
 class StableBlocks {
@@ -78,6 +80,8 @@ private:
     usize m_count = 0;
 };
 
+} // namespace detail
+
 enum class NodeKind : u8 {
     Number, // Rational atom
     Symbol, // Named variable / constant
@@ -127,6 +131,8 @@ private:
     u32 m_id = 0;
 };
 
+namespace detail {
+
 struct Node {
     NodeKind kind = NodeKind::Number;
     u32 aux = 0;
@@ -135,6 +141,8 @@ struct Node {
     u32 hash = 0;
     Rational num{};
 };
+
+} // namespace detail
 
 // Hash-consed symbolic expression DAG context.
 class Ctx {
@@ -224,7 +232,7 @@ public:
 private:
     friend class Expr;
 
-    [[nodiscard]] const Node& node(Expr e) const {
+    [[nodiscard]] const detail::Node& node(Expr e) const {
         KEEL_CAS_ASSERT(e.m_ctx == this && !e.is_null());
         return m_nodes[e.m_id - 1];
     }
@@ -232,12 +240,12 @@ private:
     u32 intern_name(
         StringRef name,
         HashMap<String, u32>& ids,
-        StableBlocks<String>& names
+        detail::StableBlocks<String>& names
     );
 
     Expr make_node(NodeKind kind, u32 aux, ArrayRef<Expr> children, const Rational& num);
     bool equal_node(
-        const Node& n,
+        const detail::Node& n,
         NodeKind kind,
         u32 aux,
         ArrayRef<Expr> children,
@@ -260,15 +268,15 @@ private:
     };
 
     Allocator* m_alloc = nullptr;
-    StableBlocks<Node> m_nodes;
+    detail::StableBlocks<detail::Node> m_nodes;
     Array<u32> m_child_arena;
     HashMap<u32, u32> m_intern_head;
     Array<u32> m_intern_next;
     HashMap<String, u32> m_symbol_ids;
     HashMap<String, u32> m_func_ids;
-    StableBlocks<String> m_symbol_names;
-    StableBlocks<String> m_func_names;
-    StableBlocks<RootOfDesc> m_rootofs;
+    detail::StableBlocks<String> m_symbol_names;
+    detail::StableBlocks<String> m_func_names;
+    detail::StableBlocks<RootOfDesc> m_rootofs;
     HashMap<String, AssumeDomain> m_assumptions;
 };
 

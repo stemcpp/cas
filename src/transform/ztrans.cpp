@@ -299,7 +299,7 @@ ZTransResult ztransTerm(Ctx &c, Expr term, Expr n, Expr z, Budget *budget)
         out.expr = c.mul({term, z,
                        c.pow(c.add({z, c.number(keel::i64{-1})}),
                              c.number(keel::i64{-1}))});
-        out.status = ZTransResult::Status::ProvedSymbolic;
+        out.status = CasStatus::Proved;
         return out;
     }
 
@@ -398,7 +398,7 @@ ZTransResult ztransTerm(Ctx &c, Expr term, Expr n, Expr z, Budget *budget)
     if (hasDelta) {
         if (deltaK < 0) {
             out.expr = c.zero();
-            out.status = ZTransResult::Status::ProvedSymbolic;
+            out.status = CasStatus::Proved;
             return out;
         }
         const Expr restExpr =
@@ -406,7 +406,7 @@ ZTransResult ztransTerm(Ctx &c, Expr term, Expr n, Expr z, Budget *budget)
         const Expr valAtK = evalDiscreteAtInt(c, restExpr, n, deltaK);
         out.expr = c.simplify(
             c.mul({valAtK, c.pow(z, c.number(-deltaK))}));
-        out.status = ZTransResult::Status::ProvedSymbolic;
+        out.status = CasStatus::Proved;
         return out;
     }
 
@@ -481,7 +481,7 @@ ZTransResult ztransTerm(Ctx &c, Expr term, Expr n, Expr z, Budget *budget)
 
     const Expr cProd = constFacs.empty() ? c.one() : c.mul(constFacs);
     out.expr = c.simplify(simplify_rational_expr(c, c.mul({cProd, curZ})));
-    out.status = ZTransResult::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     return out;
 }
 
@@ -503,7 +503,7 @@ ZTransResult ztransRec(Ctx &c, Expr f, Expr n, Expr z, Budget *budget)
             parts.push_back(pi.expr);
         }
         out.expr = c.simplify(simplify_rational_expr(c, c.add(parts)));
-        out.status = ZTransResult::Status::ProvedSymbolic;
+        out.status = CasStatus::Proved;
         return out;
     }
     return ztransTerm(c, norm, n, z, budget);
@@ -658,8 +658,8 @@ bool iztransFromRationalQ(Ctx &c, Expr F, Expr z, Expr n, Budget *budget,
     const UPoly gnd = UPoly::gcd(N, D);
     if (gnd.deg() >= 1) {
         UPoly qN, rN, qD, rD;
-        UPoly::div_mod(N, gnd, qN, rN);
-        UPoly::div_mod(D, gnd, qD, rD);
+        detail::upoly_div_mod_into(N, gnd, qN, rN);
+        detail::upoly_div_mod_into(D, gnd, qD, rD);
         N = qN;
         D = qD;
     }
@@ -711,7 +711,7 @@ bool iztransFromRationalQ(Ctx &c, Expr F, Expr z, Expr n, Budget *budget,
 
     // N(z) / (z^(pZero+1) * dTilde(z)) = p0(z) / z^(pZero+1) + mPoly(z) / dTilde(z)
     // where p0(z) = (N * invMod(dTilde, z^(pZero+1))) mod z^(pZero+1).
-    const UPoly invDTilde = UPoly::inv_mod(dTilde % zPow, zPow);
+    const UPoly invDTilde = detail::upoly_inv_mod_unwrap(dTilde % zPow, zPow);
     const UPoly p0 = (N * invDTilde) % zPow;
     for (keel::i32 i = 0; i <= p0.deg(); ++i) {
         const Rational ci = p0.coeff(keel::as<keel::usize>(i));
@@ -730,7 +730,7 @@ bool iztransFromRationalQ(Ctx &c, Expr F, Expr z, Expr n, Budget *budget,
 
     const UPoly remNum = N - p0 * dTilde;
     UPoly rZero;
-    UPoly::div_mod(remNum, zPow, mPoly, rZero);
+    detail::upoly_div_mod_into(remNum, zPow, mPoly, rZero);
     if (!rZero.is_zero() || mPoly.deg() >= dTilde.deg())
         return false;
 
@@ -767,12 +767,12 @@ bool iztransFromRationalQ(Ctx &c, Expr F, Expr z, Expr n, Budget *budget,
                 if (i != j)
                     mj = mj * fs[i].qPow;
             }
-            const UPoly invMj = UPoly::inv_mod(mj % fs[j].qPow, fs[j].qPow);
+            const UPoly invMj = detail::upoly_inv_mod_unwrap(mj % fs[j].qPow, fs[j].qPow);
             UPoly cur = (mPoly * invMj) % fs[j].qPow;
 
             for (keel::i32 k = fs[j].mult; k >= 1 && !cur.is_zero(); --k) {
                 UPoly quot, rem;
-                UPoly::div_mod(cur, fs[j].q, quot, rem);
+                detail::upoly_div_mod_into(cur, fs[j].q, quot, rem);
                 cur = quot;
                 if (rem.is_zero())
                     continue;
@@ -913,7 +913,7 @@ ZTransResult iztrans(Ctx &c, Expr F, Expr z, Expr n, Budget *budget)
         return out;
     }
     out.expr = cand;
-    out.status = ZTransResult::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     return out;
 }
 
@@ -1090,7 +1090,7 @@ RsolveResult rsolve_ivp(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr rhs,
     }
 
     out.y = inv.expr;
-    out.status = RsolveResult::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     return out;
 }
 
@@ -1288,7 +1288,7 @@ RsolveResult rsolve(Ctx &c, keel::ArrayRef<Expr> coeffs, Expr rhs, Expr n,
     }
 
     out.y = ySol;
-    out.status = RsolveResult::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     return out;
 }
 

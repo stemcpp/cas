@@ -195,7 +195,7 @@ TEST(SeriesTest, LimitFixedVectors)
         const Expr x0 = parseExpr(c, tc.x0);
         const Expr want = parseExpr(c, tc.expected);
         const LimitResult r = limit(c, f, x, x0);
-        ASSERT_EQ(r.status, LimitResult::Status::Proved)
+        ASSERT_EQ(r.status, keel::cas::CasStatus::Proved)
             << "failed on " << tc.f << " (" << r.reason.c_str() << ")";
         EXPECT_TRUE(exprEq(c, r.value, want))
             << "f = " << tc.f << " at x0 = " << tc.x0
@@ -211,12 +211,12 @@ TEST(SeriesTest, LimitDetectsPoles)
 
     {
         const LimitResult r = limit(c, parseExpr(c, "1/x^3"), x, c.zero());
-        EXPECT_EQ(r.status, LimitResult::Status::Divergent);
+        EXPECT_EQ(r.status, keel::cas::CasStatus::Divergent);
         EXPECT_EQ(r.pole_order, 3);
     }
     {
         const LimitResult r = limit(c, parseExpr(c, "1/sin(x)^2"), x, c.zero());
-        EXPECT_EQ(r.status, LimitResult::Status::Divergent);
+        EXPECT_EQ(r.status, keel::cas::CasStatus::Divergent);
         EXPECT_EQ(r.pole_order, 2);
     }
 }
@@ -255,7 +255,7 @@ TEST(SeriesTest, LimitAtInfinityAndOneSidedVectors)
         const Expr x0 = parseExpr(c, tc.x0);
         const Expr want = parseExpr(c, tc.expected);
         const LimitResult r = limit(c, f, x, x0);
-        ASSERT_EQ(r.status, LimitResult::Status::Proved)
+        ASSERT_EQ(r.status, keel::cas::CasStatus::Proved)
             << "failed on " << tc.f << " at " << tc.x0 << " (" << r.reason.c_str() << ")";
         EXPECT_TRUE(exprEq(c, c.simplify(r.value), c.simplify(want)))
             << "f = " << tc.f << " at x0 = " << tc.x0
@@ -266,25 +266,25 @@ TEST(SeriesTest, LimitAtInfinityAndOneSidedVectors)
     // One-sided limits at branch points and finite points
     {
         const LimitResult r = limit_one_sided(c, parseExpr(c, "sqrt(x)"), x, c.zero(), +1);
-        ASSERT_EQ(r.status, LimitResult::Status::Proved) << r.reason.c_str();
+        ASSERT_EQ(r.status, keel::cas::CasStatus::Proved) << r.reason.c_str();
         EXPECT_EQ(r.value, c.zero());
     }
     {
         const LimitResult r =
             limit_one_sided(c, parseExpr(c, "sqrt(1 - x)"), x, c.one(), -1);
-        ASSERT_EQ(r.status, LimitResult::Status::Proved) << r.reason.c_str();
+        ASSERT_EQ(r.status, keel::cas::CasStatus::Proved) << r.reason.c_str();
         EXPECT_EQ(r.value, c.zero());
     }
     {
         const LimitResult r =
             limit_one_sided(c, parseExpr(c, "x*log(x)"), x, c.zero(), +1);
-        ASSERT_EQ(r.status, LimitResult::Status::Proved) << r.reason.c_str();
+        ASSERT_EQ(r.status, keel::cas::CasStatus::Proved) << r.reason.c_str();
         EXPECT_EQ(r.value, c.zero());
     }
     // Divergent polynomial at +inf
     {
         const LimitResult r = limit_at_infinity(c, parseExpr(c, "x^2 + 1"), x, +1);
-        EXPECT_EQ(r.status, LimitResult::Status::Divergent);
+        EXPECT_EQ(r.status, keel::cas::CasStatus::Divergent);
     }
 }
 
@@ -399,7 +399,7 @@ TEST(SeriesTest, BoundaryCases)
     const Expr constExpr = parseExpr(c, "a^2 + 3");
     EXPECT_TRUE(exprEq(c, keel::cas::detail::expr_or_null(taylor(c, constExpr, x, c.zero(), 5)), constExpr));
     const LimitResult lr = limit(c, constExpr, x, c.zero());
-    EXPECT_EQ(lr.status, LimitResult::Status::Proved);
+    EXPECT_EQ(lr.status, keel::cas::CasStatus::Proved);
     EXPECT_TRUE(exprEq(c, lr.value, constExpr));
 }
 
@@ -457,9 +457,9 @@ TEST(SeriesTest, SpecialFunctionsTaylorAndLimits)
     EXPECT_EQ(limit_at_infinity(c, parseExpr(c, "Ci(x)"), x, +1).value, c.zero());
     EXPECT_EQ(limit_at_infinity(c, parseExpr(c, "Ei(x)"), x, -1).value, c.zero());
     EXPECT_EQ(limit_at_infinity(c, parseExpr(c, "Ei(x)"), x, +1).status,
-              LimitResult::Status::Divergent);
+              keel::cas::CasStatus::Divergent);
     EXPECT_EQ(limit_at_infinity(c, parseExpr(c, "erfi(x)"), x, +1).status,
-              LimitResult::Status::Divergent);
+              keel::cas::CasStatus::Divergent);
     EXPECT_TRUE(exprEq(
         c, limit_at_infinity(c, parseExpr(c, "FresnelS(x)"), x, +1).value,
         parseExpr(c, "1/2")));
@@ -472,7 +472,7 @@ TEST(SeriesTest, SpecialFunctionsTaylorAndLimits)
     EXPECT_TRUE(
         exprEq(c, tDilog, parseExpr(c, "x + 1/4*x^2 + 1/9*x^3 + 1/16*x^4")));
     EXPECT_EQ(limit_at_infinity(c, parseExpr(c, "dilog(-x)"), x, +1).status,
-              LimitResult::Status::Divergent);
+              keel::cas::CasStatus::Divergent);
     EXPECT_TRUE(exprEq(
         c,
         limit_at_infinity(c, parseExpr(c, "dilog(-x) + 1/2*log(x)^2"), x, +1)
@@ -612,13 +612,13 @@ TEST(SeriesTest, SymbolicSummationFiniteAndInfinite)
 
     // 5. Divergence checks
     EXPECT_EQ(symsum(c, parseExpr(c, "1/k"), k, c.one(), parseExpr(c, "inf")).status,
-              SymSumResult::Status::Divergent);
+              keel::cas::CasStatus::Divergent);
     EXPECT_EQ(symsum(c, parseExpr(c, "1/(2*k + 1)"), k, c.zero(), parseExpr(c, "inf")).status,
-              SymSumResult::Status::Divergent);
+              keel::cas::CasStatus::Divergent);
     EXPECT_EQ(symsum(c, parseExpr(c, "2^k"), k, c.zero(), parseExpr(c, "inf")).status,
-              SymSumResult::Status::Divergent);
+              keel::cas::CasStatus::Divergent);
     EXPECT_EQ(symsum(c, parseExpr(c, "k/(k + 1)"), k, c.one(), parseExpr(c, "inf")).status,
-              SymSumResult::Status::Divergent);
+              keel::cas::CasStatus::Divergent);
 }
 
 TEST(SeriesTest, PadeApproximantsAndCertificates)

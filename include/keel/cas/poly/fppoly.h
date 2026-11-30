@@ -3,12 +3,18 @@
 #include "keel/array.h"
 #include "keel/cas/core/budget.h"
 #include "keel/core.h"
+#include "keel/error.h"
+#include "keel/result.h"
 
 namespace keel::cas {
+
+struct FpPolyDivMod;
+struct FpPolyExtGcd;
 
 class FpPoly {
 public:
     FpPoly() noexcept = default;
+    explicit FpPoly(Allocator* alloc) noexcept : m_c(alloc) {}
     FpPoly(const FpPoly& o) : m_p(o.m_p), m_c(o.m_c.clone()) {}
     FpPoly& operator=(const FpPoly& o) {
         if (this != &o) {
@@ -20,8 +26,15 @@ public:
     FpPoly(FpPoly&&) noexcept = default;
     FpPoly& operator=(FpPoly&&) noexcept = default;
 
-    FpPoly(u64 p, ArrayRef<u64> coeffs);
+    FpPoly(u64 p, ArrayRef<u64> coeffs, Allocator* alloc = nullptr);
     FpPoly(u64 p, Array<u64>&& coeffs);
+
+    [[nodiscard]] FpPoly clone(Allocator* alloc = nullptr) const {
+        FpPoly out(alloc);
+        out.m_p = m_p;
+        out.m_c = m_c.clone(alloc);
+        return out;
+    }
 
     [[nodiscard]] static FpPoly constant(u64 p, u64 c);
     [[nodiscard]] static FpPoly monomial(u64 p, u64 c, usize exp);
@@ -41,11 +54,11 @@ public:
     [[nodiscard]] FpPoly operator-() const;
     [[nodiscard]] FpPoly operator*(u64 k) const;
 
-    static void div_mod(const FpPoly& a, const FpPoly& b, FpPoly& q, FpPoly& r);
+    [[nodiscard]] static Result<FpPolyDivMod> div_mod(const FpPoly& a, const FpPoly& b);
     [[nodiscard]] friend FpPoly operator%(const FpPoly& a, const FpPoly& b);
 
     [[nodiscard]] static FpPoly gcd(const FpPoly& a, const FpPoly& b);
-    static void ext_gcd(const FpPoly& a, const FpPoly& b, FpPoly& s, FpPoly& t);
+    [[nodiscard]] static Result<FpPolyExtGcd> ext_gcd(const FpPoly& a, const FpPoly& b);
 
     [[nodiscard]] FpPoly pow_mod(const BigInt& e, const FpPoly& m) const;
     [[nodiscard]] u64 eval(u64 x0) const;
@@ -67,6 +80,17 @@ private:
 
     u64 m_p = 0;
     Array<u64> m_c;
+};
+
+struct FpPolyDivMod {
+    FpPoly q{};
+    FpPoly r{};
+};
+
+struct FpPolyExtGcd {
+    FpPoly g{};
+    FpPoly s{};
+    FpPoly t{};
 };
 
 } // namespace keel::cas

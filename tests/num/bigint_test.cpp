@@ -168,8 +168,10 @@ TEST(BigIntProperty, TruncDivisionInvariants)
         if (b.is_zero())
             b = BigInt(1);
 
-        BigInt q, r;
-        BigInt::div_mod(a, b, q, r);
+        const auto dm = BigInt::div_mod(a, b);
+        ASSERT_TRUE(dm.is_ok());
+        const BigInt &q = dm.value().q;
+        const BigInt &r = dm.value().r;
         ASSERT_EQ(q * b + r, a);
         ASSERT_TRUE(r.abs() < b.abs()) << "a=" << a.to_string().c_str() << " b=" << b.to_string().c_str();
         ASSERT_TRUE(r.is_zero() || r.signum() == a.signum())

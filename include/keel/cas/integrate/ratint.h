@@ -11,16 +11,12 @@
 namespace keel::cas {
 
 struct RationalIntegral {
-    enum class Status : u8 {
-        Unevaluated = 0,
-        ProvedSymbolic,
-    };
-
-    Status status = Status::Unevaluated;
+    CasStatus status = CasStatus::Unevaluated;
     Expr antideriv{};
     String reason{};
 
     RationalIntegral() noexcept = default;
+    explicit RationalIntegral(Allocator* alloc) noexcept : reason(alloc) {}
     RationalIntegral(const RationalIntegral& o)
         : status(o.status), antideriv(o.antideriv), reason(o.reason.clone()) {}
     RationalIntegral& operator=(const RationalIntegral& o) {
@@ -34,8 +30,17 @@ struct RationalIntegral {
     RationalIntegral(RationalIntegral&&) noexcept = default;
     RationalIntegral& operator=(RationalIntegral&&) noexcept = default;
 
-    [[nodiscard]] bool is_proved() const noexcept { return status == Status::ProvedSymbolic; }
-    [[nodiscard]] bool is_ok() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr bool is_proved() const noexcept { return status == CasStatus::Proved; }
+    [[nodiscard]] constexpr bool is_divergent() const noexcept { return status == CasStatus::Divergent; }
+    [[nodiscard]] constexpr bool is_unevaluated() const noexcept { return status == CasStatus::Unevaluated; }
+    [[nodiscard]] constexpr bool is_ok() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr bool is_err() const noexcept { return !is_proved(); }
+    [[nodiscard]] explicit constexpr operator bool() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr Error to_error() const noexcept { return cas_status_to_error(status); }
+    [[nodiscard]] Result<Expr> to_result() const noexcept {
+        if (!is_proved()) return to_error();
+        return antideriv;
+    }
 };
 
 struct RationalPolyPair {
@@ -71,18 +76,13 @@ struct HermiteResult {
 );
 
 struct DefiniteIntegral {
-    enum class Status : u8 {
-        Unevaluated = 0,
-        ProvedSymbolic,
-        Divergent,
-    };
-
-    Status status = Status::Unevaluated;
+    CasStatus status = CasStatus::Unevaluated;
     Expr value{};
     Expr antideriv{};
     String reason{};
 
     DefiniteIntegral() noexcept = default;
+    explicit DefiniteIntegral(Allocator* alloc) noexcept : reason(alloc) {}
     DefiniteIntegral(const DefiniteIntegral& o)
         : status(o.status)
         , value(o.value)
@@ -100,8 +100,17 @@ struct DefiniteIntegral {
     DefiniteIntegral(DefiniteIntegral&&) noexcept = default;
     DefiniteIntegral& operator=(DefiniteIntegral&&) noexcept = default;
 
-    [[nodiscard]] bool is_proved() const noexcept { return status == Status::ProvedSymbolic; }
-    [[nodiscard]] bool is_ok() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr bool is_proved() const noexcept { return status == CasStatus::Proved; }
+    [[nodiscard]] constexpr bool is_divergent() const noexcept { return status == CasStatus::Divergent; }
+    [[nodiscard]] constexpr bool is_unevaluated() const noexcept { return status == CasStatus::Unevaluated; }
+    [[nodiscard]] constexpr bool is_ok() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr bool is_err() const noexcept { return !is_proved(); }
+    [[nodiscard]] explicit constexpr operator bool() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr Error to_error() const noexcept { return cas_status_to_error(status); }
+    [[nodiscard]] Result<Expr> to_result() const noexcept {
+        if (!is_proved()) return to_error();
+        return value;
+    }
 };
 
 [[nodiscard]] DefiniteIntegral definite_integrate(
@@ -231,9 +240,10 @@ struct ParametricCurveSegment {
     Expr a{};
     Expr b{};
 
-    ParametricCurveSegment() = default;
-    ParametricCurveSegment(ArrayRef<Expr> curve_in, Expr t_in, Expr a_in, Expr b_in)
-        : curve(Array<Expr>::from(curve_in)), t(t_in), a(a_in), b(b_in) {}
+    ParametricCurveSegment() noexcept = default;
+    explicit ParametricCurveSegment(Allocator* alloc) noexcept : curve(alloc) {}
+    ParametricCurveSegment(ArrayRef<Expr> curve_in, Expr t_in, Expr a_in, Expr b_in, Allocator* alloc = nullptr)
+        : curve(Array<Expr>::from(curve_in, alloc)), t(t_in), a(a_in), b(b_in) {}
     ParametricCurveSegment(const ParametricCurveSegment& o)
         : curve(o.curve.clone()), t(o.t), a(o.a), b(o.b) {}
     ParametricCurveSegment& operator=(const ParametricCurveSegment& o) {
@@ -254,9 +264,10 @@ struct ParametricSurfacePatch {
     DefiniteBound u_bound{};
     DefiniteBound v_bound{};
 
-    ParametricSurfacePatch() = default;
-    ParametricSurfacePatch(ArrayRef<Expr> surface_in, DefiniteBound u_in, DefiniteBound v_in)
-        : surface(Array<Expr>::from(surface_in)), u_bound(u_in), v_bound(v_in) {}
+    ParametricSurfacePatch() noexcept = default;
+    explicit ParametricSurfacePatch(Allocator* alloc) noexcept : surface(alloc) {}
+    ParametricSurfacePatch(ArrayRef<Expr> surface_in, DefiniteBound u_in, DefiniteBound v_in, Allocator* alloc = nullptr)
+        : surface(Array<Expr>::from(surface_in, alloc)), u_bound(u_in), v_bound(v_in) {}
     ParametricSurfacePatch(const ParametricSurfacePatch& o)
         : surface(o.surface.clone()), u_bound(o.u_bound), v_bound(o.v_bound) {}
     ParametricSurfacePatch& operator=(const ParametricSurfacePatch& o) {
@@ -272,12 +283,34 @@ struct ParametricSurfacePatch {
 };
 
 struct IntegralTheoremResult {
-    bool is_proved = false;
+    CasStatus status = CasStatus::Unevaluated;
     Expr lhs{};
     Expr rhs{};
     String reason{};
 
-    [[nodiscard]] bool is_ok() const noexcept { return is_proved; }
+    IntegralTheoremResult() noexcept = default;
+    explicit IntegralTheoremResult(Allocator* alloc) noexcept : reason(alloc) {}
+    IntegralTheoremResult(const IntegralTheoremResult& o)
+        : status(o.status), lhs(o.lhs), rhs(o.rhs), reason(o.reason.clone()) {}
+    IntegralTheoremResult& operator=(const IntegralTheoremResult& o) {
+        if (this != &o) {
+            status = o.status;
+            lhs = o.lhs;
+            rhs = o.rhs;
+            reason = o.reason.clone();
+        }
+        return *this;
+    }
+    IntegralTheoremResult(IntegralTheoremResult&&) noexcept = default;
+    IntegralTheoremResult& operator=(IntegralTheoremResult&&) noexcept = default;
+
+    [[nodiscard]] constexpr bool is_proved() const noexcept { return status == CasStatus::Proved; }
+    [[nodiscard]] constexpr bool is_divergent() const noexcept { return status == CasStatus::Divergent; }
+    [[nodiscard]] constexpr bool is_unevaluated() const noexcept { return status == CasStatus::Unevaluated; }
+    [[nodiscard]] constexpr bool is_ok() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr bool is_err() const noexcept { return !is_proved(); }
+    [[nodiscard]] explicit constexpr operator bool() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr Error to_error() const noexcept { return cas_status_to_error(status); }
 };
 
 [[nodiscard]] IntegralTheoremResult verify_green_theorem(

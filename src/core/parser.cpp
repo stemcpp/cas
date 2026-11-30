@@ -62,7 +62,7 @@ class Parser
 public:
     Parser(Ctx &c, keel::StringRef src) : c_(c), src_(src) { advance(); }
 
-    Result<Expr, ParseError> run()
+    Result<Expr, CasParseError> run()
     {
         if (failed_) {
             return err_;
@@ -79,12 +79,12 @@ public:
 private:
     static constexpr keel::i32 kUnaryBp = 55;
 
-    void fail(keel::usize pos, keel::StringRef msg)
+    void fail(keel::usize offset, keel::StringRef msg)
     {
         if (!failed_) {
             failed_ = true;
             err_.code = ErrorCode::InvalidData;
-            err_.pos = pos;
+            err_.offset = offset;
             err_.message.assign(msg);
         }
     }
@@ -278,7 +278,7 @@ private:
         const BigInt five(5);
         while (k > 0) {
             BigInt q, r;
-            BigInt::div_mod(frac, five, q, r);
+            detail::bigint_div_mod_into(frac, five, q, r);
             if (!r.is_zero())
                 break;
             frac = keel::move(q);
@@ -322,12 +322,12 @@ private:
     keel::i32 depth_ = 0;
     Token cur_;
     bool failed_ = false;
-    ParseError err_;
+    CasParseError err_;
 };
 
 } // namespace
 
-Result<Expr, ParseError> parse_expr(Ctx &c, keel::StringRef src)
+Result<Expr, CasParseError> parse_expr(Ctx &c, keel::StringRef src)
 {
     return Parser(c, src).run();
 }

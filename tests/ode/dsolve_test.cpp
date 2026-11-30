@@ -357,7 +357,7 @@ TEST(DsolveTest, BoundaryAndEdgeCases)
     {
         const OdeResult sol = dsolve1(c, P(c, "sin(x*y)"), x, y);
         EXPECT_FALSE(sol.is_proved());
-        EXPECT_EQ(sol.status, OdeResult::Status::Unevaluated);
+        EXPECT_EQ(sol.status, keel::cas::CasStatus::Unevaluated);
     }
 }
 
@@ -373,8 +373,8 @@ TEST(DsolveTest, LinearOdeSystemsDistinctRepeatedAndComplexEigenvalues)
     // 1. Distinct real eigenvalues: y' = [1, 2; 2, 1] * y, y(0) = [1; -1] -> [exp(-x); -exp(-x)]
     //    and y(0) = [1; 1] -> [exp(3*x); exp(3*x)]
     {
-        const SymMatrix A(2, 2,
-                          {c.one(), c.number(2), c.number(2), c.one()});
+        const SymMatrix A = SymMatrix::from_row_major(
+            2, 2, {c.one(), c.number(2), c.number(2), c.one()});
         const OdeSystemResult gen = dsolve_system1_linear(c, A, x);
         ASSERT_TRUE(gen.is_proved()) << gen.reason.c_str();
         ASSERT_EQ(gen.y.size(), 2u);
@@ -395,8 +395,8 @@ TEST(DsolveTest, LinearOdeSystemsDistinctRepeatedAndComplexEigenvalues)
     // 2. Defective / repeated eigenvalue (Jordan block):
     //    y' = [2, 1; 0, 2] * y, y(0) = [1; 3] -> [(1 + 3*x)*exp(2*x); 3*exp(2*x)]
     {
-        const SymMatrix A(2, 2,
-                          {c.number(2), c.one(), c.zero(), c.number(2)});
+        const SymMatrix A = SymMatrix::from_row_major(
+            2, 2, {c.number(2), c.one(), c.zero(), c.number(2)});
         const OdeSystemResult ivp = dsolve_system1_linear_ivp(
             c, A, x, c.zero(), {c.one(), c.number(3)});
         ASSERT_TRUE(ivp.is_proved()) << ivp.reason.c_str();
@@ -407,7 +407,7 @@ TEST(DsolveTest, LinearOdeSystemsDistinctRepeatedAndComplexEigenvalues)
     // 3. Complex-conjugate eigenvalues alpha +- i*w (-1 +- 2*i):
     //    y' = [-1, -2; 2, -1] * y, y(0) = [1; 0] -> [exp(-x)*cos(2*x); exp(-x)*sin(2*x)]
     {
-        const SymMatrix A(
+        const SymMatrix A = SymMatrix::from_row_major(
             2, 2, {c.number(-1), c.number(-2), c.number(2), c.number(-1)});
         const OdeSystemResult ivp = dsolve_system1_linear_ivp(
             c, A, x, c.zero(), {c.one(), c.zero()});
@@ -420,10 +420,11 @@ TEST(DsolveTest, LinearOdeSystemsDistinctRepeatedAndComplexEigenvalues)
     //    y' = [-1, 1, 0; 0, -1, 1; 0, 0, -1] * y, y(1) = [0; 0; 2]
     //    -> [(x - 1)^2 * exp(-(x - 1)); 2*(x - 1)*exp(-(x - 1)); 2*exp(-(x - 1))]
     {
-        const SymMatrix A(3, 3,
-                          {c.number(-1), c.one(), c.zero(), c.zero(),
-                           c.number(-1), c.one(), c.zero(), c.zero(),
-                           c.number(-1)});
+        const SymMatrix A = SymMatrix::from_row_major(
+            3, 3,
+            {c.number(-1), c.one(), c.zero(), c.zero(),
+             c.number(-1), c.one(), c.zero(), c.zero(),
+             c.number(-1)});
         const OdeSystemResult ivp = dsolve_system1_linear_ivp(
             c, A, x, c.one(), {c.zero(), c.zero(), c.number(2)});
         ASSERT_TRUE(ivp.is_proved()) << ivp.reason.c_str();
@@ -438,8 +439,8 @@ TEST(DsolveTest, LinearOdeSystemsDistinctRepeatedAndComplexEigenvalues)
     //    y' = [0, 1; -1, 0] * y + [0; cos(x)], y(0) = [0; 0]
     //    -> [1/2*x*sin(x); 1/2*sin(x) + 1/2*x*cos(x)]
     {
-        const SymMatrix A(2, 2,
-                          {c.zero(), c.one(), c.number(-1), c.zero()});
+        const SymMatrix A = SymMatrix::from_row_major(
+            2, 2, {c.zero(), c.one(), c.number(-1), c.zero()});
         const std::vector<Expr> f = {c.zero(), P(c, "cos(x)")};
         const OdeSystemResult ivp = dsolve_system1_linear_ivp(
             c, A, f, x, c.zero(), {c.zero(), c.zero()});
@@ -458,9 +459,10 @@ TEST(DsolveTest, PropertyRandom2x2LinearOdeSystems)
     std::uniform_int_distribution<int> d(-3, 3);
 
     for (int iter = 0; iter < 35; ++iter) {
-        const SymMatrix A(2, 2,
-                          {c.number(d(rng)), c.number(d(rng)),
-                           c.number(d(rng)), c.number(d(rng))});
+        const SymMatrix A = SymMatrix::from_row_major(
+            2, 2,
+            {c.number(d(rng)), c.number(d(rng)),
+             c.number(d(rng)), c.number(d(rng))});
         const std::vector<Expr> y0 = {c.number(d(rng)), c.number(d(rng))};
         const OdeSystemResult res =
             dsolve_system1_linear_ivp(c, A, x, c.zero(), y0);

@@ -18,7 +18,7 @@ namespace {
 using keel::cas::BigInt;
 using keel::cas::Ctx;
 using keel::cas::Expr;
-using keel::cas::ParseError;
+using keel::cas::CasParseError;
 using keel::cas::Rational;
 
 keel::u64 nextU64(keel::u64 &state)
@@ -254,19 +254,19 @@ TEST(ParserBoundary, ErrorPositionsAndMessages)
     {
         const auto r = keel::cas::parse_expr(c, "x +");
         ASSERT_TRUE(r.is_err());
-        EXPECT_EQ(r.error().pos, 3u);
+        EXPECT_EQ(r.error().offset, 3u);
     }
     {
         const auto r = keel::cas::parse_expr(c, "@");
         ASSERT_TRUE(r.is_err());
-        EXPECT_EQ(r.error().pos, 0u);
+        EXPECT_EQ(r.error().offset, 0u);
         EXPECT_NE(r.error().message.as_ref().find("unexpected character"),
                   keel::kInvalidIndex);
     }
     {
         const auto r = keel::cas::parse_expr(c, "x + 0.3");
         ASSERT_TRUE(r.is_err());
-        EXPECT_EQ(r.error().pos, 4u);
+        EXPECT_EQ(r.error().offset, 4u);
         EXPECT_NE(r.error().message.as_ref().find("fraction"),
                   keel::kInvalidIndex);
     }

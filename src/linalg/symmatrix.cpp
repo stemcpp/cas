@@ -528,8 +528,8 @@ Expr simplify_rational_expr(Ctx &c, Expr e)
             const UPoly g = UPoly::gcd(upN, upD);
             if (!g.is_const()) {
                 UPoly remG;
-                UPoly::div_mod(upN, g, upN, remG);
-                UPoly::div_mod(upD, g, upD, remG);
+                detail::upoly_div_mod_into(upN, g, upN, remG);
+                detail::upoly_div_mod_into(upD, g, upD, remG);
             }
             const Rational lcD = upD.lc();
             upN = upN * (Rational(keel::i64{1}) / lcD);
@@ -568,43 +568,59 @@ SymMatrix::SymMatrix(keel::usize rows, keel::usize cols, Expr fill, Allocator* a
 }
 
 SymMatrix::SymMatrix(keel::usize rows, keel::usize cols,
-                     ArrayRef<Expr> entries, Allocator* alloc)
-    : m_rows(rows), m_cols(cols), m_data(Array<Expr>::from(entries, alloc))
+                     ArrayRef<Expr> col_major_entries, Allocator* alloc)
+    : m_rows(rows), m_cols(cols), m_data(Array<Expr>::from(col_major_entries, alloc))
 {
     KEEL_CAS_ASSERT(m_data.size() == m_rows * m_cols);
 }
 
-SymMatrix SymMatrix::zeros(Ctx &c, keel::usize rows, keel::usize cols)
-{
-    return SymMatrix(rows, cols, c.zero());
+SymMatrix SymMatrix::from_row_major(
+    keel::usize rows,
+    keel::usize cols,
+    ArrayRef<Expr> row_major_entries,
+    Allocator* alloc
+) {
+    KEEL_CAS_ASSERT(row_major_entries.size() == rows * cols);
+    SymMatrix out(rows, cols, Expr{}, alloc);
+    for (keel::usize r = 0; r < rows; ++r) {
+        for (keel::usize col = 0; col < cols; ++col) {
+            out.at(r, col) = row_major_entries[r * cols + col];
+        }
+    }
+    return out;
 }
 
-SymMatrix SymMatrix::eye(Ctx &c, keel::usize n)
+SymMatrix SymMatrix::zeros(Ctx &c, keel::usize rows, keel::usize cols, Allocator* alloc)
 {
-    SymMatrix m = zeros(c, n, n);
+    return SymMatrix(rows, cols, c.zero(), alloc);
+}
+
+SymMatrix SymMatrix::eye(Ctx &c, keel::usize n, Allocator* alloc)
+{
+    SymMatrix m = zeros(c, n, n, alloc);
     const Expr one = c.one();
     for (keel::usize i = 0; i < n; ++i)
         m.at(i, i) = one;
     return m;
 }
 
-SymMatrix SymMatrix::diag(Ctx &c, keel::ArrayRef<Expr> d)
+SymMatrix SymMatrix::diag(Ctx &c, keel::ArrayRef<Expr> d, Allocator* alloc)
 {
     const keel::usize n = d.size();
-    SymMatrix m = zeros(c, n, n);
+    SymMatrix m = zeros(c, n, n, alloc);
     for (keel::usize i = 0; i < n; ++i)
         m.at(i, i) = d[i];
     return m;
 }
 
-SymMatrix SymMatrix::column(keel::ArrayRef<Expr> v)
+SymMatrix SymMatrix::column(keel::ArrayRef<Expr> v, Allocator* alloc)
 {
-    return SymMatrix(v.size(), 1, keel::Array<Expr>::from(v));
+    return SymMatrix(v.size(), 1, v, alloc);
 }
 
-SymMatrix SymMatrix::row(keel::ArrayRef<Expr> v)
+SymMatrix SymMatrix::row(keel::ArrayRef<Expr> v, Allocator* alloc)
 {
-    return SymMatrix(1, v.size(), keel::Array<Expr>::from(v));
+    return SymMatrix(1, v.size(), v, alloc);
 }
 
 SymMatrix SymMatrix::transpose() const
@@ -616,20 +632,20 @@ SymMatrix SymMatrix::transpose() const
     return out;
 }
 
-SymMatrix SymMatrix::add(Ctx &c, const SymMatrix &other) const
+Result<SymMatrix> SymMatrix::add(Ctx &c, const SymMatrix &other) const
 {
     if (m_rows != other.m_rows || m_cols != other.m_cols)
-        return SymMatrix();
+        return Error{ErrorCode::InvalidArgument};
     SymMatrix out(m_rows, m_cols);
     for (keel::usize i = 0; i < m_data.size(); ++i)
         out.m_data[i] = simplify_rational_expr(c, c.add({m_data[i], other.m_data[i]}));
     return out;
 }
 
-SymMatrix SymMatrix::sub(Ctx &c, const SymMatrix &other) const
+Result<SymMatrix> SymMatrix::sub(Ctx &c, const SymMatrix &other) const
 {
     if (m_rows != other.m_rows || m_cols != other.m_cols)
-        return SymMatrix();
+        return Error{ErrorCode::InvalidArgument};
     SymMatrix out(m_rows, m_cols);
     for (keel::usize i = 0; i < m_data.size(); ++i)
         out.m_data[i] =
@@ -637,13 +653,13 @@ SymMatrix SymMatrix::sub(Ctx &c, const SymMatrix &other) const
     return out;
 }
 
-SymMatrix SymMatrix::mul(Ctx &c, const SymMatrix &other) const
+Result<SymMatrix> SymMatrix::mul(Ctx &c, const SymMatrix &other) const
 {
     if (m_cols != other.m_rows)
-        return SymMatrix();
+        return Error{ErrorCode::InvalidArgument};
     SymMatrix out(m_rows, other.m_cols, c.zero());
-    for (keel::usize i = 0; i < m_rows; ++i) {
-        for (keel::usize j = 0; j < other.m_cols; ++j) {
+    for (keel::usize j = 0; j < other.m_cols; ++j) {
+        for (keel::usize i = 0; i < m_rows; ++i) {
             keel::Array<Expr> terms;
             for (keel::usize k = 0; k < m_cols; ++k) {
                 const Expr a = at(i, k);
@@ -978,7 +994,7 @@ PotentialResult scalar_potential(Ctx &c, keel::ArrayRef<Expr> F,
         }
     }
 
-    out.status = PotentialResult::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     out.phi = phi;
     return out;
 }
@@ -1014,10 +1030,10 @@ bool faddeevLeVerrier(Ctx &c, const SymMatrix &A, Budget *budget,
         if (k == 1) {
             B = I;
         } else {
-            const SymMatrix AB = A.mul(c, B);
-            B = AB.add(c, I.scale(c, coeffs[n - k + 1]));
+            const SymMatrix AB = detail::mat_or_empty(A.mul(c, B));
+            B = detail::mat_or_empty(AB.add(c, I.scale(c, coeffs[n - k + 1])));
         }
-        const SymMatrix AB = A.mul(c, B);
+        const SymMatrix AB = detail::mat_or_empty(A.mul(c, B));
         const Expr tr = detail::expr_or_null(AB.trace(c));
         if (tr.is_null())
             return false;
@@ -1141,7 +1157,7 @@ Result<SymMatrix> linsolve(Ctx &c, const SymMatrix &A, const SymMatrix &B,
                              : simplify_rational_expr(c, c.neg(coeffs[0]));
             if (detA.is_null() || isZeroSymbolic(c, detA))
                 return SymMatrix(); // singular matrix
-            const SymMatrix Y = adj.mul(c, B);
+            const SymMatrix Y = detail::mat_or_empty(adj.mul(c, B));
             const Expr invDet = c.pow(detA, c.number(keel::i64{-1}));
             return Y.scale(c, invDet);
         }
@@ -1433,7 +1449,7 @@ bool verifyMatrixExp(Ctx &c, const SymMatrix &A, const SymMatrix &Phi, Expr t,
     if (Phi.rows() != n || Phi.cols() != n)
         return false;
     const SymMatrix dPhi = Phi.diff(c, t);
-    const SymMatrix APhi = A.mul(c, Phi);
+    const SymMatrix APhi = detail::mat_or_empty(A.mul(c, Phi));
     const SymMatrix Phi0 = Phi.subs(c, t, c.zero());
     for (keel::usize r = 0; r < n; ++r) {
         for (keel::usize col = 0; col < n; ++col) {
@@ -1603,7 +1619,7 @@ keel::Array<EigenPair> eigenvectors(Ctx &c, const SymMatrix &A, Budget *budget)
     for (const auto &lm : distinctLams) {
         if (!checkLinalgBudget(c, budget))
             return {};
-        const SymMatrix shifted = A.sub(c, I.scale(c, lm.first));
+        const SymMatrix shifted = detail::mat_or_empty(A.sub(c, I.scale(c, lm.first)));
         EigenPair ep;
         ep.lambda = lm.first;
         ep.multiplicity = lm.second;
@@ -1650,7 +1666,8 @@ Result<SymMatrix> matrix_exp(Ctx &c, const SymMatrix &A, Expr t, Budget *budget)
     {
         const Expr s = c.symbol("_numkit_mat_exp_s");
         const SymMatrix sI = SymMatrix::eye(c, n).scale(c, s);
-        const SymMatrix resolvent = detail::mat_or_empty(inv(c, sI.sub(c, A), budget));
+        const SymMatrix resolvent =
+            detail::mat_or_empty(inv(c, detail::mat_or_empty(sI.sub(c, A)), budget));
         if (!resolvent.empty()) {
             SymMatrix Phi(n, n, c.zero());
             bool allOk = true;
@@ -1680,13 +1697,13 @@ Result<SymMatrix> matrix_exp(Ctx &c, const SymMatrix &A, Expr t, Budget *budget)
         const Expr delta = normLinalg(
             c, c.add({c.pow(alpha, c.number(keel::i64{2})), c.neg(detA)}),
             budget);
-        const SymMatrix B = A.sub(c, I.scale(c, alpha));
+        const SymMatrix B = detail::mat_or_empty(A.sub(c, I.scale(c, alpha)));
         const Expr expAlphaT = c.func("exp", c.mul({alpha, t}));
 
         if (isZeroLinalg(c, delta, budget)) {
             // Defective/repeated eigenvalue lambda = alpha:
             // exp(A*t) = exp(alpha*t) * (I + t*(A - alpha*I))
-            SymMatrix Phi = I.add(c, B.scale(c, t)).scale(c, expAlphaT);
+            SymMatrix Phi = detail::mat_or_empty(I.add(c, B.scale(c, t))).scale(c, expAlphaT);
             for (keel::usize i = 0; i < 4; ++i)
                 Phi.at(i / 2, i % 2) =
                     simplify(c, Phi.at(i / 2, i % 2), budget);
@@ -1699,7 +1716,7 @@ Result<SymMatrix> matrix_exp(Ctx &c, const SymMatrix &A, Expr t, Budget *budget)
             const SymMatrix term1 = I.scale(c, c.func("cos", wt));
             const SymMatrix term2 =
                 B.scale(c, c.div(c.func("sin", wt), w));
-            SymMatrix Phi = term1.add(c, term2).scale(c, expAlphaT);
+            SymMatrix Phi = detail::mat_or_empty(term1.add(c, term2)).scale(c, expAlphaT);
             for (keel::usize i = 0; i < 4; ++i)
                 Phi.at(i / 2, i % 2) =
                     simplify(c, Phi.at(i / 2, i % 2), budget);
@@ -1718,7 +1735,7 @@ Result<SymMatrix> matrix_exp(Ctx &c, const SymMatrix &A, Expr t, Budget *budget)
                 c.mul({c.add({e1, e2}), half});
             const Expr c1 =
                 c.mul({c.add({e2, c.neg(e1)}), inv2Mu});
-            SymMatrix Phi = I.scale(c, c0).add(c, B.scale(c, c1));
+            SymMatrix Phi = detail::mat_or_empty(I.scale(c, c0).add(c, B.scale(c, c1)));
             for (keel::usize i = 0; i < 4; ++i)
                 Phi.at(i / 2, i % 2) =
                     simplify(c, Phi.at(i / 2, i % 2), budget);
@@ -1735,7 +1752,7 @@ Result<SymMatrix> matrix_exp(Ctx &c, const SymMatrix &A, Expr t, Budget *budget)
         keel::Array<SymMatrix> cols;
         for (const auto &ep : pairs) {
             const Expr expLamT = c.func("exp", c.mul({ep.lambda, t}));
-            const SymMatrix N = A.sub(c, I.scale(c, ep.lambda));
+            const SymMatrix N = detail::mat_or_empty(A.sub(c, I.scale(c, ep.lambda)));
             for (const SymMatrix &v0 : ep.vectors) {
                 cols.push_back(v0.scale(c, expLamT));
                 // If geometric multiplicity < algebraic multiplicity, build
@@ -1763,8 +1780,8 @@ Result<SymMatrix> matrix_exp(Ctx &c, const SymMatrix &A, Expr t, Budget *budget)
                                          c.pow(t, c.number(
                                                       keel::as<keel::i64>(
                                                           d)))});
-                        colSum = colSum.add(
-                            c, chain[k - d].scale(c, tFactor));
+                        colSum = detail::mat_or_empty(colSum.add(
+                            c, chain[k - d].scale(c, tFactor)));
                     }
                     cols.push_back(colSum.scale(c, expLamT));
                 }
@@ -1778,7 +1795,7 @@ Result<SymMatrix> matrix_exp(Ctx &c, const SymMatrix &A, Expr t, Budget *budget)
             const SymMatrix Y0 = Y.subs(c, t, c.zero());
             const SymMatrix Y0Inv = detail::mat_or_empty(inv(c, Y0, budget));
             if (!Y0Inv.empty()) {
-                SymMatrix Phi = Y.mul(c, Y0Inv);
+                SymMatrix Phi = detail::mat_or_empty(Y.mul(c, Y0Inv));
                 for (keel::usize r = 0; r < n; ++r)
                     for (keel::usize col = 0; col < n; ++col)
                         Phi.at(r, col) = simplify(c, Phi.at(r, col), budget);
@@ -1916,8 +1933,8 @@ LuDecomposition lu(Ctx &c, const SymMatrix &A, Budget *budget)
         P.at(i, perm[i]) = c.one();
 
     // Certificate: verify P * A == L * U, L unit lower-triangular, U upper-triangular.
-    const SymMatrix PA = P.mul(c, A);
-    const SymMatrix LU = L.mul(c, U);
+    const SymMatrix PA = detail::mat_or_empty(P.mul(c, A));
+    const SymMatrix LU = detail::mat_or_empty(L.mul(c, U));
     for (keel::usize r = 0; r < m; ++r) {
         for (keel::usize j = 0; j < m; ++j) {
             if (r < j && !isZeroLinalg(c, L.at(r, j), budget)) {
@@ -1952,7 +1969,7 @@ LuDecomposition lu(Ctx &c, const SymMatrix &A, Budget *budget)
     out.p = keel::move(P);
     out.perm = keel::move(perm);
     out.sign = sign;
-    out.status = LuDecomposition::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     return out;
 }
 
@@ -1994,7 +2011,7 @@ keel::Array<SymMatrix> gram_schmidt(Ctx &c, keel::ArrayRef<SymMatrix> cols,
                 continue;
             const Expr coeff =
                 normLinalg(c, c.div(projNum, normSq[i]), budget);
-            u = u.sub(c, orthoCols[i].scale(c, coeff));
+            u = detail::mat_or_empty(u.sub(c, orthoCols[i].scale(c, coeff)));
         }
         for (keel::usize r = 0; r < m; ++r)
             u.at(r, 0) = normLinalg(c, u.at(r, 0), budget);
@@ -2055,7 +2072,7 @@ QrDecomposition qr(Ctx &c, const SymMatrix &A, Budget *budget)
             projMat.at(i, j) = ip;
             if (!isZeroLinalg(c, ip, budget)) {
                 const Expr coeff = normLinalg(c, c.div(ip, dNorms[i]), budget);
-                u = u.sub(c, uCols[i].scale(c, coeff));
+                u = detail::mat_or_empty(u.sub(c, uCols[i].scale(c, coeff)));
             }
         }
         for (keel::usize r = 0; r < m; ++r)
@@ -2089,7 +2106,7 @@ QrDecomposition qr(Ctx &c, const SymMatrix &A, Budget *budget)
     }
 
     // Certificate: verify Q * R == A and Q^T * Q == I_n.
-    const SymMatrix QR = Q.mul(c, R);
+    const SymMatrix QR = detail::mat_or_empty(Q.mul(c, R));
     for (keel::usize r = 0; r < m; ++r) {
         for (keel::usize j = 0; j < n; ++j) {
             if (!checkLinalgBudget(c, budget)) {
@@ -2103,7 +2120,7 @@ QrDecomposition qr(Ctx &c, const SymMatrix &A, Budget *budget)
             }
         }
     }
-    const SymMatrix QtQ = Q.transpose().mul(c, Q);
+    const SymMatrix QtQ = detail::mat_or_empty(Q.transpose().mul(c, Q));
     for (keel::usize i = 0; i < n; ++i) {
         for (keel::usize j = 0; j < n; ++j) {
             const Expr want = (i == j) ? c.one() : c.zero();
@@ -2116,7 +2133,7 @@ QrDecomposition qr(Ctx &c, const SymMatrix &A, Budget *budget)
 
     out.q = keel::move(Q);
     out.r = keel::move(R);
-    out.status = QrDecomposition::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     return out;
 }
 
@@ -2203,7 +2220,7 @@ JordanDecomposition jordan_form(Ctx &c, const SymMatrix &A, Budget *budget)
         // Defective eigenvalue: build powers N^1, ..., N^r of N = A - lam * I
         // until nullity(N^r) == algMult, then extract Jordan chains from top
         // block size k = r down to k = 1.
-        const SymMatrix N = A.sub(c, I.scale(c, lam));
+        const SymMatrix N = detail::mat_or_empty(A.sub(c, I.scale(c, lam)));
         keel::Array<SymMatrix> nPows;
         nPows.push_back(I); // N^0
         nPows.push_back(N); // N^1
@@ -2216,7 +2233,7 @@ JordanDecomposition jordan_form(Ctx &c, const SymMatrix &A, Budget *budget)
                 out.reason.assign("budget exhausted computing nilpotent powers");
                 return out;
             }
-            const SymMatrix nextPow = nPows.back().mul(c, N);
+            const SymMatrix nextPow = detail::mat_or_empty(nPows.back().mul(c, N));
             nPows.push_back(nextPow);
             kerBases.push_back(nullspace(c, nextPow, budget));
             ++maxK;
@@ -2234,7 +2251,8 @@ JordanDecomposition jordan_form(Ctx &c, const SymMatrix &A, Budget *budget)
                 if (collectedForLam + k > algMult)
                     break;
                 // Bottom of the length-k chain generated by w is b = N^(k-1) * w in ker(N).
-                const SymMatrix b = (k == 1) ? w : nPows[k - 1].mul(c, w);
+                const SymMatrix b =
+                    (k == 1) ? w : detail::mat_or_empty(nPows[k - 1].mul(c, w));
                 if (!isColIndependentOf(c, bottomVecs, b, budget))
                     continue;
                 bottomVecs.push_back(b);
@@ -2245,7 +2263,8 @@ JordanDecomposition jordan_form(Ctx &c, const SymMatrix &A, Budget *budget)
                 const keel::usize blockStart = pCols.size();
                 for (keel::usize step = 0; step < k; ++step) {
                     const keel::usize powIdx = k - 1 - step;
-                    SymMatrix vj = (powIdx == 0) ? w : nPows[powIdx].mul(c, w);
+                    SymMatrix vj =
+                        (powIdx == 0) ? w : detail::mat_or_empty(nPows[powIdx].mul(c, w));
                     for (keel::usize r = 0; r < n; ++r)
                         vj.at(r, 0) = normLinalg(c, vj.at(r, 0), budget);
                     const keel::usize colIdx = blockStart + step;
@@ -2281,9 +2300,9 @@ JordanDecomposition jordan_form(Ctx &c, const SymMatrix &A, Budget *budget)
     }
 
     // Certificate: verify A * P == P * J and P * PInv == I_n.
-    const SymMatrix AP = A.mul(c, P);
-    const SymMatrix PJ = P.mul(c, J);
-    const SymMatrix PPInv = P.mul(c, p_inv);
+    const SymMatrix AP = detail::mat_or_empty(A.mul(c, P));
+    const SymMatrix PJ = detail::mat_or_empty(P.mul(c, J));
+    const SymMatrix PPInv = detail::mat_or_empty(P.mul(c, p_inv));
     for (keel::usize r = 0; r < n; ++r) {
         for (keel::usize j = 0; j < n; ++j) {
             if (!checkLinalgBudget(c, budget)) {
@@ -2307,7 +2326,7 @@ JordanDecomposition jordan_form(Ctx &c, const SymMatrix &A, Budget *budget)
     out.j = keel::move(J);
     out.p = keel::move(P);
     out.p_inv = keel::move(p_inv);
-    out.status = JordanDecomposition::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     return out;
 }
 
@@ -2679,8 +2698,7 @@ LagrangeExtremaResult lagrange_extrema(
                   return false;
               });
 
-    out.certified = true;
-    out.status = LagrangeExtremaResult::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     return out;
 }
 
@@ -2903,7 +2921,7 @@ HamiltonEquationsResult hamilton_equations(Ctx &c, Expr H,
     const Expr pbHH = poisson_bracket(c, out.hamiltonian, out.hamiltonian, q, p);
     if (!isZeroLinalg(c, pbHH, nullptr))
         allCert = false;
-    out.certified = allCert;
+    out.status = allCert ? CasStatus::Proved : CasStatus::Unevaluated;
     return out;
 }
 
@@ -2994,7 +3012,7 @@ HamiltonEquationsResult legendre_transform(Ctx &c, Expr L,
     // Certify Legendre involution: dH/dp_i == dqSol[i].
     for (keel::usize i = 0; i < n; ++i) {
         if (!isZeroLinalg(c, c.add({out.dqdt[i], c.neg(dqSol[i])}), budget)) {
-            out.certified = false;
+            out.status = CasStatus::Unevaluated;
             out.reason.assign("Legendre involution certificate dH/dp_i == dq_i(q, p) failed");
             break;
         }
@@ -3128,8 +3146,9 @@ FrenetSerretResult frenet_serret(Ctx &c, keel::ArrayRef<Expr> curve,
         out.torsion = c.zero();
         out.normal = {c.zero(), c.zero(), c.zero()};
         out.binormal = {c.zero(), c.zero(), c.zero()};
-        out.certified = isZeroLinalg(
+        const bool lineOk = isZeroLinalg(
             c, c.add({dot3Linalg(c, out.tangent, out.tangent), c.neg(c.one())}), budget);
+        out.status = lineOk ? CasStatus::Proved : CasStatus::Unevaluated;
         return out;
     }
 
@@ -3158,7 +3177,7 @@ FrenetSerretResult frenet_serret(Ctx &c, keel::ArrayRef<Expr> curve,
         isZeroLinalg(c, dot3Linalg(c, out.tangent, out.binormal), budget) &&
         isZeroLinalg(c, dot3Linalg(c, out.normal, out.binormal), budget);
 
-    out.certified = orthoOk;
+    out.status = orthoOk ? CasStatus::Proved : CasStatus::Unevaluated;
     if (!orthoOk)
         out.reason.assign("Frenet-Serret frame failed orthonormality certificate");
     return out;
@@ -3221,7 +3240,7 @@ SurfaceCurvatureResult surface_curvature(Ctx &c,
         out.reason.assign("first fundamental form is singular");
         return out;
     }
-    out.shape_operator = invI.mul(c, out.second_form);
+    out.shape_operator = detail::mat_or_empty(invI.mul(c, out.second_form));
     for (keel::usize r = 0; r < 2; ++r)
         for (keel::usize col = 0; col < 2; ++col)
             out.shape_operator.at(r, col) =
@@ -3247,7 +3266,7 @@ SurfaceCurvatureResult surface_curvature(Ctx &c,
         isZeroLinalg(c, c.add({c.mul({two, out.mean_curvature}), c.neg(trS)}),
                      budget);
 
-    out.certified = certOk;
+    out.status = certOk ? CasStatus::Proved : CasStatus::Unevaluated;
     if (!certOk)
         out.reason.assign("surfaceCurvature failed normal orthogonality or Weingarten certificate");
     return out;
@@ -3341,7 +3360,7 @@ ChristoffelResult christoffel_symbols(Ctx &c, const SymMatrix &metric,
         }
     }
 
-    out.certified = compatOk;
+    out.status = compatOk ? CasStatus::Proved : CasStatus::Unevaluated;
     if (!compatOk)
         out.reason.assign("Christoffel symbols failed metric-compatibility certificate nabla_k g_{ij} == 0");
     return out;
@@ -3353,7 +3372,7 @@ RiemannCurvatureResult riemann_tensor(Ctx &c, const SymMatrix &metric,
 {
     RiemannCurvatureResult out;
     out.christoffel = christoffel_symbols(c, metric, coords, budget);
-    if (!out.christoffel.certified) {
+    if (!out.christoffel.is_proved()) {
         out.reason.assign(out.christoffel.reason);
         return out;
     }
@@ -3446,24 +3465,34 @@ RiemannCurvatureResult riemann_tensor(Ctx &c, const SymMatrix &metric,
         }
     }
 
-    out.certified = bianchiOk;
+    out.status = bianchiOk ? CasStatus::Proved : CasStatus::Unevaluated;
     if (!bianchiOk)
         out.reason.assign("Riemann tensor failed first algebraic Bianchi identity certificate");
     return out;
 }
 
-SymMatrix ricci_tensor(Ctx &c, const SymMatrix &metric,
-                      keel::ArrayRef<Expr> coords,
-                      Budget *budget)
+Result<SymMatrix> ricci_tensor(Ctx &c, const SymMatrix &metric,
+                               keel::ArrayRef<Expr> coords,
+                               Budget *budget)
 {
-    return riemann_tensor(c, metric, coords, budget).ricci;
+    RiemannCurvatureResult r = riemann_tensor(c, metric, coords, budget);
+    if (!r.is_proved()) {
+        if (budget && !budget->is_ok()) return budget->to_error();
+        return Error{ErrorCode::InvalidArgument};
+    }
+    return keel::move(r.ricci);
 }
 
-Expr scalar_curvature(Ctx &c, const SymMatrix &metric,
-                     keel::ArrayRef<Expr> coords,
-                     Budget *budget)
+Result<Expr> scalar_curvature(Ctx &c, const SymMatrix &metric,
+                              keel::ArrayRef<Expr> coords,
+                              Budget *budget)
 {
-    return riemann_tensor(c, metric, coords, budget).scalar_curvature;
+    RiemannCurvatureResult r = riemann_tensor(c, metric, coords, budget);
+    if (!r.is_proved()) {
+        if (budget && !budget->is_ok()) return budget->to_error();
+        return Error{ErrorCode::InvalidArgument};
+    }
+    return r.scalar_curvature;
 }
 
 GeodesicResult geodesic_equations(Ctx &c, const SymMatrix &metric,
@@ -3474,7 +3503,7 @@ GeodesicResult geodesic_equations(Ctx &c, const SymMatrix &metric,
 {
     GeodesicResult out;
     const ChristoffelResult ch = christoffel_symbols(c, metric, coords, budget);
-    if (!ch.certified) {
+    if (!ch.is_proved()) {
         out.reason.assign(ch.reason);
         return out;
     }
@@ -3533,7 +3562,7 @@ GeodesicResult geodesic_equations(Ctx &c, const SymMatrix &metric,
             elOk = false;
     }
 
-    out.certified = elOk;
+    out.status = elOk ? CasStatus::Proved : CasStatus::Unevaluated;
     if (!elOk)
         out.reason.assign("Geodesic equations failed Euler-Lagrange equivalence certificate");
     return out;

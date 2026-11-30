@@ -1817,13 +1817,13 @@ LimitResult limitDepth(Ctx &c, Expr f, Expr var, Expr x0, Budget *budget,
         Laurent s;
         if (computeLaurent(c, f, var, x0, pad, budget, s, positiveT)) {
             if (!s.coeffs.empty() && s.val < 0) {
-                out.status = LimitResult::Status::Divergent;
+                out.status = CasStatus::Divergent;
                 out.pole_order = -s.val;
                 out.reason.assign("pole at limit point");
                 return out;
             }
             if (s.maxDeg >= 0) {
-                out.status = LimitResult::Status::Proved;
+                out.status = CasStatus::Proved;
                 out.value = coeffAt(c, s, 0);
                 return out;
             }
@@ -1839,7 +1839,7 @@ LimitResult limitDepth(Ctx &c, Expr f, Expr var, Expr x0, Budget *budget,
     // 2. Direct safe substitution when f is continuous at x0.
     const Expr direct = safeSubsAndFold(c, f, var, x0);
     if (!direct.is_null()) {
-        out.status = LimitResult::Status::Proved;
+        out.status = CasStatus::Proved;
         out.value = direct;
         return out;
     }
@@ -1853,19 +1853,19 @@ LimitResult limitDepth(Ctx &c, Expr f, Expr var, Expr x0, Budget *budget,
             limitDepth(c, b, var, x0, budget, depth + 1, positiveT);
         if (re.signum() < 0) {
             if (bLim.is_proved() && isZeroCoeff(c, bLim.value)) {
-                out.status = LimitResult::Status::Divergent;
+                out.status = CasStatus::Divergent;
                 out.pole_order = 1;
                 out.reason.assign("algebraic pole at limit point");
                 return out;
             }
-            if (bLim.status == LimitResult::Status::Divergent) {
-                out.status = LimitResult::Status::Proved;
+            if (bLim.status == CasStatus::Divergent) {
+                out.status = CasStatus::Proved;
                 out.value = c.zero();
                 return out;
             }
         } else if (re.signum() > 0 &&
-                   bLim.status == LimitResult::Status::Divergent) {
-            out.status = LimitResult::Status::Divergent;
+                   bLim.status == CasStatus::Divergent) {
+            out.status = CasStatus::Divergent;
             out.pole_order = 1;
             out.reason.assign("divergent power at limit point");
             return out;
@@ -1879,8 +1879,8 @@ LimitResult limitDepth(Ctx &c, Expr f, Expr var, Expr x0, Budget *budget,
                 limitDepth(c, arg, var, x0, budget, depth + 1, positiveT);
             if ((argLim.is_proved() && isZeroCoeff(c, argLim.value)) ||
                 (fn == "log" &&
-                 argLim.status == LimitResult::Status::Divergent)) {
-                out.status = LimitResult::Status::Divergent;
+                 argLim.status == CasStatus::Divergent)) {
+                out.status = CasStatus::Divergent;
                 out.pole_order = 1;
                 out.reason.assign("logarithmic singularity at limit point");
                 return out;
@@ -1891,8 +1891,8 @@ LimitResult limitDepth(Ctx &c, Expr f, Expr var, Expr x0, Budget *budget,
             if ((argLim.is_proved() &&
                  isZeroCoeff(
                      c, c.add({argLim.value, c.number(keel::i64{-1})}))) ||
-                argLim.status == LimitResult::Status::Divergent) {
-                out.status = LimitResult::Status::Divergent;
+                argLim.status == CasStatus::Divergent) {
+                out.status = CasStatus::Divergent;
                 out.pole_order = 1;
                 out.reason.assign("logarithmic integral singularity at limit point");
                 return out;
@@ -1900,8 +1900,8 @@ LimitResult limitDepth(Ctx &c, Expr f, Expr var, Expr x0, Budget *budget,
         } else if (fn == "dilog" || fn == "Li2" || fn == "polylog2") {
             const LimitResult argLim =
                 limitDepth(c, arg, var, x0, budget, depth + 1, positiveT);
-            if (argLim.status == LimitResult::Status::Divergent) {
-                out.status = LimitResult::Status::Divergent;
+            if (argLim.status == CasStatus::Divergent) {
+                out.status = CasStatus::Divergent;
                 out.pole_order = 1;
                 out.reason.assign("dilogarithmic singularity at limit point");
                 return out;
@@ -1913,7 +1913,7 @@ LimitResult limitDepth(Ctx &c, Expr f, Expr var, Expr x0, Budget *budget,
                 !argS.coeffs.empty() && argS.val < 0) {
                 const keel::i32 s = exprSign(c, argS.coeffs.front());
                 if (s > 0 || (fn == "erfi" && s != 0)) {
-                    out.status = LimitResult::Status::Divergent;
+                    out.status = CasStatus::Divergent;
                     out.pole_order = -argS.val;
                     out.reason.assign("essential exponential growth at limit point");
                     return out;
@@ -1939,7 +1939,7 @@ LimitResult limitDepth(Ctx &c, Expr f, Expr var, Expr x0, Budget *budget,
                 c, c.mul(nonBoundedFactors), var, x0, budget, depth + 1,
                 positiveT);
             if (restLim.is_proved() && isZeroCoeff(c, restLim.value)) {
-                out.status = LimitResult::Status::Proved;
+                out.status = CasStatus::Proved;
                 out.value = c.zero();
                 return out;
             }
@@ -2006,7 +2006,7 @@ LimitResult limitDepth(Ctx &c, Expr f, Expr var, Expr x0, Budget *budget,
             } else if (!aAt0.is_null() && !isZeroCoeff(c, aAt0)) {
                 const LimitResult logLim = limitDepth(
                     c, logFactors[0], var, x0, budget, depth + 1, positiveT);
-                if (logLim.status == LimitResult::Status::Divergent)
+                if (logLim.status == CasStatus::Divergent)
                     return logLim;
             }
         }
@@ -2023,7 +2023,7 @@ LimitResult limitDepth(Ctx &c, Expr f, Expr var, Expr x0, Budget *budget,
             const Expr dAt0 = safeSubsAndFold(c, D, var, x0);
             if (!dAt0.is_null() && isZeroCoeff(c, dAt0) && !nAt0.is_null() &&
                 !isZeroCoeff(c, nAt0)) {
-                out.status = LimitResult::Status::Divergent;
+                out.status = CasStatus::Divergent;
                 out.pole_order = 1;
                 out.reason.assign("non-zero numerator over zero denominator");
                 return out;
@@ -2050,7 +2050,7 @@ LimitResult limitDepth(Ctx &c, Expr f, Expr var, Expr x0, Budget *budget,
                 c, c.child(f, i), var, x0, budget, depth + 1, positiveT);
             if (pi.is_proved()) {
                 pieceVals.push_back(pi.value);
-            } else if (pi.status == LimitResult::Status::Divergent) {
+            } else if (pi.status == CasStatus::Divergent) {
                 ++divCount;
                 if (divCount == 1)
                     firstDiv = pi;
@@ -2060,7 +2060,7 @@ LimitResult limitDepth(Ctx &c, Expr f, Expr var, Expr x0, Budget *budget,
             }
         }
         if (divCount == 0 && unevalCount == 0) {
-            out.status = LimitResult::Status::Proved;
+            out.status = CasStatus::Proved;
             out.value = foldConst(c, c.add(pieceVals));
             return out;
         }
@@ -2222,7 +2222,7 @@ LimitResult limit_one_sided(Ctx &c, Expr f, Expr var, Expr x0, keel::i32 dir,
     if (changedAsym && !fAsym.is_null())
         fSub = combineLogsForLimit(c, c.expand(fAsym));
     LimitResult res = limitDepth(c, fSub, tSym, c.zero(), budget, 0, true);
-    if (res.status != LimitResult::Status::Unevaluated)
+    if (res.status != CasStatus::Unevaluated)
         return res;
 
     // Puiseux square-root substitution var = x0 + sgn * t^2 (t -> 0+).
@@ -2241,7 +2241,7 @@ LimitResult limit_at_infinity(Ctx &c, Expr f, Expr var, keel::i32 dir, Budget *b
     }
     if (!mentionsSymbol(c, f, var)) {
         LimitResult out;
-        out.status = LimitResult::Status::Proved;
+        out.status = CasStatus::Proved;
         out.value = foldConst(c, f);
         return out;
     }
@@ -2692,8 +2692,8 @@ bool discreteAntidiff(Ctx &c, Expr f, Expr var, Budget *budget, Expr &gOut,
         const UPoly gnd = UPoly::gcd(N, D);
         if (gnd.deg() >= 1) {
             UPoly qN, rN, qD, rD;
-            UPoly::div_mod(N, gnd, qN, rN);
-            UPoly::div_mod(D, gnd, qD, rD);
+            detail::upoly_div_mod_into(N, gnd, qN, rN);
+            detail::upoly_div_mod_into(D, gnd, qD, rD);
             N = qN;
             D = qD;
         }
@@ -2702,7 +2702,7 @@ bool discreteAntidiff(Ctx &c, Expr f, Expr var, Budget *budget, Expr &gOut,
         dMonic.make_monic();
         N = N * UPoly({Rational(keel::i64{1}) / dLc});
         UPoly qPoly, rPoly;
-        UPoly::div_mod(N, dMonic, qPoly, rPoly);
+        detail::upoly_div_mod_into(N, dMonic, qPoly, rPoly);
 
         keel::Array<UPoly> irreds = factor_over_q(dMonic, budget);
         struct LinFactor
@@ -2747,11 +2747,11 @@ bool discreteAntidiff(Ctx &c, Expr f, Expr var, Budget *budget, Expr &gOut,
                         mj = mj * lfs[i].linPow;
                 }
                 const UPoly invMj =
-                    UPoly::inv_mod(mj % lfs[j].linPow, lfs[j].linPow);
+                    detail::upoly_inv_mod_unwrap(mj % lfs[j].linPow, lfs[j].linPow);
                 UPoly cur = (rPoly * invMj) % lfs[j].linPow;
                 for (keel::i32 p = lfs[j].mult; p >= 1 && !cur.is_zero(); --p) {
                     UPoly quot, rem;
-                    UPoly::div_mod(cur, lfs[j].lin, quot, rem);
+                    detail::upoly_div_mod_into(cur, lfs[j].lin, quot, rem);
                     cur = quot;
                     if (!rem.is_zero() && !rem.coeff(0).is_zero()) {
                         poleTerms.push_back(
@@ -2945,7 +2945,7 @@ SymSumResult symsum(Ctx &c, Expr f, Expr var, Expr a, Expr b, Budget *budget)
         if (hasIntSpan) {
             if (spanInt == -1) {
                 out.value = c.zero();
-                out.status = SymSumResult::Status::ProvedSymbolic;
+                out.status = CasStatus::Proved;
                 return out;
             }
             if (spanInt < -1) {
@@ -2956,7 +2956,7 @@ SymSumResult symsum(Ctx &c, Expr f, Expr var, Expr a, Expr b, Budget *budget)
                 for (keel::i64 j = 0; j <= spanInt; ++j) {
                     const Expr kVal = c.add({a, c.number(j)});
                     if (safeSubsAndFold(c, f, var, kVal).is_null()) {
-                        out.status = SymSumResult::Status::Divergent;
+                        out.status = CasStatus::Divergent;
                         out.reason.assign("summand pole on summation range");
                         return out;
                     }
@@ -2972,7 +2972,7 @@ SymSumResult symsum(Ctx &c, Expr f, Expr var, Expr a, Expr b, Budget *budget)
             if (!gB1.is_null() && !gA.is_null()) {
                 out.antidiff = G;
                 out.value = c.simplify(c.add({gB1, c.neg(gA)}));
-                out.status = SymSumResult::Status::ProvedSymbolic;
+                out.status = CasStatus::Proved;
                 return out;
             }
         }
@@ -2985,14 +2985,14 @@ SymSumResult symsum(Ctx &c, Expr f, Expr var, Expr a, Expr b, Budget *budget)
                 const Expr term =
                     safeSubsAndFold(c, f, var, c.add({a, c.number(j)}));
                 if (term.is_null()) {
-                    out.status = SymSumResult::Status::Divergent;
+                    out.status = CasStatus::Divergent;
                     out.reason.assign("summand pole on summation range");
                     return out;
                 }
                 terms.push_back(term);
             }
             out.value = c.simplify(c.add(terms));
-            out.status = SymSumResult::Status::ProvedSymbolic;
+            out.status = CasStatus::Proved;
             return out;
         }
 
@@ -3008,10 +3008,10 @@ SymSumResult symsum(Ctx &c, Expr f, Expr var, Expr a, Expr b, Budget *budget)
     if (!mentionsSymbol(c, f, var)) {
         if (isZeroCoeff(c, f)) {
             out.value = c.zero();
-            out.status = SymSumResult::Status::ProvedSymbolic;
+            out.status = CasStatus::Proved;
             return out;
         }
-        out.status = SymSumResult::Status::Divergent;
+        out.status = CasStatus::Divergent;
         out.reason.assign("non-zero constant summand over infinite range");
         return out;
     }
@@ -3021,7 +3021,7 @@ SymSumResult symsum(Ctx &c, Expr f, Expr var, Expr a, Expr b, Budget *budget)
     if (discreteAntidiff(c, f, var, budget, G, &geomRatio)) {
         const Expr gA = safeSubsAndFold(c, G, var, a);
         if (gA.is_null()) {
-            out.status = SymSumResult::Status::Divergent;
+            out.status = CasStatus::Divergent;
             out.reason.assign("summand pole at lower bound");
             return out;
         }
@@ -3031,24 +3031,24 @@ SymSumResult symsum(Ctx &c, Expr f, Expr var, Expr a, Expr b, Budget *budget)
                 if (keel::abs(qVal) < 1.0 - 1e-12) {
                     out.antidiff = G;
                     out.value = c.simplify(c.neg(gA));
-                    out.status = SymSumResult::Status::ProvedSymbolic;
+                    out.status = CasStatus::Proved;
                     return out;
                 }
-                out.status = SymSumResult::Status::Divergent;
+                out.status = CasStatus::Divergent;
                 out.reason.assign("geometric ratio |q| >= 1");
                 return out;
             }
         }
         const LimitResult limInf = limit_at_infinity(c, G, var, +1, budget);
-        if (limInf.status == LimitResult::Status::Divergent) {
-            out.status = SymSumResult::Status::Divergent;
+        if (limInf.status == CasStatus::Divergent) {
+            out.status = CasStatus::Divergent;
             out.reason.assign("divergent partial sums at infinity");
             return out;
         }
         if (limInf.is_proved()) {
             out.antidiff = G;
             out.value = c.simplify(c.add({limInf.value, c.neg(gA)}));
-            out.status = SymSumResult::Status::ProvedSymbolic;
+            out.status = CasStatus::Proved;
             return out;
         }
     }
@@ -3066,21 +3066,21 @@ SymSumResult symsum(Ctx &c, Expr f, Expr var, Expr a, Expr b, Budget *budget)
     if (hasIntA && detail::to_rational_into(c, f, var, N, D) && !D.is_zero() && D.deg() >= 1) {
         if (N.is_zero()) {
             out.value = c.zero();
-            out.status = SymSumResult::Status::ProvedSymbolic;
+            out.status = CasStatus::Proved;
             return out;
         }
         const UPoly gnd = UPoly::gcd(N, D);
         if (gnd.deg() >= 1) {
             UPoly qN, rN, qD, rD;
-            UPoly::div_mod(N, gnd, qN, rN);
-            UPoly::div_mod(D, gnd, qD, rD);
+            detail::upoly_div_mod_into(N, gnd, qN, rN);
+            detail::upoly_div_mod_into(D, gnd, qD, rD);
             N = qN;
             D = qD;
         }
         if (N.deg() >= D.deg() - 1) {
             // Since discreteAntidiff already checked whether p = 1 residues
             // cancel, deg(N) >= deg(D) - 1 here guarantees divergence.
-            out.status = SymSumResult::Status::Divergent;
+            out.status = CasStatus::Divergent;
             out.reason.assign("rational series of degree >= -1 does not converge");
             return out;
         }
@@ -3107,7 +3107,7 @@ SymSumResult symsum(Ctx &c, Expr f, Expr var, Expr a, Expr b, Budget *budget)
             keel::i64 rtInt = 0;
             if (rt.den() == BigInt(1) && detail::fits_i64_into(rt.num(), rtInt) &&
                 rtInt >= a0) {
-                out.status = SymSumResult::Status::Divergent;
+                out.status = CasStatus::Divergent;
                 out.reason.assign("pole of rational summand on summation range");
                 return out;
             }
@@ -3138,11 +3138,11 @@ SymSumResult symsum(Ctx &c, Expr f, Expr var, Expr a, Expr b, Budget *budget)
                         mj = mj * lfs[i].linPow;
                 }
                 const UPoly invMj =
-                    UPoly::inv_mod(mj % lfs[j].linPow, lfs[j].linPow);
+                    detail::upoly_inv_mod_unwrap(mj % lfs[j].linPow, lfs[j].linPow);
                 UPoly cur = (N * invMj) % lfs[j].linPow;
                 for (keel::i32 p = lfs[j].mult; p >= 1 && !cur.is_zero(); --p) {
                     UPoly quot, rem;
-                    UPoly::div_mod(cur, lfs[j].lin, quot, rem);
+                    detail::upoly_div_mod_into(cur, lfs[j].lin, quot, rem);
                     cur = quot;
                     if (!rem.is_zero() && !rem.coeff(0).is_zero()) {
                         poleTerms.push_back(
@@ -3175,7 +3175,7 @@ SymSumResult symsum(Ctx &c, Expr f, Expr var, Expr a, Expr b, Budget *budget)
                 }
                 const keel::i32 p = poleTerms[i].order;
                 if (p == 1 && !sumCoeff.is_zero()) {
-                    out.status = SymSumResult::Status::Divergent;
+                    out.status = CasStatus::Divergent;
                     out.reason.assign("non-zero logarithmic residue sum (harmonic divergence)");
                     return out;
                 }
@@ -3275,7 +3275,7 @@ SymSumResult symsum(Ctx &c, Expr f, Expr var, Expr a, Expr b, Budget *budget)
             if (okZeta) {
                 out.value = sumPieces.empty() ? c.zero()
                                               : c.simplify(c.add(sumPieces));
-                out.status = SymSumResult::Status::ProvedSymbolic;
+                out.status = CasStatus::Proved;
                 return out;
             }
         }
@@ -3389,7 +3389,7 @@ SymSumResult symsum(Ctx &c, Expr f, Expr var, Expr a, Expr b, Budget *budget)
                                         {c.number(scale * Rational(sgn)),
                                          c.add({baseSeries, c.number(-head)})}));
                                     out.status =
-                                        SymSumResult::Status::ProvedSymbolic;
+                                        CasStatus::Proved;
                                     return out;
                                 }
                             }
@@ -3422,7 +3422,7 @@ SymSumResult symsum(Ctx &c, Expr f, Expr var, Expr a, Expr b, Budget *budget)
                                     {c.number(scale * Rational(keel::i64{2} * sgn)),
                                      c.add({piOver4, c.number(-head)})}));
                                 out.status =
-                                    SymSumResult::Status::ProvedSymbolic;
+                                    CasStatus::Proved;
                                 return out;
                             }
                         }
@@ -3514,7 +3514,7 @@ SymSumResult symsum(Ctx &c, Expr f, Expr var, Expr a, Expr b, Budget *budget)
                             headTerms.push_back(c.neg(fk));
                     }
                     out.value = c.simplify(c.add(headTerms));
-                    out.status = SymSumResult::Status::ProvedSymbolic;
+                    out.status = CasStatus::Proved;
                     return out;
                 }
             }
@@ -3602,7 +3602,7 @@ SymSumResult symsum(Ctx &c, Expr f, Expr var, Expr a, Expr b, Budget *budget)
                     }
                     out.value =
                         c.simplify(c.mul({cScale, c.add(terms)}));
-                    out.status = SymSumResult::Status::ProvedSymbolic;
+                    out.status = CasStatus::Proved;
                     return out;
                 }
             }
@@ -3621,7 +3621,7 @@ SymSumResult symsum(Ctx &c, Expr f, Expr var, Expr a, Expr b, Budget *budget)
                     symsum(c, c.child(fExp, i), var, a, b, budget);
                 if (si.is_proved()) {
                     pieceVals.push_back(si.value);
-                } else if (si.status == SymSumResult::Status::Divergent) {
+                } else if (si.status == CasStatus::Divergent) {
                     ++divCount;
                     if (divCount == 1)
                         firstDiv = si;
@@ -3632,7 +3632,7 @@ SymSumResult symsum(Ctx &c, Expr f, Expr var, Expr a, Expr b, Budget *budget)
             }
             if (divCount == 0 && unevalCount == 0) {
                 out.value = c.simplify(c.add(pieceVals));
-                out.status = SymSumResult::Status::ProvedSymbolic;
+                out.status = CasStatus::Proved;
                 return out;
             }
             if (divCount == 1 && unevalCount == 0)
@@ -4036,7 +4036,7 @@ PadeResult pade(Ctx &c, Expr f, Expr var, Expr x0, keel::i32 m, keel::i32 n, Bud
         return out;
     }
 
-    out.status = PadeResult::Status::ProvedSymbolic;
+    out.status = CasStatus::Proved;
     return out;
 }
 

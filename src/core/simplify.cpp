@@ -3336,8 +3336,8 @@ Expr partfrac(Ctx &c, Expr e, Expr var, Budget *budget)
     const UPoly g = UPoly::gcd(nNorm, dMonic);
     if (g.deg() > 0) {
         UPoly remG;
-        UPoly::div_mod(nNorm, g, nNorm, remG);
-        UPoly::div_mod(dMonic, g, dMonic, remG);
+        detail::upoly_div_mod_into(nNorm, g, nNorm, remG);
+        detail::upoly_div_mod_into(dMonic, g, dMonic, remG);
         dMonic.make_monic();
     }
 
@@ -3345,7 +3345,7 @@ Expr partfrac(Ctx &c, Expr e, Expr var, Budget *budget)
         return to_expr(c, nNorm, var);
 
     UPoly quot, rem;
-    UPoly::div_mod(nNorm, dMonic, quot, rem);
+    detail::upoly_div_mod_into(nNorm, dMonic, quot, rem);
 
     keel::Array<Expr> pfTerms;
     if (!quot.is_zero())
@@ -3383,13 +3383,13 @@ Expr partfrac(Ctx &c, Expr e, Expr var, Budget *budget)
         }
         const UPoly Ui = (groups.size() == 1)
                              ? UPoly(Rational(1))
-                             : UPoly::inv_mod(Qi, groups[i].Pm);
+                             : detail::upoly_inv_mod_unwrap(Qi, groups[i].Pm);
         UPoly Ai = (rem * Ui) % groups[i].Pm;
 
         keel::Array<keel::Pair<keel::u64, UPoly>> padicNumerators;
         for (keel::u64 k = groups[i].mult; k >= 1; --k) {
             UPoly qk, rk;
-            UPoly::div_mod(Ai, groups[i].P, qk, rk);
+            detail::upoly_div_mod_into(Ai, groups[i].P, qk, rk);
             if (!rk.is_zero())
                 padicNumerators.emplace_back(k, rk);
             Ai = qk;

@@ -55,8 +55,8 @@ FpPoly FpPoly::derivative() const
     return out;
 }
 
-FpPoly::FpPoly(keel::u64 p, ArrayRef<keel::u64> coeffs)
-    : m_p(p), m_c(Array<keel::u64>::from(coeffs))
+FpPoly::FpPoly(keel::u64 p, ArrayRef<keel::u64> coeffs, Allocator* alloc)
+    : m_p(p), m_c(Array<keel::u64>::from(coeffs, alloc))
 {
     KEEL_CAS_ASSERT(p >= 3 && p < (keel::u64{1} << 31));
     for (keel::u64 &c : m_c)
@@ -189,34 +189,38 @@ keel::u64 FpPoly::inv_mod_p(keel::u64 a, keel::u64 p)
     return keel::as<keel::u64>(result);
 }
 
-void FpPoly::div_mod(const FpPoly &a, const FpPoly &b, FpPoly &q, FpPoly &r)
+Result<FpPolyDivMod> FpPoly::div_mod(const FpPoly &a, const FpPoly &b)
 {
     FpPoly::check_same_field(a, b);
-    KEEL_CAS_ASSERT(!b.is_zero() && b.has_p());
+    if (b.is_zero() || !b.has_p())
+        return Error{ErrorCode::Singular};
     const keel::u64 p = b.m_p;
-    r = a;
-    r.m_p = p;
-    q = FpPoly();
-    q.m_p = p;
+    FpPolyDivMod out{};
+    out.r = a;
+    out.r.m_p = p;
+    out.q = FpPoly();
+    out.q.m_p = p;
     if (a.is_zero() || a.deg() < b.deg())
-        return;
-    q.m_c.assign(keel::as<keel::usize>(a.deg() - b.deg()) + 1, 0);
+        return out;
+    out.q.m_c.assign(keel::as<keel::usize>(a.deg() - b.deg()) + 1, 0);
     const keel::u64 blcInv = inv_mod_p(b.lc(), p);
-    while (!r.is_zero() && r.deg() >= b.deg()) {
-        const keel::i32 shift = r.deg() - b.deg();
-        const keel::u64 f = mulMod(r.lc(), blcInv, p);
-        q.m_c[keel::as<keel::usize>(shift)] = addMod(q.m_c[keel::as<keel::usize>(shift)], f, p);
+    while (!out.r.is_zero() && out.r.deg() >= b.deg()) {
+        const keel::i32 shift = out.r.deg() - b.deg();
+        const keel::u64 f = mulMod(out.r.lc(), blcInv, p);
+        out.q.m_c[keel::as<keel::usize>(shift)] =
+            addMod(out.q.m_c[keel::as<keel::usize>(shift)], f, p);
         for (keel::usize j = 0; j < b.m_c.size(); ++j)
-            r.m_c[j + keel::as<keel::usize>(shift)] =
-                subMod(r.m_c[j + keel::as<keel::usize>(shift)], mulMod(f, b.m_c[j], p), p);
-        r.trim();
+            out.r.m_c[j + keel::as<keel::usize>(shift)] =
+                subMod(out.r.m_c[j + keel::as<keel::usize>(shift)], mulMod(f, b.m_c[j], p), p);
+        out.r.trim();
     }
+    return out;
 }
 
 FpPoly operator%(const FpPoly &a, const FpPoly &b)
 {
     FpPoly q, r;
-    FpPoly::div_mod(a, b, q, r);
+    detail::fppoly_div_mod_into(a, b, q, r);
     return r;
 }
 
@@ -229,42 +233,45 @@ FpPoly FpPoly::gcd(const FpPoly &a, const FpPoly &b)
     y.m_p = p;
     while (!y.is_zero()) {
         FpPoly q, r;
-        div_mod(x, y, q, r);
-        x = y;
-        y = r;
+        detail::fppoly_div_mod_into(x, y, q, r);
+        x = keel::move(y);
+        y = keel::move(r);
     }
     if (!x.is_zero())
         x = x * inv_mod_p(x.lc(), p);
     return x;
 }
 
-void FpPoly::ext_gcd(const FpPoly &a, const FpPoly &b, FpPoly &s, FpPoly &t)
+Result<FpPolyExtGcd> FpPoly::ext_gcd(const FpPoly &a, const FpPoly &b)
 {
     check_same_field(a, b);
     const keel::u64 p = a.has_p() ? a.m_p : b.m_p;
+    if (p == 0)
+        return Error{ErrorCode::InvalidArgument};
     FpPoly r0 = a, r1 = b;
     r0.m_p = p;
     r1.m_p = p;
-    // Invariant s_i*a + t_i*b == r_i: (r0, s0, t0) = (a, 1, 0),
-    // (r1, s1, t1) = (b, 0, 1).
     FpPoly s0 = constant(p, 1), s1 = constant(p, 0);
     FpPoly t0 = constant(p, 0), t1 = constant(p, 1);
     while (!r1.is_zero()) {
-        FpPoly q, r;
-        div_mod(r0, r1, q, r);
-        FpPoly s2 = s0 - q * s1;
-        FpPoly t2 = t0 - q * t1;
-        r0 = r1;
-        r1 = r;
-        s0 = s1;
-        s1 = s2;
-        t0 = t1;
-        t1 = t2;
+        KEEL_TRY_ASSIGN(FpPolyDivMod dm, div_mod(r0, r1));
+        FpPoly s2 = s0 - dm.q * s1;
+        FpPoly t2 = t0 - dm.q * t1;
+        r0 = keel::move(r1);
+        r1 = keel::move(dm.r);
+        s0 = keel::move(s1);
+        s1 = keel::move(s2);
+        t0 = keel::move(t1);
+        t1 = keel::move(t2);
     }
-    KEEL_CAS_ASSERT(!r0.is_zero());
+    if (r0.is_zero())
+        return Error{ErrorCode::Singular};
     const keel::u64 inv = inv_mod_p(r0.lc(), p);
-    s = s0 * inv;
-    t = t0 * inv;
+    FpPolyExtGcd out{};
+    out.g = r0 * inv;
+    out.s = s0 * inv;
+    out.t = t0 * inv;
+    return out;
 }
 
 FpPoly FpPoly::pow_mod(const BigInt &e, const FpPoly &m) const
@@ -277,11 +284,11 @@ FpPoly FpPoly::pow_mod(const BigInt &e, const FpPoly &m) const
     BigInt n = e;
     while (n.signum() > 0) {
         BigInt q2, r2;
-        BigInt::div_mod(n, BigInt(2), q2, r2);
+        detail::bigint_div_mod_into(n, BigInt(2), q2, r2);
         if (!r2.is_zero())
             result = (result * base) % m;
         base = (base * base) % m;
-        n = q2;
+        n = keel::move(q2);
     }
     return result;
 }
@@ -340,7 +347,7 @@ void edf(const FpPoly &g, keel::i32 d, keel::Array<FpPoly> &out, keel::u64 &rng)
         const FpPoly h = FpPoly::gcd(b - FpPoly::constant(p, 1), g);
         if (!h.is_zero() && h.deg() > 0 && h.deg() < g.deg()) {
             FpPoly q, r;
-            FpPoly::div_mod(g, h, q, r);
+            detail::fppoly_div_mod_into(g, h, q, r);
             KEEL_CAS_ASSERT(r.is_zero());
             edf(h, d, out, rng);
             edf(q, d, out, rng);
@@ -367,9 +374,9 @@ keel::Array<FpPoly> FpPoly::factor(const FpPoly &f)
         sf = f;
     } else {
         FpPoly q, r;
-        FpPoly::div_mod(f, g, q, r);
+        detail::fppoly_div_mod_into(f, g, q, r);
         KEEL_CAS_ASSERT(r.is_zero());
-        sf = q;
+        sf = keel::move(q);
     }
     if (sf.deg() < 1)
         return out;
@@ -390,9 +397,9 @@ keel::Array<FpPoly> FpPoly::factor(const FpPoly &f)
             else
                 edf(fac, degd, out, rng);
             FpPoly q, r;
-            FpPoly::div_mod(rest, fac, q, r);
+            detail::fppoly_div_mod_into(rest, fac, q, r);
             KEEL_CAS_ASSERT(r.is_zero());
-            rest = q;
+            rest = keel::move(q);
             h = h % rest;
         }
         if (rest.deg() == 0)

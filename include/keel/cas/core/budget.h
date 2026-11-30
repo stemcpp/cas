@@ -26,6 +26,21 @@ enum class BudgetStatus : u8 {
     ArenaExhausted = 2,
 };
 
+enum class CasStatus : u8 {
+    Unevaluated = 0,
+    Proved = 1,
+    Divergent = 2,
+};
+
+[[nodiscard]] constexpr Error cas_status_to_error(CasStatus s) noexcept {
+    switch (s) {
+        case CasStatus::Proved:      return Error::ok();
+        case CasStatus::Divergent:   return Error{ErrorCode::NotConverged};
+        case CasStatus::Unevaluated: return Error{ErrorCode::NotSupported};
+    }
+    return Error{ErrorCode::NotSupported};
+}
+
 // Cooperative step & arena-memory budget for long-running symbolic algorithms.
 // `max_steps < 0` means unlimited steps; `max_arena_bytes == 0` means unlimited memory.
 class Budget {

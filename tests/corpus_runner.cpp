@@ -134,7 +134,7 @@ TaskOutcome runTask(const CorpusTask &t)
     keel::String reason;
     if (t.op == "rubi") {
         auto rr = keel::cas::rubi::rubi_apply(
-            keel::cas::rubi::slice_tables(), ctx, f, var);
+            ctx, keel::cas::rubi::slice_tables(), f, var);
         if (rr.is_ok()) {
             F = rr.value();
             proved = !F.is_null();

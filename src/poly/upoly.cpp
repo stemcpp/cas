@@ -118,52 +118,39 @@ UPoly operator*(const Rational &k, const UPoly &a)
     return a * k;
 }
 
-void UPoly::div_mod(const UPoly &a, const UPoly &b, UPoly &q, UPoly &r)
+Result<UPolyDivMod> UPoly::div_mod(const UPoly &a, const UPoly &b)
 {
-    KEEL_CAS_ASSERT(!b.is_zero() && "UPoly division by zero");
-    const UPoly aCopy = a;
-    const UPoly bCopy = b;
-    r = aCopy;
-    q = UPoly();
-    if (aCopy.is_zero() || aCopy.deg() < bCopy.deg())
-        return;
-    q.m_c.assign(keel::as<keel::usize>(aCopy.deg() - bCopy.deg()) + 1,
-                Rational(keel::i64{0}));
-    const Rational blcInv = Rational(keel::i64{1}) / bCopy.lc();
-    while (!r.is_zero() && r.deg() >= bCopy.deg()) {
-        const keel::i32 shift = r.deg() - bCopy.deg();
-        const Rational f = r.lc() * blcInv;
-        q.m_c[keel::as<keel::usize>(shift)] += f;
-        for (keel::usize j = 0; j < bCopy.m_c.size(); ++j)
-            r.m_c[j + keel::as<keel::usize>(shift)] -= f * bCopy.m_c[j];
-        r.trim();
+    if (b.is_zero())
+        return Error{ErrorCode::Singular};
+    UPolyDivMod out{};
+    out.r = a;
+    if (a.is_zero() || a.deg() < b.deg())
+        return out;
+    out.q.m_c.assign(keel::as<keel::usize>(a.deg() - b.deg()) + 1,
+                     Rational(keel::i64{0}));
+    const Rational blcInv = Rational(keel::i64{1}) / b.lc();
+    while (!out.r.is_zero() && out.r.deg() >= b.deg()) {
+        const keel::i32 shift = out.r.deg() - b.deg();
+        const Rational f = out.r.lc() * blcInv;
+        out.q.m_c[keel::as<keel::usize>(shift)] += f;
+        for (keel::usize j = 0; j < b.m_c.size(); ++j)
+            out.r.m_c[j + keel::as<keel::usize>(shift)] -= f * b.m_c[j];
+        out.r.trim();
     }
-}
-
-Error UPoly::checked_div_mod(const UPoly &a, const UPoly &b, UPoly &q, UPoly &r)
-{
-    if (b.is_zero()) return Error{ErrorCode::Singular};
-    div_mod(a, b, q, r);
-    return Error::ok();
+    return out;
 }
 
 UPoly operator%(const UPoly &a, const UPoly &b)
 {
-    UPoly q, r;
-    UPoly::div_mod(a, b, q, r);
-    return r;
+    KEEL_CAS_ASSERT(!b.is_zero() && "UPoly modulo by zero");
+    auto dm = UPoly::div_mod(a, b);
+    return dm.is_ok() ? keel::move(dm.value().r) : UPoly();
 }
 
-UPoly UPoly::inv_mod(const UPoly &u, const UPoly &m)
+Result<UPoly> UPoly::inv_mod(const UPoly &u, const UPoly &m)
 {
-    KEEL_CAS_ASSERT(!m.is_zero());
-    // Monic extended Euclid: normalizing the remainder chain keeps the
-    // cofactor coefficients at polynomial growth instead of the
-    // exponential blow-up of the raw PRS (the quadratic/cubic ring
-    // inversions sit inside every ModCPoly division). The ideal (m)
-    // is unchanged by taking the monic associate, and each
-    // normalization of r is compensated in the s cofactor so the
-    // Bezout identity s*u = r (mod m) holds throughout.
+    if (m.is_zero())
+        return Error{ErrorCode::Singular};
     UPoly mm = m;
     mm.make_monic();
     UPoly r0 = mm;
@@ -174,20 +161,20 @@ UPoly UPoly::inv_mod(const UPoly &u, const UPoly &m)
         r1.make_monic();
     }
     while (!r1.is_zero()) {
-        UPoly q, r;
-        UPoly::div_mod(r0, r1, q, r);
-        UPoly s2 = s0 - q * s1;
-        r0 = r1;
-        s0 = s1;
-        s1 = s2;
-        if (!r.is_zero()) {
-            s1 = s1 * (Rational(keel::i64{1}) / r.lc());
-            r.make_monic();
+        KEEL_TRY_ASSIGN(UPolyDivMod dm, UPoly::div_mod(r0, r1));
+        UPoly s2 = s0 - dm.q * s1;
+        r0 = keel::move(r1);
+        s0 = keel::move(s1);
+        s1 = keel::move(s2);
+        if (!dm.r.is_zero()) {
+            s1 = s1 * (Rational(keel::i64{1}) / dm.r.lc());
+            dm.r.make_monic();
         }
-        r1 = r;
+        r1 = keel::move(dm.r);
     }
-    KEEL_CAS_ASSERT(r0.is_const() && !r0.is_zero() && "invMod: gcd is not a constant");
-    return s0; // r0 is the monic constant 1, so s0*u == 1 (mod m)
+    if (!r0.is_const() || r0.is_zero())
+        return Error{ErrorCode::Singular};
+    return s0;
 }
 
 UPoly UPoly::derivative() const
@@ -218,18 +205,14 @@ UPoly UPoly::pow_u64(keel::u64 n) const
 
 UPoly UPoly::gcd(const UPoly &a, const UPoly &b)
 {
-    // Monic Euclidean loop: normalizing every remainder keeps the
-    // rational coefficients at polynomial growth instead of the
-    // exponential blow-up of the raw PRS — the residue sweeps call
-    // this gcd once per rational residue with big fractional inputs.
     UPoly x = a, y = b;
     if (!y.is_zero())
         y.make_monic();
     while (!y.is_zero()) {
         UPoly q, r;
-        div_mod(x, y, q, r);
-        x = y;
-        y = r;
+        detail::upoly_div_mod_into(x, y, q, r);
+        x = keel::move(y);
+        y = keel::move(r);
         if (!y.is_zero())
             y.make_monic();
     }
@@ -246,7 +229,7 @@ UPoly UPoly::squarefree_part() const
     if (g.is_const())
         return *this;
     UPoly q, r;
-    div_mod(*this, g, q, r);
+    detail::upoly_div_mod_into(*this, g, q, r);
     KEEL_CAS_ASSERT(r.is_zero());
     return q;
 }
@@ -254,18 +237,16 @@ UPoly UPoly::squarefree_part() const
 keel::Array<UPoly> UPoly::squarefree_decomposition() const
 {
     KEEL_CAS_ASSERT(!is_zero() && "squarefreeDecomposition of zero");
-    // Yun's algorithm operates on the monic associate; the identity
-    // A == lc(A) * F_1^1 * ... * F_k^k carries the scalar separately.
     UPoly am = *this;
     am.make_monic();
     const UPoly d = am.derivative();
     const UPoly c = gcd(am, d);
 
     UPoly q, r;
-    div_mod(am, c, q, r);
-    UPoly w = q;
-    div_mod(d, c, q, r);
-    UPoly v = q;
+    detail::upoly_div_mod_into(am, c, q, r);
+    UPoly w = keel::move(q);
+    detail::upoly_div_mod_into(d, c, q, r);
+    UPoly v = keel::move(q);
 
     keel::Array<UPoly> out;
     const UPoly one(Rational(keel::i64{1}));
@@ -273,20 +254,14 @@ keel::Array<UPoly> UPoly::squarefree_decomposition() const
         const UPoly z = v - w.derivative();
         const UPoly f = gcd(w, z);
         out.push_back(f);
-        div_mod(w, f, q, r);
-        w = q;
-        div_mod(z, f, q, r);
-        v = q;
+        detail::upoly_div_mod_into(w, f, q, r);
+        w = keel::move(q);
+        detail::upoly_div_mod_into(z, f, q, r);
+        v = keel::move(q);
     }
     return out;
 }
 
-// Resultant via the exact Euclidean recursion over Q:
-//   res(A, B) = (-1)^(deg A * deg B) * res(B, A)
-//   res(A, c) = c^(deg A)                    (constant c)
-//   res(A, B) = lc(B)^(deg A - deg R) * res(R, B),  A = Q*B + R
-// Coefficients stay exact (Rational); the subresultant/PRS form over Z
-// is a performance upgrade, not a correctness one.
 Rational UPoly::resultant(const UPoly &a, const UPoly &b)
 {
     if (a.is_zero() || b.is_zero())
@@ -306,7 +281,7 @@ Rational UPoly::resultant(const UPoly &a, const UPoly &b)
         return Rational::pow_u64(lo->lc(), keel::as<keel::u64>(hi->deg()));
 
     UPoly q, r;
-    div_mod(*hi, *lo, q, r);
+    detail::upoly_div_mod_into(*hi, *lo, q, r);
     if (r.is_zero())
         return Rational(keel::i64{0});
     const Rational factor = Rational::pow_u64(

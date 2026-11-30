@@ -4,22 +4,42 @@
 #include "keel/cas/core/budget.h"
 #include "keel/cas/core/expr.h"
 #include "keel/cas/linalg/symmatrix.h"
+#include "keel/result.h"
 #include "keel/string.h"
 
 namespace keel::cas {
 
 struct OdeResult {
-    enum class Status : u8 {
-        Unevaluated = 0,
-        Proved,
-    };
-
-    Status status = Status::Unevaluated;
+    CasStatus status = CasStatus::Unevaluated;
     Expr y{};
     String reason{};
 
-    [[nodiscard]] bool is_proved() const noexcept { return status == Status::Proved; }
-    [[nodiscard]] bool is_ok() const noexcept { return is_proved(); }
+    OdeResult() noexcept = default;
+    explicit OdeResult(Allocator* alloc) noexcept : reason(alloc) {}
+    OdeResult(const OdeResult& o)
+        : status(o.status), y(o.y), reason(o.reason.clone()) {}
+    OdeResult& operator=(const OdeResult& o) {
+        if (this != &o) {
+            status = o.status;
+            y = o.y;
+            reason = o.reason.clone();
+        }
+        return *this;
+    }
+    OdeResult(OdeResult&&) noexcept = default;
+    OdeResult& operator=(OdeResult&&) noexcept = default;
+
+    [[nodiscard]] constexpr bool is_proved() const noexcept { return status == CasStatus::Proved; }
+    [[nodiscard]] constexpr bool is_divergent() const noexcept { return status == CasStatus::Divergent; }
+    [[nodiscard]] constexpr bool is_unevaluated() const noexcept { return status == CasStatus::Unevaluated; }
+    [[nodiscard]] constexpr bool is_ok() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr bool is_err() const noexcept { return !is_proved(); }
+    [[nodiscard]] explicit constexpr operator bool() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr Error to_error() const noexcept { return cas_status_to_error(status); }
+    [[nodiscard]] Result<Expr> to_result() const noexcept {
+        if (!is_proved()) return to_error();
+        return y;
+    }
 };
 
 [[nodiscard]] OdeResult dsolve1(Ctx& c, Expr rhs, Expr x, Expr y, Budget* budget = nullptr);
@@ -34,15 +54,34 @@ struct OdeResult {
 );
 
 struct ClairautResult {
-    enum class Status : u8 { Unevaluated = 0, Proved };
-
-    Status status = Status::Unevaluated;
+    CasStatus status = CasStatus::Unevaluated;
     Expr general{};
     Expr singular{};
     String reason{};
 
-    [[nodiscard]] bool is_proved() const noexcept { return status == Status::Proved; }
-    [[nodiscard]] bool is_ok() const noexcept { return is_proved(); }
+    ClairautResult() noexcept = default;
+    explicit ClairautResult(Allocator* alloc) noexcept : reason(alloc) {}
+    ClairautResult(const ClairautResult& o)
+        : status(o.status), general(o.general), singular(o.singular), reason(o.reason.clone()) {}
+    ClairautResult& operator=(const ClairautResult& o) {
+        if (this != &o) {
+            status = o.status;
+            general = o.general;
+            singular = o.singular;
+            reason = o.reason.clone();
+        }
+        return *this;
+    }
+    ClairautResult(ClairautResult&&) noexcept = default;
+    ClairautResult& operator=(ClairautResult&&) noexcept = default;
+
+    [[nodiscard]] constexpr bool is_proved() const noexcept { return status == CasStatus::Proved; }
+    [[nodiscard]] constexpr bool is_divergent() const noexcept { return status == CasStatus::Divergent; }
+    [[nodiscard]] constexpr bool is_unevaluated() const noexcept { return status == CasStatus::Unevaluated; }
+    [[nodiscard]] constexpr bool is_ok() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr bool is_err() const noexcept { return !is_proved(); }
+    [[nodiscard]] explicit constexpr operator bool() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr Error to_error() const noexcept { return cas_status_to_error(status); }
 };
 
 [[nodiscard]] ClairautResult dsolve1_clairaut(
@@ -158,6 +197,8 @@ struct ClairautResult {
     Budget* budget = nullptr
 );
 
+// Solves sum_{k=0}^{N} coeffs[k] * y^{(k)}(x) = f(x) (ascending order in derivative order k,
+// matching UPoly / rsolve conventions).
 [[nodiscard]] OdeResult dsolve_n_linear(
     Ctx& c,
     ArrayRef<Expr> coeffs,
@@ -198,18 +239,38 @@ struct ClairautResult {
 );
 
 struct OdeSystemResult {
-    enum class Status : u8 {
-        Unevaluated = 0,
-        Proved,
-    };
-
-    Status status = Status::Unevaluated;
+    CasStatus status = CasStatus::Unevaluated;
     Array<Expr> y{};
     SymMatrix fundamental{};
     String reason{};
 
-    [[nodiscard]] bool is_proved() const noexcept { return status == Status::Proved; }
-    [[nodiscard]] bool is_ok() const noexcept { return is_proved(); }
+    OdeSystemResult() noexcept = default;
+    explicit OdeSystemResult(Allocator* alloc) noexcept
+        : y(alloc), fundamental(alloc), reason(alloc) {}
+    OdeSystemResult(const OdeSystemResult& o)
+        : status(o.status)
+        , y(o.y.clone())
+        , fundamental(o.fundamental.clone())
+        , reason(o.reason.clone()) {}
+    OdeSystemResult& operator=(const OdeSystemResult& o) {
+        if (this != &o) {
+            status = o.status;
+            y = o.y.clone();
+            fundamental = o.fundamental.clone();
+            reason = o.reason.clone();
+        }
+        return *this;
+    }
+    OdeSystemResult(OdeSystemResult&&) noexcept = default;
+    OdeSystemResult& operator=(OdeSystemResult&&) noexcept = default;
+
+    [[nodiscard]] constexpr bool is_proved() const noexcept { return status == CasStatus::Proved; }
+    [[nodiscard]] constexpr bool is_divergent() const noexcept { return status == CasStatus::Divergent; }
+    [[nodiscard]] constexpr bool is_unevaluated() const noexcept { return status == CasStatus::Unevaluated; }
+    [[nodiscard]] constexpr bool is_ok() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr bool is_err() const noexcept { return !is_proved(); }
+    [[nodiscard]] explicit constexpr operator bool() const noexcept { return is_proved(); }
+    [[nodiscard]] constexpr Error to_error() const noexcept { return cas_status_to_error(status); }
 };
 
 [[nodiscard]] OdeSystemResult dsolve_system1_linear(

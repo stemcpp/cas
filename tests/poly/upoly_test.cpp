@@ -174,10 +174,14 @@ TEST(UPolyProperty, RingAndDivisionInvariants)
         EXPECT_EQ(a - a, UPoly());
 
         if (!b.is_zero()) {
-            UPoly q, r;
-            UPoly::div_mod(a, b, q, r);
+            const auto dm = UPoly::div_mod(a, b);
+            ASSERT_TRUE(dm.is_ok());
+            const UPoly &q = dm.value().q;
+            const UPoly &r = dm.value().r;
             ASSERT_EQ(q * b + r, a) << S(a) << " / " << S(b);
             ASSERT_TRUE(r.is_zero() || r.deg() < b.deg());
+        } else {
+            EXPECT_TRUE(UPoly::div_mod(a, b).is_err());
         }
     }
 }
@@ -198,11 +202,12 @@ TEST(UPolyProperty, GcdInvariants)
         const UPoly g = UPoly::gcd(a, b);
 
         ASSERT_EQ(g.lc(), Rational(keel::i64{1})); // monic
-        UPoly q, r;
-        UPoly::div_mod(a, g, q, r);
-        ASSERT_TRUE(r.is_zero()) << S(a) << " gcd " << S(b) << " = " << S(g);
-        UPoly::div_mod(b, g, q, r);
-        ASSERT_TRUE(r.is_zero());
+        const auto dma = UPoly::div_mod(a, g);
+        ASSERT_TRUE(dma.is_ok());
+        ASSERT_TRUE(dma.value().r.is_zero()) << S(a) << " gcd " << S(b) << " = " << S(g);
+        const auto dmb = UPoly::div_mod(b, g);
+        ASSERT_TRUE(dmb.is_ok());
+        ASSERT_TRUE(dmb.value().r.is_zero());
         // gcd is associative and commutative up to monicity.
         ASSERT_EQ(UPoly::gcd(a, UPoly::gcd(b, a)), g);
     }
@@ -220,15 +225,15 @@ TEST(UPolyProperty, Squarefree)
         UPoly f3 = rndPoly(state, 1).squarefree_part();
         UPoly g = UPoly::gcd(f1, f2);
         if (!g.is_const()) {
-            UPoly q, r;
-            UPoly::div_mod(f2, g, q, r);
-            f2 = q;
+            const auto dm = UPoly::div_mod(f2, g);
+            ASSERT_TRUE(dm.is_ok());
+            f2 = dm.value().q;
         }
         g = UPoly::gcd(f1 * f2, f3);
         if (!g.is_const()) {
-            UPoly q, r;
-            UPoly::div_mod(f3, g, q, r);
-            f3 = q;
+            const auto dm = UPoly::div_mod(f3, g);
+            ASSERT_TRUE(dm.is_ok());
+            f3 = dm.value().q;
         }
         if (f1.is_zero() || f2.is_zero() || f3.is_zero() || f1.is_const())
             continue;

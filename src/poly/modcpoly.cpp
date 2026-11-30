@@ -93,26 +93,25 @@ UPoly ModCRing::mul(const UPoly &a, const UPoly &b) const
     return reduce(a * b);
 }
 
-UPoly ModCRing::div(const UPoly &a, const UPoly &b) const
+Result<UPoly> ModCRing::div(const UPoly &a, const UPoly &b) const
 {
-    return mul(a, inv(b));
+    KEEL_TRY_ASSIGN(UPoly inv_b, inv(b));
+    return mul(a, inv_b);
 }
 
-UPoly ModCRing::inv(const UPoly &a) const
+Result<UPoly> ModCRing::inv(const UPoly &a) const
 {
-    KEEL_CAS_ASSERT(!a.is_zero());
+    if (a.is_zero())
+        return Error{ErrorCode::Singular};
     if (m_c.deg() == 2) {
-        // Quadratic conjugate t -> -p - t: (a0 + a1*t) * conj(a) is
-        // the rational norm N = a0^2 - p*a0*a1 + q*a1^2, nonzero for
-        // a != 0 because c is irreducible (the ring is a field), so
-        // the inverse is conj(a)/N — no extended Euclid.
         KEEL_CAS_ASSERT(a.deg() < 2 && "ring element out of normal form");
         const Rational &p = m_c.coeff(1);
         const Rational &q = m_c.coeff(0);
         const Rational &a0 = a.coeff(0);
         const Rational a1 = a.coeff(1);
         const Rational n = a0 * a0 - p * a0 * a1 + q * a1 * a1;
-        KEEL_CAS_ASSERT(!n.is_zero() && "nonzero element has zero norm: c reducible?");
+        if (n.is_zero())
+            return Error{ErrorCode::Singular};
         const Rational i0 = (a0 - p * a1) / n;
         const Rational i1 = Rational(keel::i64{-1}) * a1 / n;
         return UPoly(keel::Array<Rational>{i0, i1});
@@ -139,8 +138,8 @@ void ModCPoly::trim()
         m_c.pop_back();
 }
 
-ModCPoly::ModCPoly(const ModCRing &ring, ArrayRef<UPoly> coeffs)
-    : m_ring(&ring), m_c(Array<UPoly>::from(coeffs))
+ModCPoly::ModCPoly(const ModCRing &ring, ArrayRef<UPoly> coeffs, Allocator* alloc)
+    : m_ring(&ring), m_c(Array<UPoly>::from(coeffs, alloc))
 {
     for (UPoly &c : m_c) {
         KEEL_CAS_ASSERT(c.deg() < m_ring->modulus().deg() && "unreduced coefficient");
@@ -228,54 +227,55 @@ ModCPoly operator*(const ModCPoly &a, const ModCPoly &b)
     return ModCPoly(r, keel::move(cs));
 }
 
-void ModCPoly::div_mod(const ModCPoly &a, const ModCPoly &b,
-                      ModCPoly &q, ModCPoly &r)
+Result<ModCPolyDivMod> ModCPoly::div_mod(const ModCPoly &a, const ModCPoly &b)
 {
     ModCPoly::check_same_ring(a, b);
-    KEEL_CAS_ASSERT(!b.is_zero() && b.has_ring());
+    if (b.is_zero() || !b.has_ring())
+        return Error{ErrorCode::Singular};
     const ModCRing &ring = b.ring();
-    r = a;
-    q = ModCPoly();
-    q.m_ring = &ring;
+    ModCPolyDivMod out{};
+    out.r = a;
+    out.q = ModCPoly();
+    out.q.m_ring = &ring;
     if (a.is_zero() || a.deg() < b.deg())
-        return;
-    q.m_c.assign(keel::as<keel::usize>(a.deg() - b.deg()) + 1, ring.zero());
-    const UPoly blcInv = ring.inv(b.lc());
-    while (!r.is_zero() && r.deg() >= b.deg()) {
-        const keel::i32 shift = r.deg() - b.deg();
-        const UPoly f = ring.mul(r.lc(), blcInv);
-        q.m_c[keel::as<keel::usize>(shift)] = ring.add(q.m_c[keel::as<keel::usize>(shift)], f);
+        return out;
+    out.q.m_c.assign(keel::as<keel::usize>(a.deg() - b.deg()) + 1, ring.zero());
+    KEEL_TRY_ASSIGN(UPoly blcInv, ring.inv(b.lc()));
+    while (!out.r.is_zero() && out.r.deg() >= b.deg()) {
+        const keel::i32 shift = out.r.deg() - b.deg();
+        const UPoly f = ring.mul(out.r.lc(), blcInv);
+        out.q.m_c[keel::as<keel::usize>(shift)] =
+            ring.add(out.q.m_c[keel::as<keel::usize>(shift)], f);
         for (keel::usize j = 0; j < b.m_c.size(); ++j)
-            r.m_c[j + keel::as<keel::usize>(shift)] =
-                ring.sub(r.m_c[j + keel::as<keel::usize>(shift)],
+            out.r.m_c[j + keel::as<keel::usize>(shift)] =
+                ring.sub(out.r.m_c[j + keel::as<keel::usize>(shift)],
                          ring.mul(f, b.m_c[j]));
-        r.trim();
+        out.r.trim();
     }
+    return out;
 }
 
 void ModCPoly::make_monic()
 {
     KEEL_CAS_ASSERT(!is_zero());
-    const UPoly k = m_ring->inv(lc());
+    auto inv_res = m_ring->inv(lc());
+    KEEL_CAS_ASSERT(inv_res.is_ok());
+    const UPoly k = keel::move(inv_res.value());
     for (UPoly &c : m_c)
         c = m_ring->mul(c, k);
 }
 
 ModCPoly ModCPoly::gcd(const ModCPoly &a, const ModCPoly &b)
 {
-    // Monic Euclidean loop, same rationale as UPoly::gcd: normalizing
-    // every remainder keeps the ring-coefficient fractions at
-    // polynomial growth (the raw loop let them explode - the second
-    // divMod alone cost 3x the first on the profile task).
     ModCPoly::check_same_ring(a, b);
     ModCPoly x = a, y = b;
     if (!y.is_zero())
         y.make_monic();
     while (!y.is_zero()) {
         ModCPoly q, r;
-        div_mod(x, y, q, r);
-        x = y;
-        y = r;
+        detail::modcpoly_div_mod_into(x, y, q, r);
+        x = keel::move(y);
+        y = keel::move(r);
         if (!y.is_zero())
             y.make_monic();
     }

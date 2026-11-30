@@ -19,7 +19,7 @@ enum class Tag : u8 {
 };
 
 struct RuleTables {
-    ArrayRef<const char*> strings{};
+    ArrayRef<StringRef> strings{};
     ArrayRef<i32> nodes{};
     ArrayRef<i32> edges{};
     ArrayRef<i32> rep_terms{};
@@ -27,7 +27,7 @@ struct RuleTables {
     ArrayRef<i32> rules{};
 
     [[nodiscard]] StringRef str(i32 id) const noexcept {
-        return StringRef(strings[as<usize>(id)]);
+        return strings[as<usize>(id)];
     }
     [[nodiscard]] i32 node_row(i32 n, i32 col) const noexcept {
         return nodes[as<usize>(n * 5 + col)];
@@ -49,8 +49,8 @@ struct RuleTables {
 [[nodiscard]] RuleTables slice_tables() noexcept;
 
 [[nodiscard]] Result<Expr> rubi_apply(
-    const RuleTables& t,
     Ctx& c,
+    const RuleTables& t,
     Expr e,
     Expr var,
     Budget* budget = nullptr
@@ -61,8 +61,9 @@ struct Binding {
     Expr value{};
 
     Binding() noexcept = default;
+    explicit Binding(Allocator* alloc) noexcept : name(alloc) {}
     Binding(String n, Expr v) noexcept : name(keel::move(n)), value(v) {}
-    Binding(StringRef n, Expr v) : name(String::from(n)), value(v) {}
+    Binding(StringRef n, Expr v, Allocator* alloc = nullptr) : name(String::from(n, alloc)), value(v) {}
     Binding(const Binding& o) : name(o.name.clone()), value(o.value) {}
     Binding& operator=(const Binding& o) {
         if (this != &o) {
@@ -78,8 +79,21 @@ struct Binding {
 struct RubiMatch {
     i32 rule_id = -1;
     Array<Binding> bindings{};
+
+    RubiMatch() noexcept = default;
+    explicit RubiMatch(Allocator* alloc) noexcept : bindings(alloc) {}
+    RubiMatch(const RubiMatch& o) : rule_id(o.rule_id), bindings(o.bindings.clone()) {}
+    RubiMatch& operator=(const RubiMatch& o) {
+        if (this != &o) {
+            rule_id = o.rule_id;
+            bindings = o.bindings.clone();
+        }
+        return *this;
+    }
+    RubiMatch(RubiMatch&&) noexcept = default;
+    RubiMatch& operator=(RubiMatch&&) noexcept = default;
 };
 
-[[nodiscard]] Result<RubiMatch> match_first(const RuleTables& t, Ctx& c, Expr e);
+[[nodiscard]] Result<RubiMatch> match_first(Ctx& c, const RuleTables& t, Expr e);
 
 } // namespace keel::cas::rubi
