@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Differential verification of keel_cas against SymPy and MATLAB R2025b."""
+"""Differential verification of stem_cas against SymPy and MATLAB R2025b."""
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ def parse_cas_expr(text: str) -> sp.Expr:
     return parse_expr(text.strip(), local_dict=SYMPY_LOCALS, transformations=TRANSFORMS)
 
 
-def dump_keel_cas(exe_path: Path) -> dict[str, str]:
+def dump_stem_cas(exe_path: Path) -> dict[str, str]:
     proc = subprocess.run(
         [str(exe_path), "--dump-ref"],
         capture_output=True,
@@ -128,7 +128,7 @@ def verify_sympy(kv: dict[str, str]) -> tuple[int, int]:
     def check_num(key: str, ref_val: float, rtol: float = 1e-11, atol: float = 1e-12) -> None:
         nonlocal passed, failed
         if key not in kv:
-            print(f"[FAIL][SymPy] {key}: missing from keel_cas output")
+            print(f"[FAIL][SymPy] {key}: missing from stem_cas output")
             failed += 1
             return
         got = float(kv[key])
@@ -143,7 +143,7 @@ def verify_sympy(kv: dict[str, str]) -> tuple[int, int]:
     def check_sym(key: str, ref_expr: sp.Expr, test_points: dict[sp.Symbol, float] | None = None) -> None:
         nonlocal passed, failed
         if key not in kv:
-            print(f"[FAIL][SymPy] {key}: missing from keel_cas output")
+            print(f"[FAIL][SymPy] {key}: missing from stem_cas output")
             failed += 1
             return
         got_expr = parse_cas_expr(kv[key])
@@ -157,7 +157,7 @@ def verify_sympy(kv: dict[str, str]) -> tuple[int, int]:
     def check_antideriv(key: str, integrand: sp.Expr) -> None:
         nonlocal passed, failed
         if key not in kv:
-            print(f"[FAIL][SymPy] {key}: missing from keel_cas output")
+            print(f"[FAIL][SymPy] {key}: missing from stem_cas output")
             failed += 1
             return
         got_F = parse_cas_expr(kv[key])
@@ -211,7 +211,7 @@ def verify_sympy(kv: dict[str, str]) -> tuple[int, int]:
         "NUM_2F1_0P5_1P5_2P5_0P4": sp.hyper([sp.Rational(1, 2), sp.Rational(3, 2)], [sp.Rational(5, 2)], sp.Rational(2, 5)),
         "NUM_ACOT_0": sp.pi / 2,
         "NUM_ACOT_1": sp.pi / 4,
-        # keel_cas acot branch is (0, pi) -> acot(-1) = 3*pi/4 (principal positive branch)
+        # stem_cas acot branch is (0, pi) -> acot(-1) = 3*pi/4 (principal positive branch)
         "NUM_ACOT_M1": 3 * sp.pi / 4,
     }
     for key, expr in num_refs.items():
@@ -287,7 +287,7 @@ def verify_sympy(kv: dict[str, str]) -> tuple[int, int]:
     check_sym("SYM_LAPLACE_1", sp.laplace_transform(T**2 * sp.exp(-3 * T), T, S, noconds=True))
     check_sym("SYM_LAPLACE_2", sp.laplace_transform(sp.sin(2 * T) * sp.exp(-T), T, S, noconds=True))
     check_sym("SYM_ILAPLACE_1", sp.inverse_laplace_transform((2 * S + 3) / (S**2 + 4 * S + 13), S, T))
-    # Fourier convention in keel_cas: int_{-inf}^{inf} f(t) exp(-i w t) dt
+    # Fourier convention in stem_cas: int_{-inf}^{inf} f(t) exp(-i w t) dt
     check_sym("SYM_FOURIER_GAUSS", sp.sqrt(sp.pi / 2) * sp.exp(-(W**2) / 8))
     check_sym("SYM_FOURIER_EXP", 6 / (9 + W**2))
     check_sym("SYM_ZTRANS_1", 2 * Z / (Z - 2) ** 2)
@@ -467,7 +467,7 @@ def verify_matlab(kv: dict[str, str], matlab_exe: str) -> tuple[int, int]:
         if key == "MATLAB_DONE":
             continue
         if key not in kv:
-            print(f"[FAIL][MATLAB] {key}: missing from keel_cas output")
+            print(f"[FAIL][MATLAB] {key}: missing from stem_cas output")
             failed += 1
             continue
         ref_val = float(ref_str)
@@ -496,7 +496,7 @@ def main() -> int:
         print(f"Executable not found: {exe}")
         return 2
 
-    kv = dump_keel_cas(exe)
+    kv = dump_stem_cas(exe)
     sp_pass, sp_fail = verify_sympy(kv)
     print(f"SymPy verification: {sp_pass} passed, {sp_fail} failed")
 

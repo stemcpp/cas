@@ -1,5 +1,5 @@
 #include <keel/core.h>
-#include "keel/cas/core/budget.h"
+#include "stem/cas/core/budget.h"
 
 #include <limits>
 
@@ -11,7 +11,7 @@ namespace {
 using cas_test::nextU64;
 using cas_test::parse;
 using cas_test::randomBig;
-using keel::cas::BigInt;
+using stem::cas::BigInt;
 
 // Python-generated oracle vectors: a, b, a+b, a-b, a*b, a/b (trunc), a%b.
 struct BinCase

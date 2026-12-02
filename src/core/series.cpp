@@ -1,9 +1,9 @@
 #include "keel/core.h"
 #include "keel/math.h"
-#include "keel/cas/core/series.h"
-#include "keel/cas/integrate/ratint.h"
-#include "keel/cas/linalg/symmatrix.h"
-#include "keel/cas/poly/zassenhaus.h"
+#include "stem/cas/core/series.h"
+#include "stem/cas/integrate/ratint.h"
+#include "stem/cas/linalg/symmatrix.h"
+#include "stem/cas/poly/zassenhaus.h"
 
 #include "keel/array.h"
 #include "keel/format.h"
@@ -11,7 +11,9 @@
 
 #include "cas_internal.h"
 
-namespace keel::cas {
+using namespace keel;
+
+namespace stem::cas {
 
 namespace {
 
@@ -4238,4 +4240,4 @@ Result<EulerMaclaurinResult> euler_maclaurin(Ctx &c, Expr f, Expr var, Expr a, E
     return out;
 }
 
-} // namespace keel::cas
+} // namespace stem::cas

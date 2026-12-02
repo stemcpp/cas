@@ -1,9 +1,11 @@
 #include "keel/core.h"
-#include "keel/cas/core/expr.h"
+#include "stem/cas/core/expr.h"
 
 #include "cas_internal.h"
 
-namespace keel::cas {
+using namespace keel;
+
+namespace stem::cas {
 
 Expr Ctx::diff(Expr e, Expr var)
 {
@@ -582,4 +584,4 @@ Expr Ctx::diff_rec(Expr e, Expr var, keel::HashMap<keel::u32, Expr> &memo)
     return result;
 }
 
-} // namespace keel::cas
+} // namespace stem::cas

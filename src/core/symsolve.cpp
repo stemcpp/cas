@@ -1,22 +1,24 @@
 #include "keel/core.h"
 #include "keel/algo.h"
 #include "keel/math.h"
-#include "keel/cas/core/symsolve.h"
+#include "stem/cas/core/symsolve.h"
 
-#include "keel/cas/core/simplify.h"
-#include "keel/cas/integrate/ratint.h"
-#include "keel/cas/linalg/symmatrix.h"
-#include "keel/cas/poly/groebner.h"
-#include "keel/cas/poly/sturm.h"
-#include "keel/cas/poly/upoly.h"
-#include "keel/cas/poly/zassenhaus.h"
+#include "stem/cas/core/simplify.h"
+#include "stem/cas/integrate/ratint.h"
+#include "stem/cas/linalg/symmatrix.h"
+#include "stem/cas/poly/groebner.h"
+#include "stem/cas/poly/sturm.h"
+#include "stem/cas/poly/upoly.h"
+#include "stem/cas/poly/zassenhaus.h"
 
 #include "keel/array.h"
 #include "keel/string.h"
 
 #include "cas_internal.h"
 
-namespace keel::cas {
+using namespace keel;
+
+namespace stem::cas {
 
 namespace {
 
@@ -1103,7 +1105,7 @@ keel::Array<keel::Array<Expr>> solve_system(Ctx &c,
                 bool singular = false;
                 for (keel::usize col = 0; col < n; ++col) {
                     keel::usize pivot = n;
-                    keel::usize bestCost = static_cast<keel::usize>(-1);
+                    keel::usize bestCost = keel::Limits<keel::usize>::kMax;
                     for (keel::usize r = col; r < n; ++r) {
                         if (c.is_zero(A[r][col]))
                             continue;
@@ -1251,4 +1253,4 @@ keel::Array<keel::Array<Expr>> solve_system(Ctx &c,
     return solutions;
 }
 
-} // namespace keel::cas
+} // namespace stem::cas

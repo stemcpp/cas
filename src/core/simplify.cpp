@@ -1,18 +1,20 @@
 #include "keel/core.h"
 #include "keel/algo.h"
 #include "keel/math.h"
-#include "keel/cas/core/simplify.h"
+#include "stem/cas/core/simplify.h"
 
-#include "keel/cas/integrate/ratint.h"
-#include "keel/cas/linalg/symmatrix.h"
-#include "keel/cas/poly/zassenhaus.h"
+#include "stem/cas/integrate/ratint.h"
+#include "stem/cas/linalg/symmatrix.h"
+#include "stem/cas/poly/zassenhaus.h"
 
 #include "keel/string.h"
 #include "keel/array.h"
 
 #include "cas_internal.h"
 
-namespace keel::cas {
+using namespace keel;
+
+namespace stem::cas {
 
 namespace {
 
@@ -3086,7 +3088,7 @@ Expr simplify(Ctx &c, Expr e, Budget *budget)
 
 Expr Ctx::simplify(Expr e)
 {
-    return keel::cas::simplify(*this, e, nullptr);
+    return stem::cas::simplify(*this, e, nullptr);
 }
 
 // ============================================================================
@@ -3736,4 +3738,4 @@ keel::String to_c_code(const Ctx &c, Expr e, Allocator* alloc)
     return res;
 }
 
-} // namespace keel::cas
+} // namespace stem::cas

@@ -1,8 +1,8 @@
 #pragma once
 
-#include "keel/cas.h"
+#include "stem/cas.h"
 
-namespace keel::cas::detail {
+namespace stem::cas::detail {
 
 [[nodiscard]] inline bool fits_i64_into(const BigInt& x, i64& out) noexcept {
     const auto r = x.to_i64();
@@ -175,4 +175,4 @@ inline void modcpoly_div_mod_into(const ModCPoly& a, const ModCPoly& b, ModCPoly
     r = keel::move(res.value().r);
 }
 
-} // namespace keel::cas::detail
+} // namespace stem::cas::detail

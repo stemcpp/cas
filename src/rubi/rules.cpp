@@ -12,10 +12,10 @@
 // handle that).
 #include "keel/core.h"
 #include "keel/algo.h"
-#include "keel/cas/rubi/rules.h"
-#include "keel/cas/integrate/ratint.h"
-#include "keel/cas/integrate/verify.h"
-#include "keel/cas/poly/upoly.h"
+#include "stem/cas/rubi/rules.h"
+#include "stem/cas/integrate/ratint.h"
+#include "stem/cas/integrate/verify.h"
+#include "stem/cas/poly/upoly.h"
 
 #include "keel/static_array.h"
 #include "keel/function_ref.h"
@@ -26,7 +26,9 @@
 
 #include "cas_internal.h"
 
-namespace keel::cas::rubi {
+using namespace keel;
+
+namespace stem::cas::rubi {
 
 namespace {
 
@@ -2375,4 +2377,4 @@ Result<Expr> rubi_apply(Ctx &c, const RuleTables &t, Expr e, Expr var, Budget *b
     return out;
 }
 
-} // namespace keel::cas::rubi
+} // namespace stem::cas::rubi

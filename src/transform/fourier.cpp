@@ -1,17 +1,19 @@
 // src/transform/fourier.cpp — symbolic bilateral Fourier and inverse Fourier transforms.
 #include "keel/core.h"
 #include "keel/math.h"
-#include "keel/cas/transform/fourier.h"
+#include "stem/cas/transform/fourier.h"
 
-#include "keel/cas/integrate/ratint.h"
-#include "keel/cas/poly/upoly.h"
+#include "stem/cas/integrate/ratint.h"
+#include "stem/cas/poly/upoly.h"
 
 #include "keel/array.h"
 #include "keel/string.h"
 
 #include "cas_internal.h"
 
-namespace keel::cas {
+using namespace keel;
+
+namespace stem::cas {
 namespace {
 
 bool checkFourierBudget(Ctx &c, Budget *budget, keel::String &reason)
@@ -1099,4 +1101,4 @@ FourierResult ifourier(Ctx &c, Expr F, Expr w, Expr t, Budget *budget)
     return out;
 }
 
-} // namespace keel::cas
+} // namespace stem::cas

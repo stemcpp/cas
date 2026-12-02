@@ -1,14 +1,16 @@
 #include "keel/algo.h"
 #include "keel/bits.h"
 #include "keel/core.h"
-#include "keel/cas/poly/zassenhaus.h"
+#include "stem/cas/poly/zassenhaus.h"
 
-#include "keel/cas/poly/fppoly.h"
+#include "stem/cas/poly/fppoly.h"
 
 
 #include "cas_internal.h"
 
-namespace keel::cas {
+using namespace keel;
+
+namespace stem::cas {
 
 namespace {
 
@@ -584,4 +586,4 @@ keel::Array<UPoly> factor_over_q(const UPoly &f, Budget *budget)
     return out;
 }
 
-} // namespace keel::cas
+} // namespace stem::cas

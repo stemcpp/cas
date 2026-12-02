@@ -1,10 +1,12 @@
 #include "keel/core.h"
-#include "keel/cas/poly/algebraic.h"
+#include "stem/cas/poly/algebraic.h"
 
 
 #include "cas_internal.h"
 
-namespace keel::cas {
+using namespace keel;
+
+namespace stem::cas {
 
 namespace {
 
@@ -240,4 +242,4 @@ keel::f64 Algebraic::approx() const
     return 0.5 * (lo + hi);
 }
 
-} // namespace keel::cas
+} // namespace stem::cas

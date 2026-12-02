@@ -1,11 +1,13 @@
 #include "keel/core.h"
 #include "keel/algo.h"
-#include "keel/cas/poly/sturm.h"
+#include "stem/cas/poly/sturm.h"
 
 
 #include "cas_internal.h"
 
-namespace keel::cas {
+using namespace keel;
+
+namespace stem::cas {
 
 keel::Array<UPoly> sturm_sequence(const UPoly &p)
 {
@@ -149,4 +151,4 @@ RootInterval refine_root(const UPoly &p, RootInterval iv,
     return iv;
 }
 
-} // namespace keel::cas
+} // namespace stem::cas

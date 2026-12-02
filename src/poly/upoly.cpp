@@ -1,11 +1,13 @@
 #include "keel/core.h"
 #include "keel/format.h"
-#include "keel/cas/poly/upoly.h"
+#include "stem/cas/poly/upoly.h"
 
 
 #include "cas_internal.h"
 
-namespace keel::cas {
+using namespace keel;
+
+namespace stem::cas {
 
 UPoly::UPoly(Rational c, Allocator* alloc)
     : m_c(alloc)
@@ -330,4 +332,4 @@ keel::String UPoly::to_string(StringRef var, Allocator* alloc) const
     return out;
 }
 
-} // namespace keel::cas
+} // namespace stem::cas

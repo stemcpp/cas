@@ -1,9 +1,9 @@
 #include <keel/core.h>
-#include "keel/cas/transform/laplace.h"
+#include "stem/cas/transform/laplace.h"
 
 #include "test_parse_helper.hpp"
-#include "keel/cas/core/simplify.h"
-#include "keel/cas/linalg/symmatrix.h"
+#include "stem/cas/core/simplify.h"
+#include "stem/cas/linalg/symmatrix.h"
 
 #include <gtest/gtest.h>
 
@@ -12,9 +12,9 @@
 #include <vector>
 #include "cas_internal.h"
 
-namespace keel::cas {
+namespace stem::cas {
 
-using namespace keel::cas;
+using namespace stem::cas;
 namespace {
 
 bool equivExpr(Ctx &c, Expr a, Expr b)
@@ -226,4 +226,4 @@ TEST(LaplaceTest, BoundaryAndHonestDeclines)
 }
 
 } // namespace
-} // namespace keel::cas
+} // namespace stem::cas

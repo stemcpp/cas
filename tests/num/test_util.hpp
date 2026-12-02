@@ -4,15 +4,15 @@
 
 #include "gtest/gtest.h"
 #include <keel/core.h>
-#include "keel/cas/core/budget.h"
+#include "stem/cas/core/budget.h"
 
 #include <cstdint>
 #include <string>
 
 namespace cas_test {
 
-using keel::cas::BigInt;
-using keel::cas::Rational;
+using stem::cas::BigInt;
+using stem::cas::Rational;
 
 inline keel::u64 nextU64(keel::u64 &state)
 {

@@ -1,5 +1,5 @@
 #include <keel/core.h>
-#include "keel/cas/poly/algebraic.h"
+#include "stem/cas/poly/algebraic.h"
 
 #include <string>
 
@@ -8,10 +8,10 @@
 
 namespace {
 
-using keel::cas::Algebraic;
-using keel::cas::BigInt;
-using keel::cas::Rational;
-using keel::cas::UPoly;
+using stem::cas::Algebraic;
+using stem::cas::BigInt;
+using stem::cas::Rational;
+using stem::cas::UPoly;
 
 keel::u64 nextU64(keel::u64 &state)
 {

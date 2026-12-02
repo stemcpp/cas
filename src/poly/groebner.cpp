@@ -1,10 +1,10 @@
 // src/poly/groebner.cpp — Buchberger's algorithm for reduced Groebner bases over Q[x_1, ..., x_k].
 #include "keel/core.h"
-#include "keel/cas/poly/groebner.h"
+#include "stem/cas/poly/groebner.h"
 
-#include "keel/cas/linalg/symmatrix.h"
-#include "keel/cas/poly/upoly.h"
-#include "keel/cas/poly/zassenhaus.h"
+#include "stem/cas/linalg/symmatrix.h"
+#include "stem/cas/poly/upoly.h"
+#include "stem/cas/poly/zassenhaus.h"
 
 #include "keel/algo.h"
 #include "keel/string.h"
@@ -12,7 +12,9 @@
 
 #include "cas_internal.h"
 
-namespace keel::cas {
+using namespace keel;
+
+namespace stem::cas {
 namespace {
 
 bool checkGroebnerBudget(const Ctx &c, Budget *budget, keel::String &reason)
@@ -1645,4 +1647,4 @@ FactorMultiResult factor_multi(Ctx &c, Expr f, keel::ArrayRef<Expr> vars,
     return out;
 }
 
-} // namespace keel::cas
+} // namespace stem::cas

@@ -15,11 +15,11 @@
 
 namespace {
 
-using keel::cas::BigInt;
-using keel::cas::Ctx;
-using keel::cas::Expr;
-using keel::cas::CasParseError;
-using keel::cas::Rational;
+using stem::cas::BigInt;
+using stem::cas::Ctx;
+using stem::cas::Expr;
+using stem::cas::CasParseError;
+using stem::cas::Rational;
 
 keel::u64 nextU64(keel::u64 &state)
 {
@@ -29,7 +29,7 @@ keel::u64 nextU64(keel::u64 &state)
     return state * 0x2545F4914F6CDD1DULL;
 }
 
-Expr P(Ctx &c, const char *s) { return keel::cas::parseExpr(c, s); }
+Expr P(Ctx &c, const char *s) { return stem::cas::parseExpr(c, s); }
 
 Rational rat(keel::i64 p, keel::i64 q)
 {
@@ -113,7 +113,7 @@ TEST(ParserVector, FunctionsAndSymbols)
     EXPECT_EQ(P(c, "sin(x^2)"), c.func("sin", c.pow(x, c.number(keel::i64{2}))));
     // RootOf(...) parses as an ordinary Func, never the algebraic atom
     // (one argument only — commas are rejected by the grammar).
-    EXPECT_EQ(c.kind(P(c, "RootOf(z^2 - 2)")), keel::cas::NodeKind::Func);
+    EXPECT_EQ(c.kind(P(c, "RootOf(z^2 - 2)")), stem::cas::NodeKind::Func);
 }
 
 TEST(ParserVector, PrintedCanonicalForms)
@@ -134,7 +134,7 @@ TEST(ParserVector, PrintedCanonicalForms)
 // ever receive a small non-negative integer exponent here.
 Expr powSafe(Ctx &c, Expr base, Expr exp)
 {
-    assert(c.kind(exp) == keel::cas::NodeKind::Number);
+    assert(c.kind(exp) == stem::cas::NodeKind::Number);
     if (c.is_zero(base)) {
         const Rational &e = c.number_value(exp);
         const auto n = e.num().to_i64();
@@ -203,7 +203,7 @@ TEST(ParserProperty, PrintParseRoundTripSameNode)
     for (int i = 0; i < 20000; ++i) {
         const Expr e = randomExpr(c, st, 4, x, y);
         const std::string s(c.to_string(e).as_ref());
-        const auto p = keel::cas::parse_expr(c, s);
+        const auto p = stem::cas::parse_expr(c, s);
         ASSERT_TRUE(p.is_ok()) << "round-trip parse failed on '" << s << "': " << p.error().message.as_ref();
         ASSERT_EQ(p.value(), e) << "round-trip changed the node for '" << s << "'";
     }
@@ -224,7 +224,7 @@ TEST(ParserProperty, FractionalPowersRoundTrip)
         const Expr e = c.pow(nextU64(st) & 1 ? x : f,
                              c.number(Rational(BigInt(num), BigInt(den))));
         const std::string s(c.to_string(e).as_ref());
-        ASSERT_EQ(keel::cas::parseExpr(c, s), e)
+        ASSERT_EQ(stem::cas::parseExpr(c, s), e)
             << "round-trip broke on '" << s << "'";
     }
 }
@@ -241,7 +241,7 @@ TEST(ParserBoundary, RejectsMalformedInput)
         "1/(",   "foo(,",  "3.4.5",
     };
     for (const char *s : bad) {
-        const auto r = keel::cas::parse_expr(c, s);
+        const auto r = stem::cas::parse_expr(c, s);
         if (r.is_ok()) {
             ADD_FAILURE() << "expected ParseError on: '" << s << "'";
         }
@@ -252,19 +252,19 @@ TEST(ParserBoundary, ErrorPositionsAndMessages)
 {
     Ctx c;
     {
-        const auto r = keel::cas::parse_expr(c, "x +");
+        const auto r = stem::cas::parse_expr(c, "x +");
         ASSERT_TRUE(r.is_err());
         EXPECT_EQ(r.error().offset, 3u);
     }
     {
-        const auto r = keel::cas::parse_expr(c, "@");
+        const auto r = stem::cas::parse_expr(c, "@");
         ASSERT_TRUE(r.is_err());
         EXPECT_EQ(r.error().offset, 0u);
         EXPECT_NE(r.error().message.as_ref().find("unexpected character"),
                   keel::kInvalidIndex);
     }
     {
-        const auto r = keel::cas::parse_expr(c, "x + 0.3");
+        const auto r = stem::cas::parse_expr(c, "x + 0.3");
         ASSERT_TRUE(r.is_err());
         EXPECT_EQ(r.error().offset, 4u);
         EXPECT_NE(r.error().message.as_ref().find("fraction"),

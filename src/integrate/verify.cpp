@@ -1,16 +1,18 @@
 // integrate/verify.cpp — Tier-2a certified interval evaluation.
 #include "keel/core.h"
 #include "keel/hash_map.h"
-#include "keel/cas/integrate/verify.h"
+#include "stem/cas/integrate/verify.h"
 
-#include "keel/cas/poly/sturm.h"
-#include "keel/cas/poly/upoly.h"
+#include "stem/cas/poly/sturm.h"
+#include "stem/cas/poly/upoly.h"
 
 #include "keel/static_array.h"
 
 #include "cas_internal.h"
 
-namespace keel::cas {
+using namespace keel;
+
+namespace stem::cas {
 namespace {
 
 // Certified rational enclosure [lo, hi], lo <= hi, outward semantics.
@@ -271,4 +273,4 @@ Tier2aStatus tier2a_form_check(Ctx &c, Expr F, Expr f, Expr var)
     return compatible >= 3 ? Tier2aStatus::Match : Tier2aStatus::Unknown;
 }
 
-} // namespace keel::cas
+} // namespace stem::cas

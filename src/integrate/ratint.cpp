@@ -1,17 +1,17 @@
 #include "keel/core.h"
 #include "keel/algo.h"
 #include "keel/math.h"
-#include "keel/cas/integrate/ratint.h"
-#include "keel/cas/integrate/verify.h"
+#include "stem/cas/integrate/ratint.h"
+#include "stem/cas/integrate/verify.h"
 
-#include "keel/cas/core/series.h"
-#include "keel/cas/core/simplify.h"
-#include "keel/cas/linalg/symmatrix.h"
-#include "keel/cas/poly/modcpoly.h"
-#include "keel/cas/poly/solve.h"
-#include "keel/cas/poly/sturm.h"
-#include "keel/cas/poly/zassenhaus.h"
-#include "keel/cas/rubi/rules.h"
+#include "stem/cas/core/series.h"
+#include "stem/cas/core/simplify.h"
+#include "stem/cas/linalg/symmatrix.h"
+#include "stem/cas/poly/modcpoly.h"
+#include "stem/cas/poly/solve.h"
+#include "stem/cas/poly/sturm.h"
+#include "stem/cas/poly/zassenhaus.h"
+#include "stem/cas/rubi/rules.h"
 
 #include "keel/array.h"
 #include "keel/format.h"
@@ -19,7 +19,9 @@
 
 #include "cas_internal.h"
 
-namespace keel::cas {
+using namespace keel;
+
+namespace stem::cas {
 
 namespace {
 
@@ -5764,4 +5766,4 @@ IntegralTheoremResult verify_gauss_divergence_theorem(
     return out;
 }
 
-} // namespace keel::cas
+} // namespace stem::cas

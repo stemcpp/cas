@@ -1,4 +1,4 @@
-#include "keel/cas.h"
+#include "stem/cas.h"
 #include "keel/format.h"
 #include "keel/math.h"
 
@@ -15,68 +15,68 @@ void check(bool cond, const char* expr, keel::i32 line) {
 
 #define CHECK(cond) check((cond), #cond, __LINE__)
 
-keel::cas::Expr mustParse(keel::cas::Ctx& c, keel::StringRef src) {
-    auto r = keel::cas::parse_expr(c, src);
+stem::cas::Expr mustParse(stem::cas::Ctx& c, keel::StringRef src) {
+    auto r = stem::cas::parse_expr(c, src);
     CHECK(r.is_ok());
-    return r.is_ok() ? r.value() : keel::cas::Expr{};
+    return r.is_ok() ? r.value() : stem::cas::Expr{};
 }
 
 void test_parser_and_diff() {
-    keel::cas::Ctx c;
-    auto e_res = keel::cas::parse_expr(c, "x^3 + 2*x - 5");
+    stem::cas::Ctx c;
+    auto e_res = stem::cas::parse_expr(c, "x^3 + 2*x - 5");
     CHECK(e_res.is_ok());
-    const keel::cas::Expr e = e_res.value();
-    const keel::cas::Expr x = c.symbol("x");
-    const keel::cas::Expr de = keel::cas::simplify(c, c.diff(e, x));
-    const keel::cas::Expr expected = mustParse(c, "3*x^2 + 2");
-    CHECK(keel::cas::simplify(c, c.add({de, c.neg(expected)})) == c.zero());
+    const stem::cas::Expr e = e_res.value();
+    const stem::cas::Expr x = c.symbol("x");
+    const stem::cas::Expr de = stem::cas::simplify(c, c.diff(e, x));
+    const stem::cas::Expr expected = mustParse(c, "3*x^2 + 2");
+    CHECK(stem::cas::simplify(c, c.add({de, c.neg(expected)})) == c.zero());
 
     // Malformed input returns CasParseError cleanly without throwing.
-    auto bad = keel::cas::parse_expr(c, "x + * 2");
+    auto bad = stem::cas::parse_expr(c, "x + * 2");
     CHECK(bad.is_err());
     CHECK(bad.error().offset == 4);
     CHECK(!bad.error().message.empty());
 }
 
 void test_simplify_and_integrate() {
-    keel::cas::Ctx c;
-    const keel::cas::Expr x = c.symbol("x");
+    stem::cas::Ctx c;
+    const stem::cas::Expr x = c.symbol("x");
 
     // sin(x)^2 + cos(x)^2 == 1
-    const keel::cas::Expr trig = mustParse(c, "sin(x)^2 + cos(x)^2");
-    CHECK(keel::cas::simplify(c, trig) == c.one());
+    const stem::cas::Expr trig = mustParse(c, "sin(x)^2 + cos(x)^2");
+    CHECK(stem::cas::simplify(c, trig) == c.one());
 
     // integrate(1 / (x^2 + 1), x) -> atan(x)
-    const keel::cas::Expr f = mustParse(c, "1 / (x^2 + 1)");
-    const keel::cas::RationalIntegral res = keel::cas::integrate(c, f, x);
+    const stem::cas::Expr f = mustParse(c, "1 / (x^2 + 1)");
+    const stem::cas::RationalIntegral res = stem::cas::integrate(c, f, x);
     CHECK(res.is_proved());
-    const keel::cas::Expr diff_check =
-        keel::cas::simplify(c, c.add({c.diff(res.antideriv, x), c.neg(f)}));
+    const stem::cas::Expr diff_check =
+        stem::cas::simplify(c, c.add({c.diff(res.antideriv, x), c.neg(f)}));
     CHECK(diff_check == c.zero());
 }
 
 void test_ode_and_laplace() {
-    keel::cas::Ctx c;
-    const keel::cas::Expr x = c.symbol("x");
-    const keel::cas::Expr y = c.symbol("y");
+    stem::cas::Ctx c;
+    const stem::cas::Expr x = c.symbol("x");
+    const stem::cas::Expr y = c.symbol("y");
 
     // y' = 2*x -> y = x^2 + C1
-    const keel::cas::Expr rhs = mustParse(c, "2*x");
-    const keel::cas::OdeResult ode = keel::cas::dsolve1(c, rhs, x, y);
+    const stem::cas::Expr rhs = mustParse(c, "2*x");
+    const stem::cas::OdeResult ode = stem::cas::dsolve1(c, rhs, x, y);
     CHECK(ode.is_proved());
 
     // Laplace{exp(-2*t)}(s) = 1 / (s + 2)
-    const keel::cas::Expr t = c.symbol("t");
-    const keel::cas::Expr s = c.symbol("s");
-    const keel::cas::Expr ft = mustParse(c, "exp(-2*t)");
-    const keel::cas::LaplaceResult L = keel::cas::laplace(c, ft, t, s);
+    const stem::cas::Expr t = c.symbol("t");
+    const stem::cas::Expr s = c.symbol("s");
+    const stem::cas::Expr ft = mustParse(c, "exp(-2*t)");
+    const stem::cas::LaplaceResult L = stem::cas::laplace(c, ft, t, s);
     CHECK(L.is_proved());
-    const keel::cas::Expr wantL = mustParse(c, "1 / (s + 2)");
-    CHECK(keel::cas::simplify(c, c.add({L.expr, c.neg(wantL)})) == c.zero());
+    const stem::cas::Expr wantL = mustParse(c, "1 / (s + 2)");
+    CHECK(stem::cas::simplify(c, c.add({L.expr, c.neg(wantL)})) == c.zero());
 }
 
 void test_hardening_regressions() {
-    using namespace keel::cas;
+    using namespace stem::cas;
     Ctx c;
     const Expr x = c.symbol("x");
     const Expr y = c.symbol("y");
@@ -272,7 +272,7 @@ void test_hardening_regressions() {
 }
 
 void dump_reference() {
-    using namespace keel::cas;
+    using namespace stem::cas;
     Ctx c;
     const Expr x = c.symbol("x");
     const Expr y = c.symbol("y");

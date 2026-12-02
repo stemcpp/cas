@@ -12,7 +12,7 @@
 #include "corpus_runner.hpp"
 
 #include "test_parse_helper.hpp"
-#include "keel/cas/integrate/ratint.h"
+#include "stem/cas/integrate/ratint.h"
 
 #include <gtest/gtest.h>
 
@@ -183,13 +183,13 @@ TEST(CorpusProperty, RandomRationalTextAllProved)
     keel::u64 st = 0x5EEDC0DEBA5EULL;
     keel::usize proved = 0, total = 0;
     for (int iter = 0; iter < 150; ++iter) {
-        using keel::cas::Rational;
-        using keel::cas::UPoly;
+        using stem::cas::Rational;
+        using stem::cas::UPoly;
         auto rr = [&](int lim) {
             const keel::i64 q = 1 + static_cast<keel::i64>(nextU64(st) % 3);
             const keel::i64 p =
                 static_cast<keel::i64>(nextU64(st) % (2 * lim + 1)) - lim;
-            return Rational(keel::cas::BigInt(p), keel::cas::BigInt(q));
+            return Rational(stem::cas::BigInt(p), stem::cas::BigInt(q));
         };
         UPoly den(Rational(keel::i64{1}));
         const int nLin = static_cast<int>(nextU64(st) % 3);
@@ -242,11 +242,11 @@ TEST(CorpusProperty, RandomRationalTextAllProved)
         if (num.is_zero())
             continue;
 
-        keel::cas::Ctx ctx;
-        const keel::cas::Expr var = ctx.symbol("x");
+        stem::cas::Ctx ctx;
+        const stem::cas::Expr var = ctx.symbol("x");
         const std::string text(ctx.to_string(ctx.div(
-            keel::cas::to_expr(ctx, num, var),
-            keel::cas::to_expr(ctx, den, var))).as_ref());
+            stem::cas::to_expr(ctx, num, var),
+            stem::cas::to_expr(ctx, den, var))).as_ref());
         ++total;
         const TaskOutcome o = runTask(task("p", "x", text.c_str()));
         if (o.status == TaskStatus::Proved)

@@ -1,14 +1,16 @@
 // poly/solve.cpp — exact real-root solving over the Sturm machinery.
 #include "keel/core.h"
 #include "keel/algo.h"
-#include "keel/cas/poly/solve.h"
+#include "stem/cas/poly/solve.h"
 
-#include "keel/cas/poly/zassenhaus.h"
+#include "stem/cas/poly/zassenhaus.h"
 
 
 #include "cas_internal.h"
 
-namespace keel::cas {
+using namespace keel;
+
+namespace stem::cas {
 
 keel::Array<RealRootSolution> solve_real_roots(const UPoly &p)
 {
@@ -70,4 +72,4 @@ keel::Array<RealRootSolution> solve_real_roots(const UPoly &p)
     return out;
 }
 
-} // namespace keel::cas
+} // namespace stem::cas

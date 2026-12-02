@@ -1,13 +1,13 @@
 #include <keel/core.h>
-#include "keel/cas/poly/fppoly.h"
+#include "stem/cas/poly/fppoly.h"
 
 #include <gtest/gtest.h>
 #include "cas_internal.h"
 
 namespace {
 
-using keel::cas::BigInt;
-using keel::cas::FpPoly;
+using stem::cas::BigInt;
+using stem::cas::FpPoly;
 
 keel::u64 nextU64(keel::u64 &state)
 {

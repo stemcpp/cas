@@ -2,13 +2,15 @@
 #include "keel/core.h"
 #include "keel/format.h"
 #include "keel/math.h"
-#include "keel/cas/core/expr.h"
-#include "keel/cas/poly/sturm.h"
+#include "stem/cas/core/expr.h"
+#include "stem/cas/poly/sturm.h"
 
 
 #include "cas_internal.h"
 
-namespace keel::cas {
+using namespace keel;
+
+namespace stem::cas {
 
 namespace {
 
@@ -4143,4 +4145,4 @@ bool Ctx::is_assumed_integer(Expr e) const
     return false;
 }
 
-} // namespace keel::cas
+} // namespace stem::cas

@@ -1,6 +1,6 @@
 // core/expand_test.cpp — three layers per AGENTS.md for Ctx::expand.
 #include <keel/core.h>
-#include "keel/cas/core/expr.h"
+#include "stem/cas/core/expr.h"
 #include "test_parse_helper.hpp"
 
 #include <gtest/gtest.h>
@@ -12,11 +12,11 @@
 
 namespace {
 
-using keel::cas::BigInt;
-using keel::cas::Ctx;
-using keel::cas::Expr;
-using keel::cas::parseExpr;
-using keel::cas::Rational;
+using stem::cas::BigInt;
+using stem::cas::Ctx;
+using stem::cas::Expr;
+using stem::cas::parseExpr;
+using stem::cas::Rational;
 
 keel::u64 nextU64(keel::u64 &state)
 {
@@ -73,8 +73,8 @@ TEST(ExpandProperty, EvaluationInvariant)
             BigInt(1 + static_cast<keel::i64>(nextU64(st) % 3)));
         const keel::Array<keel::Pair<keel::StringRef, Rational>> env{{"x", q}};
         Rational v1, v2;
-        ASSERT_TRUE(keel::cas::detail::eval_exact_into(c, e, env, v1));
-        ASSERT_TRUE(keel::cas::detail::eval_exact_into(c, c.expand(e), env, v2));
+        ASSERT_TRUE(stem::cas::detail::eval_exact_into(c, e, env, v1));
+        ASSERT_TRUE(stem::cas::detail::eval_exact_into(c, c.expand(e), env, v2));
         EXPECT_EQ(v1, v2);
     }
 }

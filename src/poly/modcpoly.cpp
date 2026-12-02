@@ -1,10 +1,12 @@
 #include "keel/core.h"
-#include "keel/cas/poly/modcpoly.h"
+#include "stem/cas/poly/modcpoly.h"
 
 
 #include "cas_internal.h"
 
-namespace keel::cas {
+using namespace keel;
+
+namespace stem::cas {
 
 namespace {
 
@@ -314,4 +316,4 @@ keel::String ModCPoly::to_string(Allocator* alloc) const
     return out;
 }
 
-} // namespace keel::cas
+} // namespace stem::cas

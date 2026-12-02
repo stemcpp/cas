@@ -1,14 +1,14 @@
 #include "keel/core.h"
 #include "keel/algo.h"
 #include "keel/math.h"
-#include "keel/cas/linalg/symmatrix.h"
+#include "stem/cas/linalg/symmatrix.h"
 
-#include "keel/cas/core/simplify.h"
-#include "keel/cas/core/symsolve.h"
-#include "keel/cas/integrate/ratint.h"
-#include "keel/cas/poly/upoly.h"
-#include "keel/cas/poly/zassenhaus.h"
-#include "keel/cas/transform/laplace.h"
+#include "stem/cas/core/simplify.h"
+#include "stem/cas/core/symsolve.h"
+#include "stem/cas/integrate/ratint.h"
+#include "stem/cas/poly/upoly.h"
+#include "stem/cas/poly/zassenhaus.h"
+#include "stem/cas/transform/laplace.h"
 
 #include "keel/array.h"
 #include "keel/format.h"
@@ -16,7 +16,9 @@
 
 #include "cas_internal.h"
 
-namespace keel::cas {
+using namespace keel;
+
+namespace stem::cas {
 
 namespace {
 
@@ -3573,4 +3575,4 @@ GeodesicResult geodesic_equations(Ctx &c, const SymMatrix &metric,
     return out;
 }
 
-} // namespace keel::cas
+} // namespace stem::cas

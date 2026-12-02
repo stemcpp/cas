@@ -1,0 +1,13 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(keel)
+find_dependency(keel_bignum)
+
+include("${CMAKE_CURRENT_LIST_DIR}/stem_casTargets.cmake")
+
+if(TARGET stem::stem_cas AND NOT TARGET stem::cas)
+    add_library(stem::cas ALIAS stem::stem_cas)
+endif()
+
+check_required_components(stem_cas)

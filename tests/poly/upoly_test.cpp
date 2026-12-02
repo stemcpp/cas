@@ -1,14 +1,14 @@
 #include <keel/core.h>
-#include "keel/cas/poly/upoly.h"
+#include "stem/cas/poly/upoly.h"
 
 #include <gtest/gtest.h>
 #include "cas_internal.h"
 
 namespace {
 
-using keel::cas::BigInt;
-using keel::cas::Rational;
-using keel::cas::UPoly;
+using stem::cas::BigInt;
+using stem::cas::Rational;
+using stem::cas::UPoly;
 
 // Parse an ascending comma-separated coefficient list ("1,-2,3/4").
 UPoly P(const std::string &csv)
@@ -21,7 +21,7 @@ UPoly P(const std::string &csv)
             csv.substr(pos, comma == std::string::npos ? std::string::npos
                                                        : comma - pos);
         Rational r;
-        if (!keel::cas::detail::try_parse_rational(r, tok))
+        if (!stem::cas::detail::try_parse_rational(r, tok))
             ADD_FAILURE() << "bad coeff token: " << tok;
         cs.push_back(r);
         if (comma == std::string::npos)

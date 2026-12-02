@@ -1,8 +1,8 @@
 #include <keel/core.h>
-#include "keel/cas/ode/dsolve.h"
+#include "stem/cas/ode/dsolve.h"
 
 #include "test_parse_helper.hpp"
-#include "keel/cas/core/simplify.h"
+#include "stem/cas/core/simplify.h"
 
 #include <gtest/gtest.h>
 
@@ -11,9 +11,9 @@
 #include <string>
 #include "cas_internal.h"
 
-namespace keel::cas {
+namespace stem::cas {
 
-using namespace keel::cas;
+using namespace stem::cas;
 namespace {
 
 Expr P(Ctx &c, const std::string &s) { return parseExpr(c, s); }
@@ -357,7 +357,7 @@ TEST(DsolveTest, BoundaryAndEdgeCases)
     {
         const OdeResult sol = dsolve1(c, P(c, "sin(x*y)"), x, y);
         EXPECT_FALSE(sol.is_proved());
-        EXPECT_EQ(sol.status, keel::cas::CasStatus::Unevaluated);
+        EXPECT_EQ(sol.status, stem::cas::CasStatus::Unevaluated);
     }
 }
 
@@ -1160,4 +1160,4 @@ TEST(DsolveTest, PartialDifferentialEquationsPdsolve)
 }
 
 } // namespace
-} // namespace keel::cas
+} // namespace stem::cas

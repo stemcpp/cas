@@ -1,8 +1,8 @@
 #include <keel/core.h>
 #include <keel/math.h>
 #include "test_parse_helper.hpp"
-#include "keel/cas/core/simplify.h"
-#include "keel/cas/core/symsolve.h"
+#include "stem/cas/core/simplify.h"
+#include "stem/cas/core/symsolve.h"
 
 #include <gtest/gtest.h>
 
@@ -13,9 +13,9 @@
 #include <vector>
 #include "cas_internal.h"
 
-namespace keel::cas {
+namespace stem::cas {
 
-using namespace keel::cas;
+using namespace stem::cas;
 namespace {
 
 bool contains_root(Ctx &c, keel::ArrayRef<Expr> roots, Expr target)
@@ -121,7 +121,7 @@ TEST(SymSolveTest, UnivariateRationalAndRootOf)
         ASSERT_EQ(roots.size(), 1u);
         EXPECT_EQ(c.kind(roots[0]), NodeKind::RootOf);
         double val = 0.0;
-        ASSERT_TRUE(keel::cas::detail::eval_f64_into(c, roots[0], {}, val));
+        ASSERT_TRUE(stem::cas::detail::eval_f64_into(c, roots[0], {}, val));
         EXPECT_NEAR(val * val * val + val - 1.0, 0.0, 1e-14);
     }
 }
@@ -335,4 +335,4 @@ TEST(SymSolveTest, BoundaryCases)
 }
 
 } // namespace
-} // namespace keel::cas
+} // namespace stem::cas

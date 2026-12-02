@@ -7,7 +7,7 @@
 //      exactly, divisor lists satisfy divide/uniqueness/count laws;
 //   3. boundary: 0, 1, negatives, small primes, prime squares.
 #include <keel/core.h>
-#include "keel/cas/core/budget.h"
+#include "stem/cas/core/budget.h"
 
 #include <gtest/gtest.h>
 
@@ -18,7 +18,7 @@
 
 namespace {
 
-using keel::cas::BigInt;
+using stem::cas::BigInt;
 
 BigInt N(const char *s)
 {

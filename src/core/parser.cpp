@@ -1,11 +1,13 @@
 // core/parser.cpp — exception-free Pratt parser: source text -> Ctx constructors.
 #include "keel/core.h"
 #include "keel/format.h"
-#include "keel/cas/core/parser.h"
+#include "stem/cas/core/parser.h"
 
 #include "cas_internal.h"
 
-namespace keel::cas {
+using namespace keel;
+
+namespace stem::cas {
 namespace {
 
 enum class Tok : keel::u8 {
@@ -332,4 +334,4 @@ Result<Expr, CasParseError> parse_expr(Ctx &c, keel::StringRef src)
     return Parser(c, src).run();
 }
 
-} // namespace keel::cas
+} // namespace stem::cas

@@ -1,16 +1,16 @@
 #include <keel/core.h>
-#include "keel/cas/core/expr.h"
+#include "stem/cas/core/expr.h"
 
 #include <gtest/gtest.h>
 #include "cas_internal.h"
 
 namespace {
 
-using keel::cas::BigInt;
-using keel::cas::Ctx;
-using keel::cas::Expr;
-using keel::cas::NodeKind;
-using keel::cas::Rational;
+using stem::cas::BigInt;
+using stem::cas::Ctx;
+using stem::cas::Expr;
+using stem::cas::NodeKind;
+using stem::cas::Rational;
 
 keel::u64 nextU64(keel::u64 &state)
 {

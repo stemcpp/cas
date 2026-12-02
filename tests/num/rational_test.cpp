@@ -1,5 +1,5 @@
 #include <keel/core.h>
-#include "keel/cas/core/budget.h"
+#include "stem/cas/core/budget.h"
 
 #include <limits>
 #include <numeric>
@@ -14,8 +14,8 @@ using cas_test::parse;
 using cas_test::parseR;
 using cas_test::randomBig;
 using cas_test::randomRational;
-using keel::cas::BigInt;
-using keel::cas::Rational;
+using stem::cas::BigInt;
+using stem::cas::Rational;
 
 // Python-generated oracle vectors (fractions.Fraction): a, b, a+b, a-b, a*b, a/b.
 struct BinCase

@@ -1,13 +1,13 @@
 #include "keel/core.h"
 #include "keel/algo.h"
-#include "keel/cas/ode/dsolve.h"
+#include "stem/cas/ode/dsolve.h"
 
-#include "keel/cas/core/series.h"
-#include "keel/cas/core/simplify.h"
-#include "keel/cas/core/symsolve.h"
-#include "keel/cas/integrate/ratint.h"
-#include "keel/cas/linalg/symmatrix.h"
-#include "keel/cas/poly/zassenhaus.h"
+#include "stem/cas/core/series.h"
+#include "stem/cas/core/simplify.h"
+#include "stem/cas/core/symsolve.h"
+#include "stem/cas/integrate/ratint.h"
+#include "stem/cas/linalg/symmatrix.h"
+#include "stem/cas/poly/zassenhaus.h"
 
 #include "keel/array.h"
 #include "keel/format.h"
@@ -15,7 +15,9 @@
 
 #include "cas_internal.h"
 
-namespace keel::cas {
+using namespace keel;
+
+namespace stem::cas {
 
 namespace {
 
@@ -4238,4 +4240,4 @@ PdeResult pdsolve_laplace_2d_rect(Ctx &c, Expr a, Expr b, Expr topProfile,
     return out;
 }
 
-} // namespace keel::cas
+} // namespace stem::cas

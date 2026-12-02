@@ -6,7 +6,7 @@
 //   3. boundary: shapes outside the slice decline (-1), arity
 //      mismatches decline, no bindings leak on failure.
 #include <keel/core.h>
-#include "keel/cas/rubi/rules.h"
+#include "stem/cas/rubi/rules.h"
 #include "test_parse_helper.hpp"
 
 #include <gtest/gtest.h>
@@ -18,12 +18,12 @@
 
 namespace {
 
-using keel::cas::BigInt;
-using keel::cas::Ctx;
-using keel::cas::Expr;
-using keel::cas::NodeKind;
-using keel::cas::Rational;
-using namespace keel::cas::rubi;
+using stem::cas::BigInt;
+using stem::cas::Ctx;
+using stem::cas::Expr;
+using stem::cas::NodeKind;
+using stem::cas::Rational;
+using namespace stem::cas::rubi;
 
 keel::u64 nextU64(keel::u64 &state)
 {
@@ -42,7 +42,7 @@ TEST(RubiMatcher, FixedVectors)
     // x^7: pattern x_^m_. -> bindings m = 7.
     {
         keel::Array<Binding> b;
-        const int r = keel::cas::detail::match_first_into(c, t, c.pow(x, c.number(keel::i64{7})), b);
+        const int r = stem::cas::detail::match_first_into(c, t, c.pow(x, c.number(keel::i64{7})), b);
         ASSERT_GE(r, 0);
         ASSERT_EQ(b.size(), 1u);
         EXPECT_EQ(b[0].name, "m");
@@ -57,7 +57,7 @@ TEST(RubiMatcher, FixedVectors)
                    c.mul({c.number(keel::i64{3}), x})}),
             c.number(keel::i64{4}));
         keel::Array<Binding> b;
-        const int r = keel::cas::detail::match_first_into(c, t, e, b);
+        const int r = stem::cas::detail::match_first_into(c, t, e, b);
         ASSERT_GE(r, 0); // the (a+b x)^m rule leads among linear ^-shapes
         // x_ binds nothing (Symbol edge); a, b, m remain.
         ASSERT_EQ(b.size(), 3u);
@@ -79,21 +79,21 @@ TEST(RubiMatcher, BoundaryDeclines)
     // 1/x canonicalizes to Pow(x,-1): the div-twin of 1/x_ (Pow[x_, -1])
     // beats x_^m_.
     const Expr oneOver = c.pow(x, c.number(keel::i64{-1}));
-    EXPECT_GE(keel::cas::detail::match_first_into(c, t, oneOver, b), 0);
+    EXPECT_GE(stem::cas::detail::match_first_into(c, t, oneOver, b), 0);
     // x_-literals bind NOTHING by design (Symbol edges) - only the
     // rule identity remains.
     EXPECT_EQ(b.size(), 0u);
 
     // besselj(x): no rule in the slice starts with an unknown special function.
     b.clear();
-    EXPECT_EQ(keel::cas::detail::match_first_into(c, t, c.func("besselj", x), b), -1);
+    EXPECT_EQ(stem::cas::detail::match_first_into(c, t, c.func("besselj", x), b), -1);
     EXPECT_TRUE(b.empty()) << "no binding leaks on failure";
 
     // Bare x: the ^-chain requires two children; the wildcard-first
     // rules (x_ alone) exist only as the ^-chain's operand, not at
     // the top; decline.
     b.clear();
-    EXPECT_EQ(keel::cas::detail::match_first_into(c, t, x, b), -1);
+    EXPECT_EQ(stem::cas::detail::match_first_into(c, t, x, b), -1);
 
     // Arity mismatch: a 5-factor Mul exceeds the maximum 4-factor
     // binomial product arity in 1.1.x and declines at the trie level.
@@ -101,7 +101,7 @@ TEST(RubiMatcher, BoundaryDeclines)
                                 c.symbol("y"), c.symbol("z"),
                                 c.symbol("w")});
     b.clear();
-    EXPECT_EQ(keel::cas::detail::match_first_into(c, t, fiveMul, b), -1);
+    EXPECT_EQ(stem::cas::detail::match_first_into(c, t, fiveMul, b), -1);
 }
 
 TEST(RubiMatcher, Property)
@@ -133,9 +133,9 @@ TEST(RubiMatcher, Property)
              c.mul({c.number(Rational(BigInt(b), BigInt(3))), x})});
         const Expr e = c.pow(base, c.number(Rational(BigInt(m), BigInt(3))));
         keel::Array<Binding> bs;
-        const int r = keel::cas::detail::match_first_into(c, t, e, bs);
+        const int r = stem::cas::detail::match_first_into(c, t, e, bs);
         ASSERT_GE(r, 0) << "iter " << iter << " e=" << c.to_string(e).c_str();
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null()) << "iter " << iter << " e=" << c.to_string(e).c_str();
         ASSERT_EQ(c.diff(F, x), e) << "iter " << iter;
     }
@@ -153,7 +153,7 @@ TEST(RubiApply, FirstCertifiedApplication)
     const Expr x = c.symbol("x");
 
     // int x^7 dx = x^8/8 via x_^m_. with NeQ[m, -1] holding.
-    const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, c.pow(x, c.number(keel::i64{7})), x));
+    const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, c.pow(x, c.number(keel::i64{7})), x));
     ASSERT_FALSE(F.is_null());
     EXPECT_EQ(c.to_string(F), "1/8*x^8");
     EXPECT_EQ(c.diff(F, x), c.pow(x, c.number(keel::i64{7})));
@@ -168,7 +168,7 @@ TEST(RubiApply, BoundaryAndGuards)
     // 1/((1+x)*(1-x)): b*c + a*d == 0, so Rubi's primary rule 2 in
     // 1.1.1.2 cascades into Int[1/(1 - x^2), x] -> atanh(x).
     {
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t,
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t,
             c.mul({c.pow(c.add({c.one(), x}), c.number(keel::i64{-1})),
                    c.pow(c.add({c.one(), c.neg(x)}),
                          c.number(keel::i64{-1}))}),
@@ -180,7 +180,7 @@ TEST(RubiApply, BoundaryAndGuards)
     // 1/((1+x)*(2-x)): b*c + a*d != 0, so rule 2 declines and rule 3
     // of 1.1.1.2 splits into two logarithms via recursive Int.
     {
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t,
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t,
             c.mul({c.pow(c.add({c.one(), x}), c.number(keel::i64{-1})),
                    c.pow(c.add({c.number(keel::i64{2}), c.neg(x)}),
                          c.number(keel::i64{-1}))}),
@@ -192,7 +192,7 @@ TEST(RubiApply, BoundaryAndGuards)
     // 1/(1+x^2): the QUADRATIC slice rule - atan(x), the textbook
     // arctangent integral, straight from Rubi (Rt[1,2] folds to 1).
     {
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, c.pow(c.add({c.one(), c.pow(x, c.number(keel::i64{2}))}),
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, c.pow(c.add({c.one(), c.pow(x, c.number(keel::i64{2}))}),
                         c.number(keel::i64{-1})), x));
         ASSERT_FALSE(F.is_null());
         EXPECT_EQ(c.to_string(F), "atan(x)");
@@ -201,7 +201,7 @@ TEST(RubiApply, BoundaryAndGuards)
     // 1/(2+3*x): the div-twin of the 1/(a+b x) rule fires, the
     // replacement Log[RemoveContent[...]]/b executes with content 1.
     {
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, c.pow(c.add({c.number(keel::i64{2}),
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, c.pow(c.add({c.number(keel::i64{2}),
                                c.mul({c.number(keel::i64{3}), x})}),
                         c.number(keel::i64{-1})), x));
         ASSERT_FALSE(F.is_null());
@@ -211,7 +211,7 @@ TEST(RubiApply, BoundaryAndGuards)
     // log(1+2x)/4 differentiates to (1/2)(1+2x)^-1, equal to
     // 1/(2+4x) only in Q(x): the POLYNOMIAL-grade gate.
     {
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, c.pow(c.add({c.number(keel::i64{2}),
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, c.pow(c.add({c.number(keel::i64{2}),
                                c.mul({c.number(keel::i64{4}), x})}),
                         c.number(keel::i64{-1})), x));
         ASSERT_FALSE(F.is_null());
@@ -224,7 +224,7 @@ TEST(RubiApply, BoundaryAndGuards)
             c.add({c.number(keel::i64{2}),
                    c.mul({c.number(keel::i64{3}), x})}),
             c.number(Rational(BigInt(1), BigInt(2))));
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
         EXPECT_EQ(c.to_string(F), "2/9*(2 + 3*x)^(3/2)");
     }
@@ -236,7 +236,7 @@ TEST(RubiApply, BoundaryAndGuards)
         const Expr e = c.pow(
             c.add({c.number(keel::i64{2}), x}),
             c.number(keel::i64{4}));
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
         EXPECT_EQ(c.to_string(F), "1/5*(2 + x)^5");
         EXPECT_EQ(c.diff(F, x), e);
@@ -247,14 +247,14 @@ TEST(RubiApply, BoundaryAndGuards)
     // integral of 1/x, straight from Rubi.
     {
         const Expr F =
-            keel::cas::detail::expr_or_null(rubi_apply(c, t, c.pow(x, c.number(keel::i64{-1})), x));
+            stem::cas::detail::expr_or_null(rubi_apply(c, t, c.pow(x, c.number(keel::i64{-1})), x));
         ASSERT_FALSE(F.is_null());
         EXPECT_EQ(c.to_string(F), "log(x)");
         EXPECT_EQ(c.diff(F, x), c.pow(x, c.number(keel::i64{-1})));
     }
 
     // besselj(x): nothing in the slice matches.
-    EXPECT_TRUE(keel::cas::detail::expr_or_null(rubi_apply(c, t, c.func("besselj", x), x)).is_null());
+    EXPECT_TRUE(stem::cas::detail::expr_or_null(rubi_apply(c, t, c.func("besselj", x), x)).is_null());
 
     // (2+3*x)^4: SPECIFICITY (step 3b) picks the (a+b x)^m rule and
     // the certificate PASSES: (2+3x)^5/15 differentiates back to
@@ -263,7 +263,7 @@ TEST(RubiApply, BoundaryAndGuards)
         c.add({c.number(keel::i64{2}),
                c.mul({c.number(keel::i64{3}), x})}),
         c.number(keel::i64{4}));
-    const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+    const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
     ASSERT_FALSE(F.is_null());
     EXPECT_EQ(c.to_string(F), "1/15*(2 + 3*x)^5");
     EXPECT_EQ(c.diff(F, x), e);
@@ -285,7 +285,7 @@ TEST(RubiApply, PropertyIntegerPowers)
         if (m >= -1 && m <= 1)
             m = 2;
         const Expr e = c.pow(x, c.number(m));
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null()) << "m=" << m;
         ASSERT_EQ(c.diff(F, x), e) << "m=" << m;
         // The certificate (the diff identity above) is the real
@@ -316,7 +316,7 @@ TEST(RubiApply, PositivePowersQuadratic)
                                      c.pow(x, c.number(keel::i64{2}))})});
         const Expr e2 = c.add({c.number(keel::i64{2}), c.pow(x, c.number(keel::i64{2}))});
         EXPECT_EQ(e, e2); // 1*x^2 folds - the two spellings agree
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
         EXPECT_EQ(c.to_string(F), "1/3*x^3 + 2*x");
         EXPECT_EQ(c.diff(F, x), e);
@@ -330,7 +330,7 @@ TEST(RubiApply, PositivePowersQuadratic)
                    c.mul({c.number(keel::i64{4}),
                           c.pow(x, c.number(keel::i64{2}))})}),
             c.number(keel::i64{2}));
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
         // the reduction form: x(6+4x²)²/5 + (24/5)(4/3x³ + 6x)
         EXPECT_EQ(c.to_string(F),
@@ -345,7 +345,7 @@ TEST(RubiApply, PositivePowersQuadratic)
         const Expr e = c.pow(
             c.add({c.one(), c.pow(x, c.number(keel::i64{2}))}),
             c.number(keel::i64{4}));
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
         EXPECT_EQ(c.to_string(F),
                   "1/9*x*(1 + x^2)^4 + 8/9*(1/7*x*(1 + x^2)^3 + 6/7*"
@@ -362,38 +362,38 @@ TEST(RubiApply, LinearityFallbacks)
     // Rubi 9.1 constant rule: Int[5, x] = 5*x - no table rule can
     // match a Number; the utility mirror carries it.
     {
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, c.number(keel::i64{5}), x));
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, c.number(keel::i64{5}), x));
         ASSERT_FALSE(F.is_null());
         EXPECT_EQ(c.to_string(F), "5*x");
     }
     // Factor pull-out: Int[4*x^2, x] = 4*(x^3/3) - the canonical Mul
     // sorts its numeric factor first; the rest lands on x^m.
     {
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, c.mul({c.number(keel::i64{4}),
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, c.mul({c.number(keel::i64{4}),
                          c.pow(x, c.number(keel::i64{2}))}), x));
         ASSERT_FALSE(F.is_null());
         EXPECT_EQ(c.to_string(F), "4/3*x^3");
     }
     // Negative factor: -x^2 -> -(x^3/3).
     {
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, c.neg(c.pow(x, c.number(keel::i64{2}))), x));
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, c.neg(c.pow(x, c.number(keel::i64{2}))), x));
         ASSERT_FALSE(F.is_null());
         EXPECT_EQ(c.to_string(F), "-1/3*x^3");
     }
     // IntSum honesty: ONE unintegrable term declines the whole sum -
     // 2 + besselj(x) stays Unevaluated rather than half-integrating.
-    EXPECT_TRUE(keel::cas::detail::expr_or_null(rubi_apply(c, t,
+    EXPECT_TRUE(stem::cas::detail::expr_or_null(rubi_apply(c, t,
                     c.add({c.number(keel::i64{2}), c.func("besselj", x)}), x))
                     .is_null());
     // Bare linear monomials x and c*x (OneIdentity m=1 mirror):
     {
-        const Expr F1 = keel::cas::detail::expr_or_null(rubi_apply(c, t, x, x));
+        const Expr F1 = stem::cas::detail::expr_or_null(rubi_apply(c, t, x, x));
         ASSERT_FALSE(F1.is_null());
         EXPECT_EQ(c.to_string(F1), "1/2*x^2");
         EXPECT_EQ(c.diff(F1, x), x);
 
         const Expr cx = c.mul({c.number(keel::i64{4}), x});
-        const Expr F2 = keel::cas::detail::expr_or_null(rubi_apply(c, t, cx, x));
+        const Expr F2 = stem::cas::detail::expr_or_null(rubi_apply(c, t, cx, x));
         ASSERT_FALSE(F2.is_null());
         EXPECT_EQ(c.to_string(F2), "2*x^2");
         EXPECT_EQ(c.diff(F2, x), cx);
@@ -404,7 +404,7 @@ TEST(RubiApply, LinearityFallbacks)
             {c.number(keel::i64{3}), c.pow(x, c.number(keel::i64{2})),
              c.mul({c.number(keel::i64{2}),
                     c.pow(x, c.number(keel::i64{5}))})});
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
         EXPECT_EQ(c.to_string(F), "1/3*x^3 + 1/3*x^6 + 3*x");
         EXPECT_EQ(c.diff(F, x), e);
@@ -433,10 +433,10 @@ TEST(RubiApply, PropertyPositivePowers)
             c.add({c.number(a),
                    c.mul({c.number(b), c.pow(x, c.number(keel::i64{2}))})}),
             c.number(p));
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null()) << "a=" << a << " b=" << b << " p=" << p;
         // round-trip: the printed form parses back to the same DAG.
-        const Expr back = keel::cas::parseExpr(c, c.to_string(F));
+        const Expr back = stem::cas::parseExpr(c, c.to_string(F));
         ASSERT_FALSE(back.is_null()) << c.to_string(F).c_str();
         ASSERT_EQ(back, F) << c.to_string(F).c_str();
     }
@@ -460,7 +460,7 @@ TEST(RubiMatcher, NonlinearPatternRequiresEqualBindings)
             c.pow(c.add({c.one(), c.neg(x)}), c.number(keel::i64{2})),
         });
         keel::Array<Binding> b;
-        const int r = keel::cas::detail::match_first_into(c, t, e, b);
+        const int r = stem::cas::detail::match_first_into(c, t, e, b);
         ASSERT_GE(r, 0);
         int mCount = 0, nCount = 0;
         for (const Binding &bi : b) {
@@ -479,7 +479,7 @@ TEST(RubiMatcher, NonlinearPatternRequiresEqualBindings)
             c.pow(c.add({c.one(), c.neg(x)}), c.number(keel::i64{3})),
         });
         keel::Array<Binding> b;
-        const int r = keel::cas::detail::match_first_into(c, t, e, b);
+        const int r = stem::cas::detail::match_first_into(c, t, e, b);
         ASSERT_GE(r, 0);
         int mCount = 0, nCount = 0;
         for (const Binding &bi : b) {
@@ -505,53 +505,53 @@ TEST(RubiApply, R1aInverseTrigAndHyperbolic)
 
     // 1/(1 - x^2) -> atanh(x)
     {
-        const Expr e = keel::cas::parseExpr(c, "1/(1 - x^2)");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "1/(1 - x^2)");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
         EXPECT_EQ(c.to_string(F), "atanh(x)");
     }
     // 1/(2 - 3*x^2) -> 2^(-1/2)*3^(-1/2)*atanh(x*2^(-1/2)*3^(1/2))
     {
-        const Expr e = keel::cas::parseExpr(c, "1/(2 - 3*x^2)");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "1/(2 - 3*x^2)");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
         EXPECT_EQ(c.to_string(F),
                   "2^(-1/2)*3^(-1/2)*atanh(x*2^(-1/2)*3^(1/2))");
     }
     // 1/sqrt(1 + x^2) -> asinh(x) (pattern 1/Sqrt[a+b*x^2] canonicalized)
     {
-        const Expr e = keel::cas::parseExpr(c, "(1 + x^2)^(-1/2)");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "(1 + x^2)^(-1/2)");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
         EXPECT_EQ(c.to_string(F), "asinh(x)");
     }
     // 1/sqrt(2 + 3*x^2) -> 3^(-1/2)*asinh(x*2^(-1/2)*3^(1/2))
     // Certified by Grade 1d (algebraic radical quotient Q^2 == 1 in Q(x)).
     {
-        const Expr e = keel::cas::parseExpr(c, "(2 + 3*x^2)^(-1/2)");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "(2 + 3*x^2)^(-1/2)");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
         EXPECT_EQ(c.to_string(F), "3^(-1/2)*asinh(x*2^(-1/2)*3^(1/2))");
     }
     // 1/sqrt(1 - x^2) -> asin(x)
     {
-        const Expr e = keel::cas::parseExpr(c, "(1 - x^2)^(-1/2)");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "(1 - x^2)^(-1/2)");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
         EXPECT_EQ(c.to_string(F), "asin(x)");
     }
     // 1/sqrt(2 - 9*x^2) -> 1/3*asin(3*x*2^(-1/2))
     {
-        const Expr e = keel::cas::parseExpr(c, "(2 - 9*x^2)^(-1/2)");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "(2 - 9*x^2)^(-1/2)");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
         EXPECT_EQ(c.to_string(F), "1/3*asin(3*x*2^(-1/2))");
     }
     // 1/(sqrt(2 + 3*x)*sqrt(-2 + 3*x)) -> 1/3*acosh(3/2*x)
     {
         const Expr e =
-            keel::cas::parseExpr(c, "(2 + 3*x)^(-1/2)*(-2 + 3*x)^(-1/2)");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+            stem::cas::parseExpr(c, "(2 + 3*x)^(-1/2)*(-2 + 3*x)^(-1/2)");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
         EXPECT_EQ(c.to_string(F), "1/3*acosh(3/2*x)");
     }
@@ -565,23 +565,23 @@ TEST(RubiApply, R1aFractionalAndNegativePowers)
 
     // 1/(2 + 3*x^2)^(3/2) -> 1/2*x*(2 + 3*x^2)^(-1/2)
     {
-        const Expr e = keel::cas::parseExpr(c, "(2 + 3*x^2)^(-3/2)");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "(2 + 3*x^2)^(-3/2)");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
         EXPECT_EQ(c.to_string(F), "1/2*x*(2 + 3*x^2)^(-1/2)");
     }
     // (2 + 3*x^2)^(-5/2): ILtQ[p + 3/2, 0] reduction to (-3/2)
     {
-        const Expr e = keel::cas::parseExpr(c, "(2 + 3*x^2)^(-5/2)");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "(2 + 3*x^2)^(-5/2)");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
         EXPECT_EQ(c.to_string(F),
                   "1/6*x*(2 + 3*x^2)^(-3/2) + 1/6*x*(2 + 3*x^2)^(-1/2)");
     }
     // 1/(1 + x^2)^2: negative integer power reduction -> 1/2*x*(1+x^2)^-1 + 1/2*atan(x)
     {
-        const Expr e = keel::cas::parseExpr(c, "(1 + x^2)^-2");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "(1 + x^2)^-2");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
         EXPECT_EQ(c.to_string(F), "1/2*x*(1 + x^2)^-1 + 1/2*atan(x)");
     }
@@ -589,28 +589,28 @@ TEST(RubiApply, R1aFractionalAndNegativePowers)
     // decline honestly and self-recursion / bounded-depth guards prevent
     // normalization rules (a=1 -> Int[(1+b*x^2/a)^(1/4), x]) from looping.
     {
-        const Expr e = keel::cas::parseExpr(c, "(1 + x^2)^(1/4)");
-        EXPECT_TRUE(keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x)).is_null());
+        const Expr e = stem::cas::parseExpr(c, "(1 + x^2)^(1/4)");
+        EXPECT_TRUE(stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x)).is_null());
     }
     // (3*x^2)^(3/2): IntPart / FracPart rule in 1.1.2.1
     {
         const Expr e = c.pow(
             c.mul({c.number(keel::i64{3}), c.pow(x, c.number(keel::i64{2}))}),
             c.number(Rational(keel::i64{3}, BigInt(2))));
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
     }
     // Two-factor reduction with binary Mul commutativity and IntLinearQ:
     // (1 + x)^-2 * (2 + x)^-2 -> rational + logs
     {
-        const Expr e = keel::cas::parseExpr(c, "(1 + x)^-2*(2 + x)^-2");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "(1 + x)^-2*(2 + x)^-2");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
     }
     // Equal-exponent two-factor rule (1 + x)^2 * (1 - x)^2 -> Int[(1 - x^2)^2, x]
     {
-        const Expr e = keel::cas::parseExpr(c, "(1 + x)^2*(1 - x)^2");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "(1 + x)^2*(1 - x)^2");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
     }
 }
@@ -649,11 +649,11 @@ TEST(RubiApply, PropertyR1aShapes)
                              c.mul({c.number(b), c.pow(x, c.number(keel::i64{2}))})}),
                       c.number(keel::i64{-2}));
         }
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null())
             << "shape=" << shape << " a=" << a << " b=" << b
             << " e=" << c.to_string(e).c_str();
-        const Expr back = keel::cas::parseExpr(c, c.to_string(F));
+        const Expr back = stem::cas::parseExpr(c, c.to_string(F));
         ASSERT_FALSE(back.is_null()) << c.to_string(F).c_str();
         ASSERT_EQ(back, F);
     }
@@ -667,40 +667,40 @@ TEST(RubiApply, R1bSubstWithAndMultiFactor)
 
     // 1.1.1.2 Reduction + Subst: 1/((1 + x)*(2 + x)^(1/2))
     {
-        const Expr e = keel::cas::parseExpr(c, "(1 + x)^-1*(2 + x)^(-1/2)");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "(1 + x)^-1*(2 + x)^(-1/2)");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
     }
     // 1.1.1.2 Subst with Sqrt[a + b*x]: 1/(sqrt(1 + x)*sqrt(3 + x))
     {
-        const Expr e = keel::cas::parseExpr(c, "(1 + x)^(-1/2)*(3 + x)^(-1/2)");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "(1 + x)^(-1/2)*(3 + x)^(-1/2)");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
     }
     // 1.1.1.2 Fractional power reduction + Subst: (1 + x)^(-3/2)*(3 + x)^(-1/2)
     {
-        const Expr e = keel::cas::parseExpr(c, "(1 + x)^(-3/2)*(3 + x)^(-1/2)");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "(1 + x)^(-3/2)*(3 + x)^(-1/2)");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
     }
     // 1.1.1.3 Three-factor linear binomial product: 1/((1 + x)*(2 + x)*(3 + x))
     {
         const Expr e =
-            keel::cas::parseExpr(c, "(1 + x)^-1*(2 + x)^-1*(3 + x)^-1");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+            stem::cas::parseExpr(c, "(1 + x)^-1*(2 + x)^-1*(3 + x)^-1");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
     }
     // 1.1.1.3 Positive powers with ExpandIntegrand: (1 + x)^2*(2 + x)*(3 + x)
     {
-        const Expr e = keel::cas::parseExpr(c, "(1 + x)^2*(2 + x)*(3 + x)");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "(1 + x)^2*(2 + x)*(3 + x)");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
     }
     // 1.1.1.4 Four-factor linear binomial product: 1/((1+x)*(2+x)*(3+x)*(4+x))
     {
-        const Expr e = keel::cas::parseExpr(
+        const Expr e = stem::cas::parseExpr(
             c, "(1 + x)^-1*(2 + x)^-1*(3 + x)^-1*(4 + x)^-1");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
     }
 }
@@ -713,50 +713,50 @@ TEST(RubiApply, R2GeneralBinomialsAndExpandIntegrand)
 
     // 1.1.2.2 (c*x)^m*(a + b*x^2)^p: x^3*(2 + 3*x^2)^(1/2)
     {
-        const Expr e = keel::cas::parseExpr(c, "x^3*(2 + 3*x^2)^(1/2)");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "x^3*(2 + 3*x^2)^(1/2)");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
     }
     // 1.1.2.2 1/(x*sqrt(1 + x^2)) -> -atanh((1 + x^2)^(-1/2))
     {
-        const Expr e = keel::cas::parseExpr(c, "x^-1*(1 + x^2)^(-1/2)");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "x^-1*(1 + x^2)^(-1/2)");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
     }
     // 1.1.2.3 (a + b*x^2)^p*(c + d*x^2)^q: 1/((1 + x^2)*(2 + x^2))
     {
-        const Expr e = keel::cas::parseExpr(c, "(1 + x^2)^-1*(2 + x^2)^-1");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "(1 + x^2)^-1*(2 + x^2)^-1");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
     }
     // 1.1.2.7 (c + d*x)^n*(a + b*x^2)^p: (1 + 2*x)/(1 + x^2)
     {
-        const Expr e = keel::cas::parseExpr(c, "(1 + 2*x)*(1 + x^2)^-1");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "(1 + 2*x)*(1 + x^2)^-1");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
     }
     // 1.1.2.10 P(x)*(a + b*x^2)^p via ExpandIntegrand: (1 + x + x^2)/(2 + 3*x^2)
     {
-        const Expr e = keel::cas::parseExpr(c, "(1 + x + x^2)*(2 + 3*x^2)^-1");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "(1 + x + x^2)*(2 + 3*x^2)^-1");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
     }
     // 1.1.3.1 1/(a - b*x^4) via With + Rt: 1/(1 - x^4)
     {
-        const Expr e = keel::cas::parseExpr(c, "(1 - x^4)^-1");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "(1 - x^4)^-1");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
     }
     // 1.1.3.2 x^2*sqrt(1 + x^3)
     {
-        const Expr e = keel::cas::parseExpr(c, "x^2*(1 + x^3)^(1/2)");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "x^2*(1 + x^3)^(1/2)");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
     }
     // 1.1.4.1 Improper binomial (a*x^j + b*x^n)^p: (x^2 + x^4)^(1/2)
     {
-        const Expr e = keel::cas::parseExpr(c, "(x^2 + x^4)^(1/2)");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, "(x^2 + x^4)^(1/2)");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
     }
 }
@@ -812,7 +812,7 @@ TEST(RubiApply, PropertyR1bR2Shapes)
                                     c.mul({c.number(b), c.pow(x, c.number(n))})}),
                              c.number(Rational(keel::i64{-1}, BigInt(2))))});
         }
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null())
             << "shape=" << shape << " e=" << c.to_string(e).c_str();
     }
@@ -842,8 +842,8 @@ TEST(RubiApply, R3Trinomials)
         "(1 + 2*x^2 + x^4)^-1",
     };
     for (const char *s : kCases) {
-        const Expr e = keel::cas::parseExpr(c, s);
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, s);
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null()) << "failed on R3 trinomial: " << s;
     }
 }
@@ -880,8 +880,8 @@ TEST(RubiApply, R4ExponentialsAndLogs)
         "x^-1*(1 + log(x))^(-1/2)",
     };
     for (const char *s : kCases) {
-        const Expr e = keel::cas::parseExpr(c, s);
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, s);
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null()) << "failed on R4 exp/log: " << s;
     }
 }
@@ -972,8 +972,8 @@ TEST(RubiApply, R5TrigInverseTrigHyperbolic)
         "x*atanh(x)",
     };
     for (const char *s : kCases) {
-        const Expr e = keel::cas::parseExpr(c, s);
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr e = stem::cas::parseExpr(c, s);
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null()) << "failed on R5 trig/hyperbolic: " << s;
     }
 }
@@ -1013,7 +1013,7 @@ TEST(RubiApply, PropertyR3R4R5Shapes)
             e = c.mul({x, c.func("cos", c.add({c.number(a),
                                                c.mul({c.number(b), x})}))});
         }
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null())
             << "shape=" << shape << " e=" << c.to_string(e).c_str();
     }
@@ -1028,10 +1028,10 @@ TEST(RubiApply, AssumptionsSymbolicParameters)
     {
         Ctx c;
         const Expr x = c.symbol("x");
-        c.assume("a", keel::cas::AssumeDomain::Positive);
-        c.assume("b", keel::cas::AssumeDomain::Positive);
-        const Expr e = keel::cas::parseExpr(c, "(a + b*x^2)^-1");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        c.assume("a", stem::cas::AssumeDomain::Positive);
+        c.assume("b", stem::cas::AssumeDomain::Positive);
+        const Expr e = stem::cas::parseExpr(c, "(a + b*x^2)^-1");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
         EXPECT_NE(c.to_string(F).find("atan"), std::string::npos)
             << c.to_string(F).c_str();
@@ -1042,10 +1042,10 @@ TEST(RubiApply, AssumptionsSymbolicParameters)
     {
         Ctx c;
         const Expr x = c.symbol("x");
-        c.assume("a", keel::cas::AssumeDomain::Positive);
-        c.assume("b", keel::cas::AssumeDomain::Negative);
-        const Expr e = keel::cas::parseExpr(c, "(a + b*x^2)^-1");
-        const Expr F = keel::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
+        c.assume("a", stem::cas::AssumeDomain::Positive);
+        c.assume("b", stem::cas::AssumeDomain::Negative);
+        const Expr e = stem::cas::parseExpr(c, "(a + b*x^2)^-1");
+        const Expr F = stem::cas::detail::expr_or_null(rubi_apply(c, t, e, x));
         ASSERT_FALSE(F.is_null());
         EXPECT_NE(c.to_string(F).find("atanh"), std::string::npos)
             << c.to_string(F).c_str();

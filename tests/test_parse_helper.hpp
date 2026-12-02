@@ -1,12 +1,12 @@
-// Test-only non-throwing parseExpr adapter over keel::cas::parse_expr.
+// Test-only non-throwing parseExpr adapter over stem::cas::parse_expr.
 #pragma once
 
 #include "gtest/gtest.h"
-#include "keel/cas/core/parser.h"
+#include "stem/cas/core/parser.h"
 #include "keel/core.h"
 #include "keel/string.h"
 
-namespace keel::cas {
+namespace stem::cas {
 
 inline Expr parseExpr(Ctx &c, keel::StringRef src)
 {
@@ -15,4 +15,4 @@ inline Expr parseExpr(Ctx &c, keel::StringRef src)
     return r.is_ok() ? r.value() : Expr{};
 }
 
-} // namespace keel::cas
+} // namespace stem::cas

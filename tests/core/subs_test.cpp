@@ -5,7 +5,7 @@
 //      substitutions, round-trips, commutation with print->parse;
 //   3. boundary: whole-tree match, atom targets, from == to.
 #include <keel/core.h>
-#include "keel/cas/core/expr.h"
+#include "stem/cas/core/expr.h"
 #include "test_parse_helper.hpp"
 
 #include <gtest/gtest.h>
@@ -18,11 +18,11 @@
 
 namespace {
 
-using keel::cas::Ctx;
-using keel::cas::Expr;
-using keel::cas::NodeKind;
-using keel::cas::parseExpr;
-using keel::cas::Rational;
+using stem::cas::Ctx;
+using stem::cas::Expr;
+using stem::cas::NodeKind;
+using stem::cas::parseExpr;
+using stem::cas::Rational;
 
 keel::u64 nextU64(keel::u64 &state)
 {
@@ -92,8 +92,8 @@ TEST(SubsProperty, NeutralityAndRoundTrip)
             keel::i64 num = static_cast<keel::i64>((r >> 16) % 9) - 4;
             if (num == 0)
                 num = 1;
-            return c.number(Rational(keel::cas::BigInt(num),
-                                     keel::cas::BigInt(3)));
+            return c.number(Rational(stem::cas::BigInt(num),
+                                     stem::cas::BigInt(3)));
         }
         const Expr a = randomExpr(depth - 1);
         switch ((r >> 4) % 5) {
@@ -132,8 +132,8 @@ TEST(SubsProperty, PrintParseSurvival)
         if (num == 0)
             num = 1; // no numeric-zero bases around negative powers
         const Expr e = c.add({c.mul({c.number(
-            Rational(keel::cas::BigInt(num),
-                     keel::cas::BigInt(3))),
+            Rational(stem::cas::BigInt(num),
+                     stem::cas::BigInt(3))),
             c.pow(x, c.number(keel::i64{2}))}),
             c.func("sin", x)});
         const Expr s = c.subs(e, x, c.number(keel::i64{7}));
