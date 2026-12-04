@@ -2,6 +2,12 @@
 
 Zero-STL, exception-free C++20 Computer Algebra System (CAS) library built on [`keel`](https://github.com/keelcpp/keel) and [`keel::bignum`](https://github.com/keelcpp/bignum).
 
+## SAST Tools
+
+[![PVS-Studio](https://img.shields.io/badge/PVS--Studio-SAST%20Verified-01a8e5?style=for-the-badge)](https://pvs-studio.com/pvs-studio/?utm_source=website&utm_medium=github&utm_campaign=open_source)
+
+[PVS-Studio](https://pvs-studio.com/pvs-studio/?utm_source=website&utm_medium=github&utm_campaign=open_source) - static code analyzer for Enterprise (C, C++, C#, Go, and Java) and Web (JS and TS) development.
+
 ## Capabilities
 
 - **Expression DAG & Canonicalization** (`stem/cas/core/expr.h`, `simplify.h`, `series.h`, `symsolve.h`): hash-consed immutable DAG, differentiation, substitution, Taylor/Laurent series, algebraic/trigonometric/logarithmic simplification, symbolic equation solver.
