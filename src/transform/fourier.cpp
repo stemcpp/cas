@@ -639,7 +639,7 @@ bool fourierRealTerm(Ctx &c, Expr term, Expr u, Expr v, keel::i32 expSign,
         keel::Array<Expr> expArgs;
         keel::i64 absPow = 0;
         bool hasSignU = false;
-        keel::i32 heavisideDir = 0; // +1 for heaviside(u), -1 for heaviside(-u)
+        keel::i64 heavisideDir = 0; // +1 for heaviside(u), -1 for heaviside(-u)
         bool okExpShape = true;
         for (const Expr &fac : varFacs) {
             if (c.kind(fac) == NodeKind::Func && c.func_name(fac) == "exp") {
@@ -712,13 +712,13 @@ bool fourierRealTerm(Ctx &c, Expr term, Expr u, Expr v, keel::i32 expSign,
                 if (hasSignU && absPow == 0) {
                     scaleResult(
                         c.zero(),
-                        c.div(c.mul({c.number(2 * expSign), v}), denom));
+                        c.div(c.mul({c.number(keel::i64{2} * expSign), v}), denom));
                     return true;
                 }
                 if (hasSignU && absPow == 1) {
                     // u * exp(-a * abs(u)): derivative of 2*a/(a^2 + v^2)
                     const Expr num =
-                        c.mul({c.number(4 * expSign), aVal, v});
+                        c.mul({c.number(keel::i64{4} * expSign), aVal, v});
                     scaleResult(c.zero(), c.div(num, c.pow(denom, two)));
                     return true;
                 }
