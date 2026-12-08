@@ -78,6 +78,10 @@ add_library(stem_cas STATIC
     src/transform/fourier.cpp
     src/transform/laplace.cpp
     src/transform/ztrans.cpp
+    src/toolbox/common.cpp
+    src/toolbox/syms_decl.cpp
+    src/toolbox/algebra_calc.cpp
+    src/toolbox/dsolve_driver.cpp
 )
 add_library(stem::cas ALIAS stem_cas)
 

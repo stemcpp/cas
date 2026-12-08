@@ -532,6 +532,61 @@ void dump_reference() {
     emitExpr("SYM_RSOLVE_FIB", simplify(c, fib.y));
 }
 
+void test_toolbox_helpers() {
+    using namespace stem::cas;
+    using namespace stem::cas::toolbox;
+    Ctx c;
+
+    // 1. VarDecl extractor and syms command parsing.
+    {
+        const keel::StringRef raw_args[] = {"a", "f(x,", "y)", "real"};
+        keel::Array<keel::String> names;
+        extract_syms_vardecl_names(keel::ArrayRef<keel::StringRef>(raw_args, 4), names);
+        CHECK(names.size() == 4);
+        CHECK(names[0] == "a");
+        CHECK(names[1] == "f");
+
+        bool cleared = false;
+        keel::Array<SymsBinding> bindings;
+        ToolboxStatus st;
+        CHECK(execute_syms_command(c, keel::ArrayRef<keel::StringRef>(raw_args, 4), cleared, bindings, st));
+        CHECK(!cleared);
+        CHECK(c.assumption(c.symbol("a")) == AssumeDomain::Real);
+    }
+
+    // 2. String dsolve driver and decoupled system.
+    {
+        const keel::StringRef ode_args[] = {"Dy = -5*y", "y(0)=1", "t"};
+        const DsolveDriverResult dr = solve_string_dsolve(c, keel::ArrayRef<keel::StringRef>(ode_args, 3));
+        CHECK(dr.handled && dr.ok && !dr.is_struct);
+        const Expr want = mustParse(c, "exp(-5*t)");
+        CHECK(simplify(c, c.add({dr.scalar_sol, c.neg(want)})) == c.zero());
+    }
+
+    // 3. Double-to-rational, exp-product integration, and N-D subscript indices.
+    {
+        ToolboxStatus st;
+        Expr q;
+        CHECK(double_to_sym_expr(c, 1.82e-10, q, st));
+        auto qv = c.eval_f64(q);
+        CHECK(qv.is_ok() && keel::abs(*qv - 1.82e-10) < 1e-22);
+
+        Expr int_res;
+        const Expr x = c.symbol("x");
+        CHECK(exp_product_integrate(c, mustParse(c, "exp(2*x)"), x, int_res));
+
+        const keel::usize s_dims[] = {2, 2, 2};
+        keel::Array<keel::Array<keel::usize>> d_idxs;
+        d_idxs.push_back(keel::Array<keel::usize>{keel::usize{1}});
+        d_idxs.push_back(keel::Array<keel::usize>{keel::usize{0}});
+        d_idxs.push_back(keel::Array<keel::usize>{keel::usize{0}});
+        keel::Array<keel::usize> lin;
+        keel::Array<keel::usize> od;
+        CHECK(build_nd_subscript_linear_indices(keel::ArrayRef<keel::usize>(s_dims, 3), d_idxs.as_ref(), lin, od));
+        CHECK(lin.size() == 1 && lin[0] == 1);
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -555,6 +610,7 @@ int main(int argc, char** argv) {
     test_simplify_and_integrate();
     test_ode_and_laplace();
     test_hardening_regressions();
+    test_toolbox_helpers();
 
     if (g_failed != 0) {
         keel::eprintln("test_cas: {} failure(s)", g_failed);
