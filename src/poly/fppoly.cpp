@@ -40,8 +40,7 @@ keel::u64 fpNext(keel::u64 &state)
 
 void FpPoly::check_same_field(const FpPoly &a, const FpPoly &b)
 {
-    (void)a;
-    (void)b;
+    keel::unused(a, b);
     KEEL_DEBUG_ASSERT((!a.has_p() || !b.has_p() || a.m_p == b.m_p) && "FpPoly field mismatch");
 }
 

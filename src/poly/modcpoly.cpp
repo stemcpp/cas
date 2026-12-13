@@ -19,8 +19,7 @@ const Rational R1()
 
 void ModCPoly::check_same_ring(const ModCPoly &a, const ModCPoly &b)
 {
-    (void)a;
-    (void)b;
+    keel::unused(a, b);
     KEEL_DEBUG_ASSERT((!a.has_ring() || !b.has_ring() || a.m_ring == b.m_ring) &&
            "ModCPoly operands from different rings");
 }

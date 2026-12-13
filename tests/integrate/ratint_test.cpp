@@ -471,7 +471,7 @@ TEST_F(RatIntTest, CubicResidueRootOfForms)
     if (provedCount <= total / 2)
         ADD_FAILURE() << "only " << provedCount << "/" << total << " proved; last reason: "
                       << lastReason;
-    (void)0;
+    keel::unused();
 }
 
 TEST_F(RatIntTest, TwoCubicResidueFactors)

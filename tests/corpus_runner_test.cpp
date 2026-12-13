@@ -329,8 +329,7 @@ TEST(CorpusReport, MeanLeafRatioAndCascadeOp)
 
 TEST(CorpusTask, RubiRoutingStatuses)
 {
-    const TaskOutcome proved = runTask(task("t1", "x", "x^7"));
-    (void)proved;
+    keel::discard(runTask(task("t1", "x", "x^7")));
     // op lives on the task; helper constructs without op, so build
     // the 4-column path through parseCorpusLine for the rubi route.
     CorpusTask t;

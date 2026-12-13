@@ -794,7 +794,7 @@ keel::Array<MPoly> mpolyDecomposeInVar(const MPoly &p, keel::usize varIdx,
     }
     for (MPoly &cPoly : coeffs)
         normalizeMPoly(cPoly, order);
-    (void)kVars;
+    keel::unused(kVars);
     return coeffs;
 }
 

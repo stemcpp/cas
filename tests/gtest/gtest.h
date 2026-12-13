@@ -305,7 +305,7 @@ template <typename A, typename B>
         else return ::testing::detail::Voidify{} &                                        \
                     ::testing::detail::FailMessage(__FILE__, __LINE__, "ASSERT_NEAR(" #a ", " #b ", " #tol ")")
 
-#define SUCCEED() ((void)0)
+#define SUCCEED() ::keel::unused()
 
 #define ADD_FAILURE()                                                                     \
     ::testing::detail::Voidify{} & ::testing::detail::FailMessage(__FILE__, __LINE__, "ADD_FAILURE()")

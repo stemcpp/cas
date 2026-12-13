@@ -91,7 +91,7 @@ FpPoly toFp(keel::ArrayRef<BigInt> a, keel::u64 p)
 
 keel::Array<BigInt> fromFp(const FpPoly &a, keel::u64 p)
 {
-    (void)p;
+    keel::unused(p);
     keel::Array<BigInt> out;
     for (keel::u64 c : a.coeffs())
         out.push_back(BigInt(c));
@@ -412,7 +412,7 @@ factor_primitive_integer(keel::ArrayRef<BigInt> fIn, Budget *budget)
         if (lcInv.is_negative())
             lcInv = lcInv + pk;
     }
-    (void)lcRem;
+    keel::unused(lcRem);
     keel::Array<BigInt> target = f.clone();
     bpMod(target, pk);
     for (BigInt &c : target)
