@@ -400,6 +400,148 @@ bool sym2poly_doubles(
     return true;
 }
 
+namespace {
+
+bool try_split_quadratic(
+    Ctx& c,
+    Expr fac,
+    FactorMode mode,
+    Expr& a_out,
+    Expr& f1_out,
+    Expr& f2_out
+)
+{
+    if (mode == FactorMode::Rational)
+        return false;
+    keel::Array<keel::String> syms;
+    collect_symbols_rec(c, fac, syms);
+    if (syms.size() != 1u)
+        return false;
+    const Expr var = c.symbol(syms[0].as_ref());
+    const PolyCoeffsResult cr = coeffs(c, fac, var);
+    if (cr.dense.size() != 3u)
+        return false; // cr.dense is [c0, c1, c2] ascending
+    const Expr c0 = cr.dense[0];
+    const Expr c1 = cr.dense[1];
+    const Expr c2 = cr.dense[2];
+    if (c.kind(c0) != NodeKind::Number || c.kind(c1) != NodeKind::Number || c.kind(c2) != NodeKind::Number)
+        return false;
+    const Rational a = c.number_value(c2);
+    const Rational b = c.number_value(c1);
+    const Rational cc = c.number_value(c0);
+    if (a.is_zero())
+        return false;
+    const Rational disc = b * b - Rational(keel::i64{4}) * a * cc;
+    if (disc.signum() > 0) {
+        const Expr s = c.func("sqrt", c.number(disc));
+        const Expr twoA = c.number(Rational(keel::i64{2}) * a);
+        const Expr negB = c.number(-b);
+        const Expr r1 = c.div(c.add({negB, s}), twoA);
+        const Expr r2 = c.div(c.add({negB, c.neg(s)}), twoA);
+        a_out = c.number(a);
+        f1_out = c.add({var, c.neg(r1)});
+        f2_out = c.add({var, c.neg(r2)});
+        return true;
+    }
+    if (disc.signum() < 0 && (mode == FactorMode::Complex || mode == FactorMode::Full)) {
+        const Expr s = c.mul({c.symbol("I"), c.func("sqrt", c.number(-disc))});
+        const Expr twoA = c.number(Rational(keel::i64{2}) * a);
+        const Expr negB = c.number(-b);
+        const Expr r1 = c.div(c.add({negB, s}), twoA);
+        const Expr r2 = c.div(c.add({negB, c.neg(s)}), twoA);
+        a_out = c.number(a);
+        f1_out = c.add({var, c.neg(r1)});
+        f2_out = c.add({var, c.neg(r2)});
+        return true;
+    }
+    return false;
+}
+
+} // namespace
+
+void factor_unpack(
+    Ctx& c,
+    Expr f,
+    keel::ArrayRef<Expr> vars,
+    FactorMode mode,
+    keel::Array<Expr>& factors_out,
+    keel::Array<keel::f64>* mults_out
+)
+{
+    factors_out.clear();
+    if (mults_out)
+        mults_out->clear();
+
+    if (vars.empty() && c.kind(f) == NodeKind::Number &&
+        c.number_value(f).den() == BigInt(keel::i64{1})) {
+        const BigInt& n = c.number_value(f).num();
+        const BigInt absN = n.abs();
+        if (absN > BigInt(keel::i64{1})) {
+            auto pf = BigInt::factorize(absN);
+            if (pf.is_ok()) {
+                if (n.is_negative()) {
+                    factors_out.push_back(c.number(keel::i64{-1}));
+                    if (mults_out)
+                        mults_out->push_back(1.0);
+                }
+                for (const auto& pe : pf.value()) {
+                    const Expr pExpr = c.number(Rational(pe.prime, BigInt(keel::i64{1})));
+                    if (!mults_out) {
+                        for (keel::i32 m = 0; m < pe.exponent; ++m)
+                            factors_out.push_back(pExpr);
+                    } else {
+                        factors_out.push_back(pExpr);
+                        mults_out->push_back(keel::as<keel::f64>(pe.exponent));
+                    }
+                }
+                return;
+            }
+        }
+    }
+
+    FactorMultiResult res = factor_multi(c, f, vars);
+    if (!res.is_proved()) {
+        factors_out.push_back(f);
+        if (mults_out)
+            mults_out->push_back(1.0);
+        return;
+    }
+
+    Rational content = res.content;
+    keel::Array<FactorMultiItem> expandedItems;
+    for (const auto& it : res.factors) {
+        Expr aLead, lin1, lin2;
+        if (try_split_quadratic(c, it.factor, mode, aLead, lin1, lin2)) {
+            if (c.kind(aLead) == NodeKind::Number) {
+                Rational aRat = c.number_value(aLead);
+                for (keel::i32 m = 0; m < it.multiplicity; ++m)
+                    content = content * aRat;
+            }
+            expandedItems.push_back({lin1, it.multiplicity});
+            expandedItems.push_back({lin2, it.multiplicity});
+        } else {
+            expandedItems.push_back(it);
+        }
+    }
+
+    if (content != Rational(keel::i64{1}) || expandedItems.empty()) {
+        factors_out.push_back(c.number(content));
+        if (mults_out)
+            mults_out->push_back(1.0);
+    }
+    if (!mults_out) {
+        for (const auto& it : expandedItems) {
+            for (keel::i32 m = 0; m < it.multiplicity; ++m)
+                factors_out.push_back(it.factor);
+        }
+    } else {
+        for (const auto& it : expandedItems) {
+            factors_out.push_back(it.factor);
+            mults_out->push_back(keel::as<keel::f64>(it.multiplicity));
+        }
+    }
+}
+
 void factor_unpack(
     Ctx& c,
     Expr f,
@@ -408,32 +550,7 @@ void factor_unpack(
     keel::Array<keel::f64>* mults_out
 )
 {
-    factors_out.clear();
-    if (mults_out)
-        mults_out->clear();
-    FactorMultiResult res = factor_multi(c, f, vars);
-    if (!res.is_proved()) {
-        factors_out.push_back(f);
-        if (mults_out)
-            mults_out->push_back(1.0);
-        return;
-    }
-    if (res.content != Rational(keel::i64{1}) || res.factors.empty()) {
-        factors_out.push_back(c.number(res.content));
-        if (mults_out)
-            mults_out->push_back(1.0);
-    }
-    if (!mults_out) {
-        for (const auto& it : res.factors) {
-            for (keel::i32 m = 0; m < it.multiplicity; ++m)
-                factors_out.push_back(it.factor);
-        }
-    } else {
-        for (const auto& it : res.factors) {
-            factors_out.push_back(it.factor);
-            mults_out->push_back(keel::as<keel::f64>(it.multiplicity));
-        }
-    }
+    factor_unpack(c, f, vars, FactorMode::Rational, factors_out, mults_out);
 }
 
 void numden_matrix(Ctx& c, const SymMatrix& m, SymMatrix& num_out, SymMatrix& den_out)

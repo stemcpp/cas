@@ -30,6 +30,22 @@ void extract_syms_vardecl_names(
     ToolboxStatus& err
 );
 
+enum class TriBool : keel::u8 {
+    False = 0,
+    True = 1,
+    Unknown = 2,
+};
+
+[[nodiscard]] TriBool expr_is_always_tri(Ctx& c, Expr e);
+[[nodiscard]] bool matrix_is_always_tri(
+    Ctx& c,
+    const SymMatrix& m,
+    TriBool unknown_policy,
+    bool error_on_unknown,
+    keel::MutArrayRef<keel::u8> col_major_out,
+    ToolboxStatus& err
+);
+
 [[nodiscard]] bool expr_is_always(Ctx& c, Expr e);
 void matrix_is_always(
     Ctx& c,
@@ -40,6 +56,13 @@ void matrix_is_always(
 [[nodiscard]] keel::String format_vectorized_function_source(
     Ctx& c,
     SymMatrix& m,
+    keel::ArrayRef<keel::String> param_names,
+    keel::ArrayRef<Expr> vec_from,
+    keel::ArrayRef<keel::String> vec_to
+);
+[[nodiscard]] keel::String format_vectorized_multi_function_source(
+    Ctx& c,
+    keel::MutArrayRef<SymMatrix> ms,
     keel::ArrayRef<keel::String> param_names,
     keel::ArrayRef<Expr> vec_from,
     keel::ArrayRef<keel::String> vec_to

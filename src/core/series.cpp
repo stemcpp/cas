@@ -1821,6 +1821,13 @@ LimitResult limitDepth(Ctx &c, Expr f, Expr var, Expr x0, Budget *budget,
             if (!s.coeffs.empty() && s.val < 0) {
                 out.status = CasStatus::Divergent;
                 out.pole_order = -s.val;
+                if (positiveT) {
+                    const keel::i32 sgn = exprSign(c, s.coeffs.front());
+                    if (sgn != 0) {
+                        out.value = (sgn < 0) ? c.neg(c.symbol("inf"))
+                                              : c.symbol("inf");
+                    }
+                }
                 out.reason.assign("pole at limit point");
                 return out;
             }

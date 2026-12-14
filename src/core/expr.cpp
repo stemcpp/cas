@@ -67,7 +67,8 @@ Ctx::Ctx(Allocator* alloc)
     , m_symbol_names(m_alloc)
     , m_func_names(m_alloc)
     , m_rootofs(m_alloc)
-    , m_assumptions(m_alloc) {}
+    , m_assumptions(m_alloc)
+    , m_bounds(m_alloc) {}
 
 Expr Ctx::number(keel::i64 v)
 {
@@ -615,6 +616,18 @@ void Ctx::print_prec(Expr e, keel::String &out, keel::i32 parentPrec) const
         break;
     }
     case NodeKind::Func: {
+        if (n.child_count == 1 && m_func_names[n.aux].as_ref() == "__vpa" &&
+            kind(child(e, 0)) == NodeKind::Symbol) {
+            const keel::StringRef s = symbol_name(child(e, 0));
+            const bool neg = !s.empty() && s[0] == '-';
+            const keel::i32 vpaPrec = neg ? 35 : 99;
+            if (vpaPrec < parentPrec)
+                out.push_back('(');
+            out.append(s);
+            if (vpaPrec < parentPrec)
+                out.push_back(')');
+            break;
+        }
         if (n.child_count == 2) {
             const keel::StringRef fn = m_func_names[n.aux].as_ref();
             keel::StringRef relOp;
@@ -1173,6 +1186,32 @@ Result<Rational> Ctx::eval_exact(
             if (name == "polylog" && n <= 0)
                 return evalPolylogNegIntExact(-n, xVal, out);
             return false;
+        }
+        if (child_count(e) == 3 && name == "laguerreL") {
+            Rational nVal, aVal, xVal;
+            if (!detail::eval_exact_into(*this, child(e, 0), vals, nVal) ||
+                !detail::eval_exact_into(*this, child(e, 1), vals, aVal) ||
+                !detail::eval_exact_into(*this, child(e, 2), vals, xVal) ||
+                nVal.den() != BigInt(1)) {
+                return false;
+            }
+            keel::i64 n = 0;
+            if (!detail::fits_i64_into(nVal.num(), n) || n < 0 || n > 64)
+                return false;
+            const Rational unitRat(keel::i64{1});
+            if (n == 0) { out = unitRat; return true; }
+            if (n == 1) { out = unitRat + aVal - xVal; return true; }
+            Rational lPrev = unitRat, lCur = unitRat + aVal - xVal;
+            for (keel::i64 k = 1; k < n; ++k) {
+                const Rational lNext =
+                    ((Rational(2 * k + 1) + aVal - xVal) * lCur -
+                     (Rational(k) + aVal) * lPrev) /
+                    Rational(k + 1);
+                lPrev = lCur;
+                lCur = lNext;
+            }
+            out = lCur;
+            return true;
         }
         if (child_count(e) != 1)
             return false;
@@ -2511,6 +2550,126 @@ bool evalZetaDouble(keel::f64 s, keel::f64 &out)
     return keel::is_finite(out);
 }
 
+bool evalZetaDerivDouble(keel::i32 derivOrder, keel::f64 s, keel::f64 &out)
+{
+    if (derivOrder < 0 || derivOrder > 12 || !keel::is_finite(s) || s == 1.0)
+        return false;
+    if (derivOrder == 0)
+        return evalZetaDouble(s, out);
+    if (s < 0.5) {
+        if (derivOrder != 1)
+            return false;
+        keel::f64 zComp = 0.0, zpComp = 0.0, psi = 0.0;
+        if (!evalZetaDouble(1.0 - s, zComp) ||
+            !evalZetaDerivDouble(1, 1.0 - s, zpComp) ||
+            !evalDigammaDouble(1.0 - s, psi)) {
+            return false;
+        }
+        const keel::f64 chi =
+            keel::pow(2.0, s) * keel::pow(kPiDouble, s - 1.0) *
+            keel::sin(0.5 * kPiDouble * s) * keel::tgamma(1.0 - s);
+        const keel::f64 sinHalfPiS = keel::sin(0.5 * kPiDouble * s);
+        if (keel::abs(sinHalfPiS) < 1e-14)
+            return false;
+        const keel::f64 logChiDeriv =
+            keel::log(2.0 * kPiDouble) +
+            0.5 * kPiDouble * (keel::cos(0.5 * kPiDouble * s) / sinHalfPiS) -
+            psi;
+        out = chi * (logChiDeriv * zComp - zpComp);
+        return keel::is_finite(out);
+    }
+
+    static constexpr keel::f64 kB2kOverFact[8] = {
+        (1.0 / 6.0) / 2.0,
+        (-1.0 / 30.0) / 24.0,
+        (1.0 / 42.0) / 720.0,
+        (-1.0 / 30.0) / 40320.0,
+        (5.0 / 66.0) / 3628800.0,
+        (-691.0 / 2730.0) / 479001600.0,
+        (7.0 / 6.0) / 87178291200.0,
+        (-3617.0 / 510.0) / 20922789888000.0};
+
+    constexpr keel::i32 N = 16;
+    const keel::f64 nD = keel::as<keel::f64>(N);
+    const keel::f64 lnN = keel::log(nD);
+    const keel::f64 negLnN = -lnN;
+
+    keel::f64 sum = 0.0;
+    for (keel::i32 k = 2; k < N; ++k) {
+        const keel::f64 negLnK = -keel::log(keel::as<keel::f64>(k));
+        sum += keel::pow(negLnK, derivOrder) * keel::pow(keel::as<keel::f64>(k), -s);
+    }
+
+    const keel::f64 nPowNegS = keel::pow(nD, -s);
+    const keel::f64 sm1 = s - 1.0;
+
+    keel::f64 negLnNPows[16]{};
+    negLnNPows[0] = 1.0;
+    for (keel::i32 i = 1; i <= derivOrder; ++i)
+        negLnNPows[i] = negLnNPows[i - 1] * negLnN;
+
+    keel::f64 invSm1Deriv[16]{};
+    invSm1Deriv[0] = 1.0 / sm1;
+    for (keel::i32 r = 1; r <= derivOrder; ++r)
+        invSm1Deriv[r] = invSm1Deriv[r - 1] * (-keel::as<keel::f64>(r) / sm1);
+
+    keel::f64 binom[16]{};
+    binom[0] = 1.0;
+    for (keel::i32 r = 1; r <= derivOrder; ++r)
+        binom[r] = binom[r - 1] * keel::as<keel::f64>(derivOrder - r + 1) / keel::as<keel::f64>(r);
+
+    keel::f64 intTerm = 0.0;
+    for (keel::i32 r = 0; r <= derivOrder; ++r)
+        intTerm += binom[r] * negLnNPows[derivOrder - r] * invSm1Deriv[r];
+    sum += (nD * nPowNegS) * intTerm;
+    sum += 0.5 * negLnNPows[derivOrder] * nPowNegS;
+
+    keel::f64 poly[16]{};
+    poly[0] = 0.0;
+    poly[1] = 1.0;
+    keel::i32 deg = 1;
+    keel::f64 nBase = nPowNegS / nD;
+    const keel::f64 invN2 = 1.0 / (nD * nD);
+
+    for (keel::i32 j = 1; j <= 8; ++j) {
+        if (j > 1) {
+            const keel::i32 c1 = 2 * j - 3;
+            const keel::i32 c2 = 2 * j - 2;
+            for (keel::i32 d = deg + 1; d >= 1; --d)
+                poly[d] = poly[d - 1] + keel::as<keel::f64>(c1) * poly[d];
+            poly[0] *= keel::as<keel::f64>(c1);
+            ++deg;
+            for (keel::i32 d = deg + 1; d >= 1; --d)
+                poly[d] = poly[d - 1] + keel::as<keel::f64>(c2) * poly[d];
+            poly[0] *= keel::as<keel::f64>(c2);
+            ++deg;
+            nBase *= invN2;
+        }
+        keel::f64 dpoly[16]{};
+        for (keel::i32 i = 0; i <= deg; ++i) dpoly[i] = poly[i];
+        keel::i32 curDeg = deg;
+        keel::f64 termSum = 0.0;
+        const keel::i32 maxR = keel::min(derivOrder, deg);
+        for (keel::i32 r = 0; r <= maxR; ++r) {
+            keel::f64 pv = 0.0;
+            for (keel::i32 i = curDeg; i >= 0; --i)
+                pv = pv * s + dpoly[i];
+            termSum += binom[r] * pv * negLnNPows[derivOrder - r];
+            for (keel::i32 i = 0; i < curDeg; ++i)
+                dpoly[i] = keel::as<keel::f64>(i + 1) * dpoly[i + 1];
+            dpoly[curDeg] = 0.0;
+            --curDeg;
+        }
+        const keel::f64 contrib = kB2kOverFact[j - 1] * termSum * nBase;
+        sum += contrib;
+        if (j >= 3 && keel::abs(contrib) <= 1e-16 * keel::abs(sum))
+            break;
+    }
+
+    out = sum;
+    return keel::is_finite(out);
+}
+
 bool evalDirichletEtaDouble(keel::f64 s, keel::f64 &out)
 {
     if (!keel::is_finite(s))
@@ -3007,6 +3166,43 @@ bool evalDoubleRec(
             }
             break;
         }
+        if (c.child_count(e) == 3 && fn == "laguerreL") {
+            keel::f64 nVal = 0.0, aVal = 0.0, xVal = 0.0;
+            if (!evalDoubleRec(c, c.child(e, 0), vals, memo, nVal) ||
+                !evalDoubleRec(c, c.child(e, 1), vals, memo, aVal) ||
+                !evalDoubleRec(c, c.child(e, 2), vals, memo, xVal) ||
+                keel::floor(nVal) != nVal || nVal < 0.0 || nVal > 200.0) {
+                return false;
+            }
+            const keel::i32 n = keel::as<keel::i32>(nVal);
+            if (n == 0) {
+                res = 1.0;
+            } else if (n == 1) {
+                res = 1.0 + aVal - xVal;
+            } else {
+                keel::f64 lPrev = 1.0, lCur = 1.0 + aVal - xVal;
+                for (keel::i32 k = 1; k < n; ++k) {
+                    const keel::f64 lNext =
+                        ((2.0 * k + 1.0 + aVal - xVal) * lCur - (k + aVal) * lPrev) / (k + 1.0);
+                    lPrev = lCur;
+                    lCur = lNext;
+                }
+                res = lCur;
+            }
+            if (!keel::is_finite(res)) return false;
+            break;
+        }
+        if (c.child_count(e) == 2 && fn == "zeta") {
+            keel::f64 nVal = 0.0, sVal = 0.0;
+            if (!evalDoubleRec(c, c.child(e, 0), vals, memo, nVal) ||
+                !evalDoubleRec(c, c.child(e, 1), vals, memo, sVal) ||
+                keel::floor(nVal) != nVal || nVal < 0.0 || nVal > 12.0) {
+                return false;
+            }
+            if (!evalZetaDerivDouble(keel::as<keel::i32>(nVal), sVal, res))
+                return false;
+            break;
+        }
         if (c.child_count(e) == 2) {
             keel::f64 a0 = 0.0, a1 = 0.0;
             if (!evalDoubleRec(c, c.child(e, 0), vals, memo, a0) ||
@@ -3077,6 +3273,14 @@ bool evalDoubleRec(
             }
             if (!keel::is_finite(res))
                 return false;
+            break;
+        }
+        if (c.child_count(e) == 1 && fn == "__vpa" &&
+            c.kind(c.child(e, 0)) == NodeKind::Symbol) {
+            auto pr = keel::parse_f64(c.symbol_name(c.child(e, 0)));
+            if (!pr.is_ok()) return false;
+            res = *pr;
+            if (!keel::is_finite(res)) return false;
             break;
         }
         if (c.child_count(e) != 1)
@@ -3297,6 +3501,28 @@ Expr Ctx::expand(Expr e)
         for (keel::usize i = 0; i < child_count(e); ++i)
             args.push_back(expand(child(e, i)));
         const keel::StringRef fn = func_name(e);
+        if (args.size() == 3 && fn == "laguerreL" &&
+            kind(args[0]) == NodeKind::Number) {
+            const Rational &rn = number_value(args[0]);
+            keel::i64 n = 0;
+            if (rn.den() == BigInt(1) && detail::fits_i64_into(rn.num(), n) &&
+                n >= 0 && n <= 64) {
+                const Expr aArg = args[1];
+                const Expr xArg = args[2];
+                if (n == 0) return one();
+                if (n == 1) return expand(add({one(), aArg, neg(xArg)}));
+                Expr lPrev = one(), lCur = expand(add({one(), aArg, neg(xArg)}));
+                for (keel::i64 k = 1; k < n; ++k) {
+                    const Expr lNext = expand(mul({
+                        number(Rational(1, BigInt(k + 1))),
+                        add({mul({add({number(2 * k + 1), aArg, neg(xArg)}), lCur}),
+                             neg(mul({add({number(k), aArg}), lPrev}))})}));
+                    lPrev = lCur;
+                    lCur = lNext;
+                }
+                return lCur;
+            }
+        }
         if (args.size() == 2 && kind(args[0]) == NodeKind::Number) {
             const Rational &rn = number_value(args[0]);
             keel::i64 n = 0;
@@ -3817,10 +4043,12 @@ keel::usize Ctx::expr_cost(Expr e) const
 
 void Ctx::assume(keel::StringRef name, AssumeDomain dom)
 {
-    if (dom == AssumeDomain::Any)
+    if (dom == AssumeDomain::Any) {
         m_assumptions.remove(name);
-    else
+        m_bounds.remove(name);
+    } else {
         m_assumptions.put(keel::String::from(name), dom);
+    }
 }
 
 void Ctx::assume(Expr sym, AssumeDomain dom)
@@ -3828,6 +4056,43 @@ void Ctx::assume(Expr sym, AssumeDomain dom)
     KEEL_DEBUG_ASSERT(!sym.is_null() && kind(sym) == NodeKind::Symbol);
     if (!sym.is_null() && kind(sym) == NodeKind::Symbol)
         assume(symbol_name(sym), dom);
+}
+
+void Ctx::assume_bound(keel::StringRef name, bool is_lower, keel::f64 val, bool strict)
+{
+    BoundAssumption ba{};
+    if (const BoundAssumption *hit = m_bounds.get(name))
+        ba = *hit;
+    if (is_lower) {
+        ba.has_lo = true;
+        ba.lo = val;
+        ba.lo_strict = strict;
+    } else {
+        ba.has_hi = true;
+        ba.hi = val;
+        ba.hi_strict = strict;
+    }
+    m_bounds.put(keel::String::from(name), ba);
+    if (assumption(name) == AssumeDomain::Any)
+        m_assumptions.put(keel::String::from(name), AssumeDomain::Real);
+}
+
+bool Ctx::has_bound(keel::StringRef name) const
+{
+    return m_bounds.get(name) != nullptr;
+}
+
+BoundAssumption Ctx::bound(keel::StringRef name) const
+{
+    if (const BoundAssumption *hit = m_bounds.get(name))
+        return *hit;
+    return BoundAssumption{};
+}
+
+void Ctx::clear_assumption(keel::StringRef name)
+{
+    m_assumptions.remove(name);
+    m_bounds.remove(name);
 }
 
 AssumeDomain Ctx::assumption(keel::StringRef name) const
@@ -3848,6 +4113,7 @@ AssumeDomain Ctx::assumption(Expr sym) const
 void Ctx::clear_assumptions()
 {
     m_assumptions.clear();
+    m_bounds.clear();
 }
 
 bool Ctx::is_assumed_positive(Expr e) const
@@ -3859,6 +4125,10 @@ bool Ctx::is_assumed_positive(Expr e) const
         return number_value(e).signum() > 0;
     case NodeKind::Symbol: {
         const keel::StringRef nm = symbol_name(e);
+        if (const BoundAssumption *ba = m_bounds.get(nm)) {
+            if (ba->has_lo && (ba->lo > 0.0 || (ba->lo == 0.0 && ba->lo_strict)))
+                return true;
+        }
         const AssumeDomain dom = assumption(nm);
         if (dom != AssumeDomain::Any)
             return dom == AssumeDomain::Positive;
@@ -3934,8 +4204,14 @@ bool Ctx::is_assumed_negative(Expr e) const
     switch (kind(e)) {
     case NodeKind::Number:
         return number_value(e).signum() < 0;
-    case NodeKind::Symbol:
-        return assumption(symbol_name(e)) == AssumeDomain::Negative;
+    case NodeKind::Symbol: {
+        const keel::StringRef nm = symbol_name(e);
+        if (const BoundAssumption *ba = m_bounds.get(nm)) {
+            if (ba->has_hi && (ba->hi < 0.0 || (ba->hi == 0.0 && ba->hi_strict)))
+                return true;
+        }
+        return assumption(nm) == AssumeDomain::Negative;
+    }
     case NodeKind::RootOf:
         return false;
     case NodeKind::Pow: {
@@ -3999,7 +4275,12 @@ bool Ctx::is_assumed_non_negative(Expr e) const
     case NodeKind::Number:
         return number_value(e).signum() >= 0;
     case NodeKind::Symbol: {
-        const AssumeDomain dom = assumption(symbol_name(e));
+        const keel::StringRef nm = symbol_name(e);
+        if (const BoundAssumption *ba = m_bounds.get(nm)) {
+            if (ba->has_lo && ba->lo >= 0.0)
+                return true;
+        }
+        const AssumeDomain dom = assumption(nm);
         return dom == AssumeDomain::NonNegative || dom == AssumeDomain::Positive;
     }
     case NodeKind::RootOf:
@@ -4064,8 +4345,8 @@ bool Ctx::is_assumed_real(Expr e) const
         return true;
     case NodeKind::Symbol: {
         const keel::StringRef nm = symbol_name(e);
-        return assumption(nm) != AssumeDomain::Any || nm == "pi" ||
-               nm == "e" || nm == "E" || nm == "euler_gamma" ||
+        return assumption(nm) != AssumeDomain::Any || m_bounds.get(nm) != nullptr ||
+               nm == "pi" || nm == "e" || nm == "E" || nm == "euler_gamma" ||
                nm == "EulerGamma";
     }
     case NodeKind::RootOf:
@@ -4143,6 +4424,16 @@ bool Ctx::is_assumed_integer(Expr e) const
     }
     }
     return false;
+}
+
+bool eval_zeta_double(keel::f64 s, keel::f64 &out)
+{
+    return evalZetaDouble(s, out);
+}
+
+bool eval_zeta_deriv_double(keel::i32 n, keel::f64 s, keel::f64 &out)
+{
+    return evalZetaDerivDouble(n, s, out);
 }
 
 } // namespace stem::cas

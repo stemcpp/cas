@@ -2757,6 +2757,8 @@ void collectSymbols(const Ctx &c, Expr e, keel::Array<Expr> &syms)
 {
     if (e.is_null())
         return;
+    if (c.kind(e) == NodeKind::Func && c.func_name(e) == "__vpa")
+        return;
     if (c.kind(e) == NodeKind::Symbol) {
         if (keel::find(syms.begin(), syms.end(), e) == syms.end())
             syms.push_back(e);
@@ -3317,6 +3319,11 @@ Expr collect(Ctx &c, Expr e, Expr var)
 
 Expr partfrac(Ctx &c, Expr e, Expr var, Budget *budget)
 {
+    return partfrac(c, e, var, 0, budget);
+}
+
+Expr partfrac(Ctx &c, Expr e, Expr var, i32 factor_mode, Budget *budget)
+{
     if (e.is_null() || var.is_null())
         return e;
 
@@ -3402,6 +3409,30 @@ Expr partfrac(Ctx &c, Expr e, Expr var, Budget *budget)
         const Expr baseExpr = to_expr(c, groups[i].P, var);
         for (keel::usize pi = padicNumerators.size(); pi-- > 0;) {
             const auto *it = &padicNumerators[pi];
+            if (factor_mode > 0 && it->first == 1 && groups[i].P.deg() == 2) {
+                const Rational p = groups[i].P.coeff(1);
+                const Rational q = groups[i].P.coeff(0);
+                const Rational disc = p * p - Rational(4) * q;
+                if (disc.signum() > 0 || (factor_mode >= 2 && disc.signum() != 0)) {
+                    const Expr s = (disc.signum() > 0)
+                                       ? c.func("sqrt", c.number(disc))
+                                       : c.mul({c.symbol("I"), c.func("sqrt", c.number(-disc))});
+                    const Expr half = c.number(Rational(1, 2));
+                    const Expr r1 = c.mul({half, c.add({c.number(-p), s})});
+                    const Expr r2 = c.mul({half, c.add({c.number(-p), c.neg(s)})});
+                    const Expr A = (it->second.deg() >= 1) ? c.number(it->second.coeff(1)) : c.zero();
+                    const Expr B = c.number(it->second.coeff(0));
+                    const Expr n1 = simplify(c, c.div(c.add({c.mul({A, r1}), B}),
+                                                       c.add({r1, c.neg(r2)})),
+                                             budget);
+                    const Expr n2 = simplify(c, c.div(c.add({c.mul({A, r2}), B}),
+                                                       c.add({r2, c.neg(r1)})),
+                                             budget);
+                    pfTerms.push_back(c.div(n1, c.add({var, c.neg(r1)})));
+                    pfTerms.push_back(c.div(n2, c.add({var, c.neg(r2)})));
+                    continue;
+                }
+            }
             const Expr numExpr = to_expr(c, it->second, var);
             const Expr denPow = c.pow(
                 baseExpr, c.number(-keel::as<keel::i64>(it->first)));

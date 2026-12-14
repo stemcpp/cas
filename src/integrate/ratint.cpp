@@ -4753,6 +4753,152 @@ bool tryEulerGammaBetaDefiniteIntegral(Ctx &c, Expr f, Expr var, Expr a, Expr b,
     return true;
 }
 
+bool containsDirac(const Ctx &c, Expr e) noexcept
+{
+    if (e.is_null())
+        return false;
+    if (c.kind(e) == NodeKind::Func && c.func_name(e) == "dirac")
+        return true;
+    for (keel::usize i = 0; i < c.child_count(e); ++i) {
+        if (containsDirac(c, c.child(e, i)))
+            return true;
+    }
+    return false;
+}
+
+bool tryIntegrateDiracDefinite(
+    Ctx &c,
+    Expr f,
+    Expr var,
+    Expr a,
+    Expr b,
+    bool hasNumA,
+    keel::f64 aVal,
+    bool hasNumB,
+    keel::f64 bVal,
+    Budget *budget,
+    DefiniteIntegral &out
+)
+{
+    if (!containsDirac(c, f))
+        return false;
+    if (!hasNumA || !hasNumB)
+        return false;
+
+    const Expr expF = c.expand(f);
+    keel::Array<Expr> addTerms;
+    if (c.kind(expF) == NodeKind::Add) {
+        for (keel::usize i = 0; i < c.child_count(expF); ++i)
+            addTerms.push_back(c.child(expF, i));
+    } else {
+        addTerms.push_back(expF);
+    }
+
+    const keel::f64 lo = keel::min(aVal, bVal);
+    const keel::f64 hi = keel::max(aVal, bVal);
+    const keel::i32 dirSign = (bVal >= aVal) ? 1 : -1;
+
+    Expr total = c.zero();
+    keel::Array<Expr> nonDiracTerms;
+
+    for (Expr term : addTerms) {
+        if (!containsDirac(c, term)) {
+            nonDiracTerms.push_back(term);
+            continue;
+        }
+        Expr diracNode;
+        keel::Array<Expr> otherFactors;
+        if (c.kind(term) == NodeKind::Func && c.func_name(term) == "dirac") {
+            diracNode = term;
+        } else if (c.kind(term) == NodeKind::Mul) {
+            for (keel::usize i = 0; i < c.child_count(term); ++i) {
+                const Expr ch = c.child(term, i);
+                if (c.kind(ch) == NodeKind::Func && c.func_name(ch) == "dirac" &&
+                    diracNode.is_null()) {
+                    diracNode = ch;
+                } else {
+                    otherFactors.push_back(ch);
+                }
+            }
+        }
+        if (diracNode.is_null())
+            return false;
+
+        keel::i64 derivOrder = 0;
+        Expr arg;
+        if (c.child_count(diracNode) == 1) {
+            arg = c.child(diracNode, 0);
+        } else if (c.child_count(diracNode) == 2) {
+            keel::f64 kVal = 0.0;
+            if (!detail::eval_f64_into(c, c.child(diracNode, 0), {}, kVal) ||
+                keel::floor(kVal) != kVal || kVal < 0.0 || kVal > 8.0) {
+                return false;
+            }
+            derivOrder = keel::as<keel::i64>(kVal);
+            arg = c.child(diracNode, 1);
+        } else {
+            return false;
+        }
+
+        const PolyCoeffsResult cr = coeffs(c, arg, var);
+        if (cr.dense.size() != 2u)
+            return false;
+        const Expr c0 = cr.dense[0];
+        const Expr c1 = cr.dense[1];
+        if (c.is_zero(c1))
+            return false;
+
+        const Expr x0 = simplify(c, c.neg(c.div(c0, c1)), budget);
+        keel::f64 x0Val = 0.0;
+        if (!detail::eval_f64_into(c, x0, {}, x0Val))
+            return false;
+
+        if (x0Val < lo - 1e-13 || x0Val > hi + 1e-13)
+            continue;
+
+        const bool atBoundary =
+            (keel::abs(x0Val - lo) <= 1e-13 || keel::abs(x0Val - hi) <= 1e-13);
+        if (atBoundary && derivOrder > 0)
+            continue;
+
+        Expr g = otherFactors.empty()
+                     ? c.one()
+                     : (otherFactors.size() == 1 ? otherFactors[0] : c.mul(otherFactors));
+        for (keel::i64 d = 0; d < derivOrder; ++d)
+            g = c.diff(g, var);
+        if (g.is_null())
+            return false;
+
+        const Expr gkAtX0 = simplify(c, c.subs(g, var, x0), budget);
+        keel::f64 c1Num = 0.0;
+        if (!detail::eval_f64_into(c, c1, {}, c1Num) || c1Num == 0.0)
+            return false;
+        const Expr absC1 = (c1Num >= 0.0) ? c1 : c.neg(c1);
+        Expr scale = c.div(c.one(), absC1);
+        for (keel::i64 d = 0; d < derivOrder; ++d)
+            scale = c.div(scale, c.neg(c1));
+        if (dirSign < 0)
+            scale = c.neg(scale);
+        if (atBoundary)
+            scale = c.mul({c.number(Rational(1, 2)), scale});
+        total = c.add({total, c.mul({scale, gkAtX0})});
+    }
+
+    if (!nonDiracTerms.empty()) {
+        const Expr remExpr = nonDiracTerms.size() == 1
+                                 ? nonDiracTerms[0]
+                                 : c.add(nonDiracTerms);
+        const DefiniteIntegral remRes = definite_integrate(c, remExpr, var, a, b, budget);
+        if (!remRes.is_proved())
+            return false;
+        total = c.add({total, remRes.value});
+    }
+
+    out.status = CasStatus::Proved;
+    out.value = simplify(c, total, budget);
+    return true;
+}
+
 } // namespace
 
 DefiniteIntegral definite_integrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
@@ -4789,6 +4935,9 @@ DefiniteIntegral definite_integrate(Ctx &c, Expr f, Expr var, Expr a, Expr b,
     } else {
         hasNumB = detail::eval_f64_into(c, b, {}, bVal);
     }
+
+    if (tryIntegrateDiracDefinite(c, f, var, a, b, hasNumA, aVal, hasNumB, bVal, budget, out))
+        return out;
 
     // 1. Interior pole guard on (min(a,b), max(a,b)).
     if (hasNumA && hasNumB) {

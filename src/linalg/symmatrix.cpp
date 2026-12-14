@@ -3575,4 +3575,102 @@ GeodesicResult geodesic_equations(Ctx &c, const SymMatrix &metric,
     return out;
 }
 
+SymMatrix sym_diag(Ctx &c, const SymMatrix &a, i64 k)
+{
+    const usize r = a.rows();
+    const usize col = a.cols();
+    if (r == 0 || col == 0)
+        return SymMatrix(0, 0, c.zero());
+    if (r == 1 || col == 1) {
+        const usize n = (r == 1) ? col : r;
+        const usize absK = keel::as<usize>(k < 0 ? -k : k);
+        const usize sz = n + absK;
+        SymMatrix out(sz, sz, c.zero());
+        for (usize i = 0; i < n; ++i) {
+            const Expr val = (r == 1) ? a(0, i) : a(i, 0);
+            const usize rr = (k >= 0) ? i : (i + absK);
+            const usize cc = (k >= 0) ? (i + absK) : i;
+            out(rr, cc) = val;
+        }
+        return out;
+    }
+    const i64 rowOff = (k < 0) ? -k : 0;
+    const i64 colOff = (k > 0) ? k : 0;
+    if (keel::as<usize>(rowOff) >= r || keel::as<usize>(colOff) >= col)
+        return SymMatrix(0, 1, c.zero());
+    const usize diagLen = keel::min(r - keel::as<usize>(rowOff), col - keel::as<usize>(colOff));
+    SymMatrix out(diagLen, 1, c.zero());
+    for (usize i = 0; i < diagLen; ++i)
+        out(i, 0) = a(keel::as<usize>(rowOff) + i, keel::as<usize>(colOff) + i);
+    return out;
+}
+
+SymMatrix sym_sum(Ctx &c, const SymMatrix &a, i32 dim)
+{
+    const usize r = a.rows();
+    const usize col = a.cols();
+    if (r == 0 || col == 0)
+        return SymMatrix(1, 1, c.zero());
+    i32 effDim = dim;
+    if (effDim == 0)
+        effDim = (r == 1) ? 2 : 1;
+    if (effDim == 1) {
+        SymMatrix out(1, col, c.zero());
+        for (usize cc = 0; cc < col; ++cc) {
+            Array<Expr> terms;
+            terms.reserve(r);
+            for (usize rr = 0; rr < r; ++rr)
+                terms.push_back(a(rr, cc));
+            out(0, cc) = c.add(terms);
+        }
+        return out;
+    }
+    if (effDim == 2) {
+        SymMatrix out(r, 1, c.zero());
+        for (usize rr = 0; rr < r; ++rr) {
+            Array<Expr> terms;
+            terms.reserve(col);
+            for (usize cc = 0; cc < col; ++cc)
+                terms.push_back(a(rr, cc));
+            out(rr, 0) = c.add(terms);
+        }
+        return out;
+    }
+    return a.clone();
+}
+
+SymMatrix sym_prod(Ctx &c, const SymMatrix &a, i32 dim)
+{
+    const usize r = a.rows();
+    const usize col = a.cols();
+    if (r == 0 || col == 0)
+        return SymMatrix(1, 1, c.one());
+    i32 effDim = dim;
+    if (effDim == 0)
+        effDim = (r == 1) ? 2 : 1;
+    if (effDim == 1) {
+        SymMatrix out(1, col, c.one());
+        for (usize cc = 0; cc < col; ++cc) {
+            Array<Expr> factors;
+            factors.reserve(r);
+            for (usize rr = 0; rr < r; ++rr)
+                factors.push_back(a(rr, cc));
+            out(0, cc) = c.mul(factors);
+        }
+        return out;
+    }
+    if (effDim == 2) {
+        SymMatrix out(r, 1, c.one());
+        for (usize rr = 0; rr < r; ++rr) {
+            Array<Expr> factors;
+            factors.reserve(col);
+            for (usize cc = 0; cc < col; ++cc)
+                factors.push_back(a(rr, cc));
+            out(rr, 0) = c.mul(factors);
+        }
+        return out;
+    }
+    return a.clone();
+}
+
 } // namespace stem::cas

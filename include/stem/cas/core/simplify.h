@@ -43,6 +43,7 @@ struct PolyCoeffsResult {
 [[nodiscard]] PolyCoeffsResult coeffs(Ctx& c, Expr e, Expr var);
 [[nodiscard]] Expr collect(Ctx& c, Expr e, Expr var);
 [[nodiscard]] Expr partfrac(Ctx& c, Expr e, Expr var, Budget* budget = nullptr);
+[[nodiscard]] Expr partfrac(Ctx& c, Expr e, Expr var, i32 factor_mode, Budget* budget = nullptr);
 
 [[nodiscard]] String to_latex(const Ctx& c, Expr e, Allocator* alloc = nullptr);
 [[nodiscard]] String to_c_code(const Ctx& c, Expr e, Allocator* alloc = nullptr);

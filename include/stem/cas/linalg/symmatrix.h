@@ -893,4 +893,8 @@ struct GeodesicResult {
     Budget* budget = nullptr
 );
 
+[[nodiscard]] SymMatrix sym_diag(Ctx& c, const SymMatrix& a, i64 k = 0);
+[[nodiscard]] SymMatrix sym_sum(Ctx& c, const SymMatrix& a, i32 dim = 0);
+[[nodiscard]] SymMatrix sym_prod(Ctx& c, const SymMatrix& a, i32 dim = 0);
+
 } // namespace stem::cas

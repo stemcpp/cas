@@ -35,6 +35,14 @@ void sort_and_truncate_symvars(keel::Array<keel::String>& names, keel::usize max
 [[nodiscard]] bool eval_complex_expr_rec(const Ctx& c, Expr e, keel::c64& out) noexcept;
 [[nodiscard]] bool double_to_rational(keel::f64 v, Rational& out, ToolboxStatus& err);
 [[nodiscard]] bool double_to_sym_expr(Ctx& c, keel::f64 v, Expr& out, ToolboxStatus& err);
+[[nodiscard]] bool double_to_sym_expr_mode(
+    Ctx& c,
+    keel::f64 v,
+    char mode,
+    keel::i32 digits,
+    Expr& out,
+    ToolboxStatus& err
+);
 [[nodiscard]] bool complex_to_sym_expr(Ctx& c, keel::c64 z, Expr& out, ToolboxStatus& err);
 [[nodiscard]] bool doubles_to_sym_exprs(
     Ctx& c,
@@ -86,7 +94,9 @@ void assume_matrix_conditions(Ctx& c, const SymMatrix& m);
     bool& any_complex,
     ToolboxStatus& err
 );
-[[nodiscard]] Expr vpa_eval_expr(Ctx& c, Expr e);
+[[nodiscard]] Expr vpa_eval_expr(Ctx& c, Expr e, keel::i32 digits = 32);
+[[nodiscard]] keel::String format_latex_matrix(const Ctx& c, const SymMatrix& m);
+[[nodiscard]] keel::String format_ccode_matrix(const Ctx& c, const SymMatrix& m);
 
 void split_top_level_commas(keel::StringRef raw, keel::Array<keel::String>& out);
 [[nodiscard]] bool build_nd_subscript_linear_indices(

@@ -42,6 +42,21 @@ namespace stem::cas::toolbox {
     keel::Array<keel::f64>& out_desc,
     ToolboxStatus& err
 );
+enum class FactorMode : keel::u8 {
+    Rational = 0,
+    Real = 1,
+    Complex = 2,
+    Full = 3,
+};
+
+void factor_unpack(
+    Ctx& c,
+    Expr f,
+    keel::ArrayRef<Expr> vars,
+    FactorMode mode,
+    keel::Array<Expr>& factors_out,
+    keel::Array<keel::f64>* mults_out
+);
 void factor_unpack(
     Ctx& c,
     Expr f,

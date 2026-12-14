@@ -221,41 +221,183 @@ bool execute_syms_command(
     return true;
 }
 
-bool expr_is_always(Ctx& c, Expr e)
+namespace {
+
+bool extract_linear_sym(const Ctx& c, Expr e, keel::StringRef& sym_name, keel::f64& k, keel::f64& offset)
+{
+    auto trySymScaled = [&](Expr term, keel::StringRef& nm, keel::f64& coef) -> bool {
+        if (c.kind(term) == NodeKind::Symbol && !is_reserved_constant_symbol(c.symbol_name(term))) {
+            nm = c.symbol_name(term);
+            coef = 1.0;
+            return true;
+        }
+        if (c.kind(term) == NodeKind::Mul && c.child_count(term) == 2 &&
+            c.kind(c.child(term, 1)) == NodeKind::Symbol &&
+            !is_reserved_constant_symbol(c.symbol_name(c.child(term, 1)))) {
+            if (auto cv = c.eval_f64(c.child(term, 0)); cv.is_ok() && keel::is_finite(*cv) && *cv != 0.0) {
+                nm = c.symbol_name(c.child(term, 1));
+                coef = *cv;
+                return true;
+            }
+        }
+        return false;
+    };
+
+    if (trySymScaled(e, sym_name, k)) {
+        offset = 0.0;
+        return true;
+    }
+    if (c.kind(e) == NodeKind::Add && c.child_count(e) == 2) {
+        const Expr a = c.child(e, 0);
+        const Expr b = c.child(e, 1);
+        if (auto av = c.eval_f64(a); av.is_ok() && keel::is_finite(*av) && trySymScaled(b, sym_name, k)) {
+            offset = *av;
+            return true;
+        }
+        if (auto bv = c.eval_f64(b); bv.is_ok() && keel::is_finite(*bv) && trySymScaled(a, sym_name, k)) {
+            offset = *bv;
+            return true;
+        }
+    }
+    return false;
+}
+
+TriBool eval_bound_ineq(const BoundAssumption& ba, bool want_greater, bool need_strict, keel::f64 thresh)
+{
+    if (want_greater) {
+        if (ba.has_lo && (ba.lo > thresh || (ba.lo == thresh && (ba.lo_strict || !need_strict))))
+            return TriBool::True;
+        if (ba.has_hi && (ba.hi < thresh || (ba.hi == thresh && (ba.hi_strict || need_strict))))
+            return TriBool::False;
+    } else {
+        if (ba.has_hi && (ba.hi < thresh || (ba.hi == thresh && (ba.hi_strict || !need_strict))))
+            return TriBool::True;
+        if (ba.has_lo && (ba.lo > thresh || (ba.lo == thresh && (ba.lo_strict || need_strict))))
+            return TriBool::False;
+    }
+    return TriBool::Unknown;
+}
+
+} // namespace
+
+TriBool expr_is_always_tri(Ctx& c, Expr e)
 {
     if (c.kind(e) == NodeKind::Func && c.child_count(e) == 2) {
         const keel::StringRef fn = c.func_name(e);
         const Expr diff = simplify(c, c.add({c.child(e, 0), c.neg(c.child(e, 1))}));
-        if (fn == "__eq") return c.is_zero(diff);
-        if (fn == "__ne") return !c.is_zero(diff);
+        if (fn == "__eq") {
+            if (c.is_zero(diff))
+                return TriBool::True;
+            if (auto dv = c.eval_f64(diff); dv.is_ok() && *dv != 0.0)
+                return TriBool::False;
+            if (c.is_assumed_positive(diff) || c.is_assumed_negative(diff))
+                return TriBool::False;
+            return TriBool::Unknown;
+        }
+        if (fn == "__ne") {
+            const TriBool eqv = expr_is_always_tri(c, c.func("__eq", c.child(e, 0), c.child(e, 1)));
+            if (eqv == TriBool::True) return TriBool::False;
+            if (eqv == TriBool::False) return TriBool::True;
+            return TriBool::Unknown;
+        }
         if (auto dv_res = c.eval_f64(diff); dv_res.is_ok()) {
             const keel::f64 dv = *dv_res;
-            if (fn == "__lt") return dv < 0.0;
-            if (fn == "__le") return dv <= 0.0;
-            if (fn == "__gt") return dv > 0.0;
-            if (fn == "__ge") return dv >= 0.0;
+            if (fn == "__lt") return (dv < 0.0) ? TriBool::True : TriBool::False;
+            if (fn == "__le") return (dv <= 0.0) ? TriBool::True : TriBool::False;
+            if (fn == "__gt") return (dv > 0.0) ? TriBool::True : TriBool::False;
+            if (fn == "__ge") return (dv >= 0.0) ? TriBool::True : TriBool::False;
         }
-        if (fn == "__gt") return c.is_assumed_positive(diff);
-        if (fn == "__ge") return c.is_zero(diff) || c.is_assumed_positive(diff) || c.is_assumed_non_negative(diff);
-        if (fn == "__lt") return c.is_assumed_negative(diff);
-        if (fn == "__le") return c.is_zero(diff) || c.is_assumed_negative(diff);
+        keel::StringRef nm;
+        keel::f64 k = 0.0, offset = 0.0;
+        if ((fn == "__gt" || fn == "__ge" || fn == "__lt" || fn == "__le") &&
+            extract_linear_sym(c, diff, nm, k, offset) && c.has_bound(nm)) {
+            const BoundAssumption ba = c.bound(nm);
+            // Condition is: diff (op) 0 <=> k * sym + offset (op) 0.
+            bool wantGreater = (fn == "__gt" || fn == "__ge");
+            const bool needStrict = (fn == "__gt" || fn == "__lt");
+            if (k < 0.0)
+                wantGreater = !wantGreater;
+            const keel::f64 thresh = -offset / k;
+            const TriBool res = eval_bound_ineq(ba, wantGreater, needStrict, thresh);
+            if (res != TriBool::Unknown)
+                return res;
+        }
+        if (fn == "__gt") {
+            if (c.is_assumed_positive(diff)) return TriBool::True;
+            if (c.is_zero(diff) || c.is_assumed_negative(diff)) return TriBool::False;
+            return TriBool::Unknown;
+        }
+        if (fn == "__ge") {
+            if (c.is_zero(diff) || c.is_assumed_positive(diff) || c.is_assumed_non_negative(diff))
+                return TriBool::True;
+            if (c.is_assumed_negative(diff)) return TriBool::False;
+            return TriBool::Unknown;
+        }
+        if (fn == "__lt") {
+            if (c.is_assumed_negative(diff)) return TriBool::True;
+            if (c.is_zero(diff) || c.is_assumed_non_negative(diff)) return TriBool::False;
+            return TriBool::Unknown;
+        }
+        if (fn == "__le") {
+            if (c.is_zero(diff) || c.is_assumed_negative(diff)) return TriBool::True;
+            if (c.is_assumed_positive(diff)) return TriBool::False;
+            return TriBool::Unknown;
+        }
     }
-    return !c.is_zero(simplify(c, e));
+    const Expr s = simplify(c, e);
+    if (c.is_zero(s))
+        return TriBool::False;
+    if (auto sv = c.eval_f64(s); sv.is_ok())
+        return (*sv != 0.0) ? TriBool::True : TriBool::False;
+    return TriBool::Unknown;
 }
 
-void matrix_is_always(Ctx& c, const SymMatrix& m, keel::MutArrayRef<keel::u8> col_major_out)
+bool matrix_is_always_tri(
+    Ctx& c,
+    const SymMatrix& m,
+    TriBool unknown_policy,
+    bool error_on_unknown,
+    keel::MutArrayRef<keel::u8> col_major_out,
+    ToolboxStatus& err
+)
 {
     const keel::usize rows = m.rows();
     const keel::usize cols = m.cols();
     for (keel::usize col = 0; col < cols; ++col) {
-        for (keel::usize r = 0; r < rows; ++r)
-            col_major_out[col * rows + r] = expr_is_always(c, m(r, col)) ? keel::u8{1} : keel::u8{0};
+        for (keel::usize r = 0; r < rows; ++r) {
+            const TriBool tv = expr_is_always_tri(c, m(r, col));
+            if (tv == TriBool::Unknown) {
+                if (error_on_unknown) {
+                    err = {false, keel::String::from("unknown"),
+                           keel::format("isAlways: unable to determine validity of '{}'",
+                                        c.to_string(m(r, col)))};
+                    return false;
+                }
+                col_major_out[col * rows + r] =
+                    (unknown_policy == TriBool::True) ? keel::u8{1} : keel::u8{0};
+            } else {
+                col_major_out[col * rows + r] =
+                    (tv == TriBool::True) ? keel::u8{1} : keel::u8{0};
+            }
+        }
     }
+    return true;
 }
 
-keel::String format_vectorized_function_source(
+bool expr_is_always(Ctx& c, Expr e)
+{
+    return expr_is_always_tri(c, e) == TriBool::True;
+}
+
+void matrix_is_always(Ctx& c, const SymMatrix& m, keel::MutArrayRef<keel::u8> col_major_out)
+{
+    ToolboxStatus ignored;
+    keel::unused(matrix_is_always_tri(c, m, TriBool::False, false, col_major_out, ignored));
+}
+
+keel::String format_vectorized_multi_function_source(
     Ctx& c,
-    SymMatrix& m,
+    keel::MutArrayRef<SymMatrix> ms,
     keel::ArrayRef<keel::String> param_names,
     keel::ArrayRef<Expr> vec_from,
     keel::ArrayRef<keel::String> vec_to
@@ -266,9 +408,11 @@ keel::String format_vectorized_function_source(
     for (keel::usize i = 0; i < vec_from.size(); ++i) {
         keel::String ph = keel::format("__nk_mf_arg_{}__", i);
         Expr ph_sym = c.symbol(ph.as_ref());
-        for (keel::usize r = 0; r < m.rows(); ++r)
-            for (keel::usize col = 0; col < m.cols(); ++col)
-                m(r, col) = c.subs(m(r, col), vec_from[i], ph_sym);
+        for (SymMatrix& m : ms) {
+            for (keel::usize r = 0; r < m.rows(); ++r)
+                for (keel::usize col = 0; col < m.cols(); ++col)
+                    m(r, col) = c.subs(m(r, col), vec_from[i], ph_sym);
+        }
         ph_names.push_back(keel::move(ph));
     }
 
@@ -315,6 +459,24 @@ keel::String format_vectorized_function_source(
         return out;
     };
 
+    auto append_matrix = [&](const SymMatrix& m, keel::String& dst) {
+        if (m.rows() == 1 && m.cols() == 1) {
+            dst.append(vectorize_expr_str(m(0, 0)));
+        } else {
+            dst.push_back('[');
+            for (keel::usize r = 0; r < m.rows(); ++r) {
+                if (r > 0)
+                    dst.append("; ");
+                for (keel::usize col = 0; col < m.cols(); ++col) {
+                    if (col > 0)
+                        dst.append(", ");
+                    dst.append(vectorize_expr_str(m(r, col)));
+                }
+            }
+            dst.push_back(']');
+        }
+    };
+
     keel::String src = keel::String::from("@(");
     for (keel::usize i = 0; i < param_names.size(); ++i) {
         if (i > 0)
@@ -322,22 +484,30 @@ keel::String format_vectorized_function_source(
         src.append(param_names[i]);
     }
     src.append(") ");
-    if (m.rows() == 1 && m.cols() == 1) {
-        src.append(vectorize_expr_str(m(0, 0)));
+    if (ms.size() == 1u) {
+        append_matrix(ms[0], src);
     } else {
-        src.push_back('[');
-        for (keel::usize r = 0; r < m.rows(); ++r) {
-            if (r > 0)
-                src.append("; ");
-            for (keel::usize col = 0; col < m.cols(); ++col) {
-                if (col > 0)
-                    src.append(", ");
-                src.append(vectorize_expr_str(m(r, col)));
-            }
+        src.append("deal(");
+        for (keel::usize i = 0; i < ms.size(); ++i) {
+            if (i > 0)
+                src.append(", ");
+            append_matrix(ms[i], src);
         }
-        src.push_back(']');
+        src.push_back(')');
     }
     return src;
+}
+
+keel::String format_vectorized_function_source(
+    Ctx& c,
+    SymMatrix& m,
+    keel::ArrayRef<keel::String> param_names,
+    keel::ArrayRef<Expr> vec_from,
+    keel::ArrayRef<keel::String> vec_to
+)
+{
+    keel::MutArrayRef<SymMatrix> one(&m, 1u);
+    return format_vectorized_multi_function_source(c, one, param_names, vec_from, vec_to);
 }
 
 } // namespace stem::cas::toolbox

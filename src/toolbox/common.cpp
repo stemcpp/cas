@@ -47,7 +47,7 @@ bool is_reserved_constant_symbol(keel::StringRef name) noexcept
 {
     return name == "pi" || name == "e" || name == "inf" || name == "oo"
            || name == "infinity" || name == "Inf" || name == "i" || name == "j"
-           || name == "I";
+           || name == "I" || name == "nan" || name == "NaN" || name == "NAN";
 }
 
 keel::i32 symvar_distance(keel::StringRef a) noexcept
@@ -82,6 +82,8 @@ void collect_symbols_rec(const Ctx& c, Expr e, keel::Array<keel::String>& out)
     if (e.is_null())
         return;
     const NodeKind k = c.kind(e);
+    if (k == NodeKind::Func && c.func_name(e) == "__vpa")
+        return;
     if (k == NodeKind::Symbol) {
         const keel::StringRef nm = c.symbol_name(e);
         if (!is_reserved_constant_symbol(nm))
@@ -135,6 +137,10 @@ bool eval_complex_expr_rec(const Ctx& c, Expr e, keel::c64& out) noexcept
             out = keel::c64(keel::kInf, 0.0);
             return true;
         }
+        if (nm.equals_ignore_ascii_case("nan")) {
+            out = keel::c64(keel::kNaN, 0.0);
+            return true;
+        }
         return false;
     }
     case NodeKind::Add: {
@@ -169,6 +175,14 @@ bool eval_complex_expr_rec(const Ctx& c, Expr e, keel::c64& out) noexcept
         return true;
     }
     case NodeKind::Func: {
+        if (c.child_count(e) == 1 && c.func_name(e) == "__vpa" &&
+            c.kind(c.child(e, 0)) == NodeKind::Symbol) {
+            auto pr = keel::parse_f64(c.symbol_name(c.child(e, 0)));
+            if (!pr.is_ok())
+                return false;
+            out = keel::c64(*pr, 0.0);
+            return true;
+        }
         if (c.child_count(e) != 1)
             return false;
         keel::c64 a;
@@ -294,8 +308,20 @@ bool double_to_rational(keel::f64 v, Rational& out, ToolboxStatus& err)
 
 bool double_to_sym_expr(Ctx& c, keel::f64 v, Expr& out, ToolboxStatus& err)
 {
+    if (keel::is_nan(v)) {
+        out = c.symbol("NaN");
+        return true;
+    }
     if (keel::is_inf(v)) {
         out = (v > 0.0) ? c.symbol("oo") : c.neg(c.symbol("oo"));
+        return true;
+    }
+    if (keel::abs(v - keel::kPi) <= 1e-15 * keel::kPi) {
+        out = c.symbol("pi");
+        return true;
+    }
+    if (keel::abs(v + keel::kPi) <= 1e-15 * keel::kPi) {
+        out = c.neg(c.symbol("pi"));
         return true;
     }
     Rational r;
@@ -303,6 +329,73 @@ bool double_to_sym_expr(Ctx& c, keel::f64 v, Expr& out, ToolboxStatus& err)
         return false;
     out = c.number(keel::move(r));
     return true;
+}
+
+namespace {
+
+bool double_to_exact_ieee_rational(keel::f64 v, Rational& out, ToolboxStatus& err)
+{
+    if (!keel::is_finite(v)) {
+        err = {false, keel::String::from("nonfinite"),
+               keel::String::from("sym: cannot convert non-finite value to exact rational")};
+        return false;
+    }
+    if (v == 0.0) {
+        out = Rational(keel::i64{0});
+        return true;
+    }
+    const keel::u64 bits = keel::bit_cast<keel::u64>(v);
+    const bool neg = (bits >> 63) != 0ULL;
+    const keel::u64 expBits = (bits >> 52) & 0x7FFULL;
+    const keel::u64 mant = bits & ((1ULL << 52) - 1ULL);
+    const keel::i32 e2 = (expBits == 0ULL) ? -1074 : (keel::as<keel::i32>(expBits) - 1075);
+    const keel::u64 sig = (expBits == 0ULL) ? mant : ((1ULL << 52) | mant);
+    BigInt num(neg ? -keel::as<keel::i64>(sig) : keel::as<keel::i64>(sig));
+    BigInt den(keel::i64{1});
+    if (e2 >= 0) {
+        num = num * BigInt::pow_u64(BigInt(keel::i64{2}), keel::as<keel::u64>(e2));
+    } else {
+        den = BigInt::pow_u64(BigInt(keel::i64{2}), keel::as<keel::u64>(-e2));
+    }
+    out = Rational(keel::move(num), keel::move(den));
+    return true;
+}
+
+} // namespace
+
+bool double_to_sym_expr_mode(
+    Ctx& c,
+    keel::f64 v,
+    char mode,
+    keel::i32 digits,
+    Expr& out,
+    ToolboxStatus& err
+)
+{
+    const char lm = keel::to_ascii_lower(mode);
+    if (lm == 'r' || lm == 'e')
+        return double_to_sym_expr(c, v, out, err);
+    if (lm == 'f') {
+        if (keel::is_nan(v)) { out = c.symbol("NaN"); return true; }
+        if (keel::is_inf(v)) { out = (v > 0.0) ? c.symbol("oo") : c.neg(c.symbol("oo")); return true; }
+        Rational r;
+        if (!double_to_exact_ieee_rational(v, r, err))
+            return false;
+        out = c.number(keel::move(r));
+        return true;
+    }
+    if (lm == 'd') {
+        if (keel::is_nan(v)) { out = c.symbol("NaN"); return true; }
+        if (keel::is_inf(v)) { out = (v > 0.0) ? c.symbol("oo") : c.neg(c.symbol("oo")); return true; }
+        Rational r;
+        if (!double_to_exact_ieee_rational(v, r, err))
+            return false;
+        out = vpa_eval_expr(c, c.number(keel::move(r)), digits);
+        return true;
+    }
+    err = {false, keel::String::from("invalidFlag"),
+           keel::format("sym: unknown conversion flag '{}'", mode)};
+    return false;
 }
 
 bool complex_to_sym_expr(Ctx& c, keel::c64 z, Expr& out, ToolboxStatus& err)
@@ -520,6 +613,19 @@ void apply_assume_domain(Ctx& c, keel::ArrayRef<keel::String> names, AssumeDomai
 
 void assume_matrix_conditions(Ctx& c, const SymMatrix& m)
 {
+    auto tryFiniteConst = [&](Expr e, keel::f64& out) -> bool {
+        if (auto vr = c.eval_f64(e); vr.is_ok() && keel::is_finite(*vr)) {
+            out = *vr;
+            return true;
+        }
+        keel::c64 cv;
+        if (eval_complex_expr_rec(c, e, cv) && keel::is_finite(cv.re) && cv.im == 0.0) {
+            out = cv.re;
+            return true;
+        }
+        return false;
+    };
+
     for (keel::usize r = 0; r < m.rows(); ++r) {
         for (keel::usize col = 0; col < m.cols(); ++col) {
             const Expr e = m(r, col);
@@ -527,16 +633,51 @@ void assume_matrix_conditions(Ctx& c, const SymMatrix& m)
                 const keel::StringRef fn = c.func_name(e);
                 const Expr lhs = c.child(e, 0);
                 const Expr rhs = c.child(e, 1);
-                if (c.kind(lhs) == NodeKind::Symbol && c.is_zero(rhs)) {
-                    if (fn == "__gt") { c.assume(c.symbol_name(lhs), AssumeDomain::Positive); continue; }
-                    if (fn == "__ge") { c.assume(c.symbol_name(lhs), AssumeDomain::NonNegative); continue; }
-                    if (fn == "__lt") { c.assume(c.symbol_name(lhs), AssumeDomain::Negative); continue; }
-                    if (fn == "__le") { c.assume(c.symbol_name(lhs), AssumeDomain::Real); continue; }
-                } else if (c.kind(rhs) == NodeKind::Symbol && c.is_zero(lhs)) {
-                    if (fn == "__lt") { c.assume(c.symbol_name(rhs), AssumeDomain::Positive); continue; }
-                    if (fn == "__le") { c.assume(c.symbol_name(rhs), AssumeDomain::NonNegative); continue; }
-                    if (fn == "__gt") { c.assume(c.symbol_name(rhs), AssumeDomain::Negative); continue; }
-                    if (fn == "__ge") { c.assume(c.symbol_name(rhs), AssumeDomain::Real); continue; }
+                keel::f64 val = 0.0;
+                if (c.kind(lhs) == NodeKind::Symbol && tryFiniteConst(rhs, val)) {
+                    const keel::StringRef nm = c.symbol_name(lhs);
+                    if (fn == "__gt") {
+                        c.assume_bound(nm, true, val, true);
+                        if (val >= 0.0) c.assume(nm, AssumeDomain::Positive);
+                        continue;
+                    }
+                    if (fn == "__ge") {
+                        c.assume_bound(nm, true, val, false);
+                        if (val > 0.0) c.assume(nm, AssumeDomain::Positive);
+                        else if (val == 0.0) c.assume(nm, AssumeDomain::NonNegative);
+                        continue;
+                    }
+                    if (fn == "__lt") {
+                        c.assume_bound(nm, false, val, true);
+                        if (val <= 0.0) c.assume(nm, AssumeDomain::Negative);
+                        continue;
+                    }
+                    if (fn == "__le") {
+                        c.assume_bound(nm, false, val, false);
+                        continue;
+                    }
+                } else if (c.kind(rhs) == NodeKind::Symbol && tryFiniteConst(lhs, val)) {
+                    const keel::StringRef nm = c.symbol_name(rhs);
+                    if (fn == "__lt") {
+                        c.assume_bound(nm, true, val, true);
+                        if (val >= 0.0) c.assume(nm, AssumeDomain::Positive);
+                        continue;
+                    }
+                    if (fn == "__le") {
+                        c.assume_bound(nm, true, val, false);
+                        if (val > 0.0) c.assume(nm, AssumeDomain::Positive);
+                        else if (val == 0.0) c.assume(nm, AssumeDomain::NonNegative);
+                        continue;
+                    }
+                    if (fn == "__gt") {
+                        c.assume_bound(nm, false, val, true);
+                        if (val <= 0.0) c.assume(nm, AssumeDomain::Negative);
+                        continue;
+                    }
+                    if (fn == "__ge") {
+                        c.assume_bound(nm, false, val, false);
+                        continue;
+                    }
                 }
             }
             keel::Array<keel::String> syms;
@@ -640,42 +781,298 @@ bool eval_exprs_to_complex(
     return true;
 }
 
-Expr vpa_eval_expr(Ctx& c, Expr e)
+namespace {
+
+BigInt vpa_arccot(const BigInt& scale, keel::i64 x)
 {
+    const BigInt x2(x * x);
+    BigInt sum(keel::i64{0});
+    BigInt term = scale / BigInt(x);
+    keel::i64 k = 1;
+    bool addSign = true;
+    while (!term.is_zero()) {
+        const BigInt cur = term / BigInt(k);
+        sum = addSign ? (sum + cur) : (sum - cur);
+        addSign = !addSign;
+        term = term / x2;
+        k += 2;
+    }
+    return sum;
+}
+
+BigInt vpa_compute_pi_scaled(const BigInt& scale)
+{
+    return BigInt(keel::i64{4}) * (BigInt(keel::i64{4}) * vpa_arccot(scale, 5) - vpa_arccot(scale, 239));
+}
+
+BigInt vpa_compute_e_scaled(const BigInt& scale)
+{
+    BigInt sum = scale;
+    BigInt term = scale;
+    keel::i64 k = 1;
+    while (!term.is_zero()) {
+        term = term / BigInt(k);
+        sum = sum + term;
+        ++k;
+    }
+    return sum;
+}
+
+bool eval_vpa_scaled(const Ctx& c, Expr e, keel::i32 guardPow, const BigInt& scale, BigInt& out)
+{
+    switch (c.kind(e)) {
+    case NodeKind::Number: {
+        const Rational& r = c.number_value(e);
+        out = (r.num() * scale) / r.den();
+        return true;
+    }
+    case NodeKind::Symbol: {
+        const keel::StringRef nm = c.symbol_name(e);
+        if (nm.equals_ignore_ascii_case("pi")) {
+            out = vpa_compute_pi_scaled(scale);
+            return true;
+        }
+        if (nm == "e") {
+            out = vpa_compute_e_scaled(scale);
+            return true;
+        }
+        return false;
+    }
+    case NodeKind::Add: {
+        BigInt acc(keel::i64{0});
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
+            BigInt t;
+            if (!eval_vpa_scaled(c, c.child(e, i), guardPow, scale, t))
+                return false;
+            acc = acc + t;
+        }
+        out = acc;
+        return true;
+    }
+    case NodeKind::Mul: {
+        BigInt acc = scale;
+        for (keel::usize i = 0; i < c.child_count(e); ++i) {
+            BigInt t;
+            if (!eval_vpa_scaled(c, c.child(e, i), guardPow, scale, t))
+                return false;
+            acc = (acc * t) / scale;
+        }
+        out = acc;
+        return true;
+    }
+    case NodeKind::Pow: {
+        const Expr b = c.child(e, 0);
+        const Expr ex = c.child(e, 1);
+        if (c.kind(ex) == NodeKind::Number && c.number_value(ex).den() == BigInt(1)) {
+            const BigInt& en = c.number_value(ex).num();
+            if (en.abs() <= BigInt(keel::i64{10000})) {
+                const auto eiRes = en.to_i64();
+                if (!eiRes.is_ok()) return false;
+                const keel::i64 ei = *eiRes;
+                if (ei == 0) {
+                    out = scale;
+                    return true;
+                }
+                BigInt bv;
+                if (!eval_vpa_scaled(c, b, guardPow, scale, bv))
+                    return false;
+                BigInt acc = scale;
+                BigInt cur = bv;
+                keel::u64 p = keel::as<keel::u64>(ei < 0 ? -ei : ei);
+                while (p > 0ULL) {
+                    if ((p & 1ULL) != 0ULL)
+                        acc = (acc * cur) / scale;
+                    cur = (cur * cur) / scale;
+                    p >>= 1ULL;
+                }
+                if (ei < 0) {
+                    if (acc.is_zero()) return false;
+                    acc = (scale * scale) / acc;
+                }
+                out = acc;
+                return true;
+            }
+        }
+        return false;
+    }
+    default:
+        return false;
+    }
+    keel::unused(guardPow);
+}
+
+keel::String format_scaled_vpa_string(const BigInt& scaled, keel::i32 scalePow, keel::i32 sigDigits)
+{
+    if (scaled.is_zero())
+        return keel::String::from("0");
+    const bool neg = scaled.is_negative();
+    keel::String digs = scaled.abs().to_string();
+    if (digs.empty())
+        return keel::String::from("0");
+
+    keel::i32 exp10 = keel::as<keel::i32>(digs.size()) - 1 - scalePow;
+    if (keel::as<keel::i32>(digs.size()) > sigDigits) {
+        const keel::usize nKeep = keel::as<keel::usize>(sigDigits);
+        const bool roundUp = (digs[nKeep] >= '5');
+        digs.resize(nKeep);
+        if (roundUp) {
+            bool carry = true;
+            for (keel::usize i = nKeep; i-- > 0 && carry;) {
+                if (digs[i] == '9') {
+                    digs[i] = '0';
+                } else {
+                    digs[i] = keel::as<char>(digs[i] + 1);
+                    carry = false;
+                }
+            }
+            if (carry) {
+                digs = keel::format("1{}", digs);
+                digs.resize(nKeep);
+                exp10 += 1;
+            }
+        }
+    }
+
+    // Trim trailing fractional zeros cleanly so terminating values like 0.5/1.5 stay crisp,
+    // while non-terminating values like 1/3 or pi retain all `sigDigits` digits.
+    const keel::i32 intDigits = exp10 + 1;
+    keel::usize keepLen = digs.size();
+    const keel::usize minKeep = (intDigits > 0) ? keel::as<keel::usize>(intDigits) : 1u;
+    while (keepLen > minKeep && digs[keepLen - 1u] == '0')
+        --keepLen;
+    digs.resize(keepLen);
+
+    keel::String out;
+    if (neg)
+        out.push_back('-');
+    if (exp10 >= 0 && exp10 < sigDigits) {
+        const keel::usize nInt = keel::as<keel::usize>(exp10 + 1);
+        for (keel::usize i = 0; i < nInt; ++i)
+            out.push_back(i < digs.size() ? digs[i] : '0');
+        if (nInt < digs.size()) {
+            out.push_back('.');
+            out.append(digs.as_ref().substr(nInt));
+        }
+    } else if (exp10 < 0 && exp10 >= -4) {
+        out.append("0.");
+        for (keel::i32 i = 0; i < -exp10 - 1; ++i)
+            out.push_back('0');
+        out.append(digs.as_ref());
+    } else {
+        out.push_back(digs[0]);
+        if (digs.size() > 1u) {
+            out.push_back('.');
+            out.append(digs.as_ref().substr(1u));
+        }
+        keel::format_into(out, "e{}", exp10);
+    }
+    return out;
+}
+
+keel::String format_f64_vpa_string(keel::f64 v, keel::i32 sigDigits)
+{
+    char buf[64]{};
+    const keel::i32 p = keel::min(keel::max(sigDigits, 2), 17);
+    const keel::usize n = keel::format_f64_general(v, p, false, buf, sizeof(buf));
+    return keel::String::from(keel::StringRef(buf, n));
+}
+
+Expr make_vpa_atom(Ctx& c, keel::StringRef s)
+{
+    return c.func("__vpa", c.symbol(s));
+}
+
+} // namespace
+
+Expr vpa_eval_expr(Ctx& c, Expr e, keel::i32 digits)
+{
+    if (e.is_null())
+        return e;
+    const keel::i32 d = keel::max(digits, 2);
+    const keel::i32 guardPow = d + 16;
+    const BigInt scale = BigInt::pow_u64(BigInt(keel::i64{10}), keel::as<keel::u64>(guardPow));
+
+    BigInt scaled;
+    if (eval_vpa_scaled(c, e, guardPow, scale, scaled)) {
+        return make_vpa_atom(c, format_scaled_vpa_string(scaled, guardPow, d).as_ref());
+    }
+
     keel::c64 cv;
     if (eval_complex_expr_rec(c, e, cv) && keel::is_finite(cv.re) && keel::is_finite(cv.im)) {
-        ToolboxStatus ignored;
-        Expr out;
-        if (complex_to_sym_expr(c, cv, out, ignored))
-            return out;
+        const Expr reNode = make_vpa_atom(c, format_f64_vpa_string(cv.re, d).as_ref());
+        if (keel::abs(cv.im) <= 1e-15 * keel::max(1.0, keel::abs(cv.re)))
+            return reNode;
+        const Expr imNode = make_vpa_atom(c, format_f64_vpa_string(cv.im, d).as_ref());
+        if (cv.re == 0.0)
+            return c.mul({imNode, c.symbol("I")});
+        return c.add({reNode, c.mul({imNode, c.symbol("I")})});
     }
+
     switch (c.kind(e)) {
     case NodeKind::Add: {
         keel::Array<Expr> parts;
         parts.reserve(c.child_count(e));
         for (keel::usize i = 0; i < c.child_count(e); ++i)
-            parts.push_back(vpa_eval_expr(c, c.child(e, i)));
+            parts.push_back(vpa_eval_expr(c, c.child(e, i), d));
         return c.add(parts);
     }
     case NodeKind::Mul: {
         keel::Array<Expr> parts;
         parts.reserve(c.child_count(e));
         for (keel::usize i = 0; i < c.child_count(e); ++i)
-            parts.push_back(vpa_eval_expr(c, c.child(e, i)));
+            parts.push_back(vpa_eval_expr(c, c.child(e, i), d));
         return c.mul(parts);
     }
     case NodeKind::Pow:
-        return c.pow(vpa_eval_expr(c, c.child(e, 0)), vpa_eval_expr(c, c.child(e, 1)));
+        return c.pow(vpa_eval_expr(c, c.child(e, 0), d), vpa_eval_expr(c, c.child(e, 1), d));
     case NodeKind::Func: {
+        if (c.func_name(e) == "__vpa")
+            return e;
         keel::Array<Expr> ch;
         ch.reserve(c.child_count(e));
         for (keel::usize i = 0; i < c.child_count(e); ++i)
-            ch.push_back(vpa_eval_expr(c, c.child(e, i)));
+            ch.push_back(vpa_eval_expr(c, c.child(e, i), d));
         return c.func(c.func_name(e), ch);
     }
     default:
         return e;
     }
+}
+
+keel::String format_latex_matrix(const Ctx& c, const SymMatrix& m)
+{
+    if (m.rows() == 1 && m.cols() == 1)
+        return to_latex(c, m(0, 0));
+    keel::String out = keel::String::from("\\left(\\begin{array}{");
+    for (keel::usize col = 0; col < m.cols(); ++col)
+        out.push_back('c');
+    out.append("} ");
+    for (keel::usize r = 0; r < m.rows(); ++r) {
+        if (r > 0)
+            out.append(" \\\\ ");
+        for (keel::usize col = 0; col < m.cols(); ++col) {
+            if (col > 0)
+                out.append(" & ");
+            out.append(to_latex(c, m(r, col)));
+        }
+    }
+    out.append(" \\end{array}\\right)");
+    return out;
+}
+
+keel::String format_ccode_matrix(const Ctx& c, const SymMatrix& m)
+{
+    if (m.rows() == 1 && m.cols() == 1)
+        return keel::format("  t0 = {};", to_c_code(c, m(0, 0)));
+    keel::String out;
+    for (keel::usize r = 0; r < m.rows(); ++r) {
+        for (keel::usize col = 0; col < m.cols(); ++col) {
+            if (!out.empty())
+                out.push_back('\n');
+            keel::format_into(out, "  A0[{}][{}] = {};", r, col, to_c_code(c, m(r, col)));
+        }
+    }
+    return out;
 }
 
 void split_top_level_commas(keel::StringRef raw, keel::Array<keel::String>& out)

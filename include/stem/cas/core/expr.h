@@ -104,6 +104,15 @@ enum class AssumeDomain : u8 {
     Integer,     // x in Z
 };
 
+struct BoundAssumption {
+    bool has_lo = false;
+    bool lo_strict = false;
+    bool has_hi = false;
+    bool hi_strict = false;
+    f64 lo = 0.0;
+    f64 hi = 0.0;
+};
+
 class Ctx;
 
 // Thin handle into a Ctx-owned hash-consed expression arena.
@@ -223,8 +232,12 @@ public:
     // Symbol Assumptions
     void assume(StringRef name, AssumeDomain dom);
     void assume(Expr sym, AssumeDomain dom);
+    void assume_bound(StringRef name, bool is_lower, f64 val, bool strict);
     [[nodiscard]] AssumeDomain assumption(StringRef name) const;
     [[nodiscard]] AssumeDomain assumption(Expr sym) const;
+    [[nodiscard]] bool has_bound(StringRef name) const;
+    [[nodiscard]] BoundAssumption bound(StringRef name) const;
+    void clear_assumption(StringRef name);
     void clear_assumptions();
 
     [[nodiscard]] bool is_assumed_positive(Expr e) const;
@@ -282,6 +295,10 @@ private:
     detail::StableBlocks<String> m_func_names;
     detail::StableBlocks<RootOfDesc> m_rootofs;
     HashMap<String, AssumeDomain> m_assumptions;
+    HashMap<String, BoundAssumption> m_bounds;
 };
+
+[[nodiscard]] bool eval_zeta_double(f64 s, f64& out);
+[[nodiscard]] bool eval_zeta_deriv_double(i32 n, f64 s, f64& out);
 
 } // namespace stem::cas
